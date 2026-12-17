@@ -51,28 +51,58 @@
     return { pos, ends, full: `${pos} • ${ends}` };
   }
 
+  const THEME_MODES = [
+    { id: "dark", icon: "🌙", label: "Dark" },
+    { id: "light", icon: "☀️", label: "Light" },
+    { id: "ocean", icon: "🌊", label: "Ocean" },
+    { id: "crimson", icon: "🔥", label: "Crimson" },
+  ];
+  const VALID_THEMES = new Set(THEME_MODES.map((m) => m.id));
+
+  function syncThemeMeta() {
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    try {
+      const val = getComputedStyle(document.documentElement).getPropertyValue("--theme-color").trim();
+      if (val) meta.setAttribute("content", val);
+    } catch (_) {}
+  }
+
   function applyTheme(t, btnId = "theme-btn") {
-    const mode = t === "light" ? "light" : "dark";
+    const mode = VALID_THEMES.has(t) ? t : "dark";
     document.documentElement.setAttribute("data-theme", mode);
     try {
       localStorage.setItem("tgstream_theme", mode);
     } catch (_) {}
+    syncThemeMeta();
+    const info = THEME_MODES.find((m) => m.id === mode) || THEME_MODES[0];
+    const next = THEME_MODES[(THEME_MODES.findIndex((m) => m.id === mode) + 1) % THEME_MODES.length];
     const btn = document.getElementById(btnId);
-    if (btn) btn.textContent = mode === "light" ? "🌙" : "☀️";
+    if (btn) {
+      btn.textContent = info.icon;
+      btn.title = `Theme: ${info.label} (click for ${next.label})`;
+      btn.setAttribute("aria-label", `Theme ${info.label}, switch to ${next.label}`);
+    }
   }
 
   function initTheme(btnId = "theme-btn") {
     let saved = document.documentElement.getAttribute("data-theme") || "dark";
     try {
       const s = localStorage.getItem("tgstream_theme");
-      if (s === "light" || s === "dark") saved = s;
+      if (VALID_THEMES.has(s)) saved = s;
     } catch (_) {}
     applyTheme(saved, btnId);
   }
 
   function toggleTheme(btnId = "theme-btn") {
     const cur = document.documentElement.getAttribute("data-theme") || "dark";
-    applyTheme(cur === "dark" ? "light" : "dark", btnId);
+    const idx = THEME_MODES.findIndex((m) => m.id === cur);
+    const next = THEME_MODES[(idx + 1) % THEME_MODES.length].id;
+    applyTheme(next, btnId);
   }
 
   let toastTimer = null;
@@ -167,6 +197,7 @@
   }
 
   window.TgUI = {
+    THEME_MODES,
     esc,
     fmtBytes,
     fmtDuration,

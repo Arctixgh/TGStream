@@ -21,9 +21,9 @@
 - **🎬 Gapless Live HLS Streaming** — Pre-buffers the next track in the background while the current track streams, seamlessly inserting `#EXT-X-DISCONTINUITY` and maintaining continuous MPEG-TS PTS continuity across tracks (`list_size = 10`, `2s` `.ts` segments).
 - **⚡ In-Memory Chunk Streaming & Bounded Disk Buffer** — `ByteStreamer` pulls `1 MB` chunks straight from Telegram into FFmpeg via `/_internal/media/{job_id}` without saving full videos to disk, keeping only the sliding live window + bounded staging queue (`max_buffered_segments = 8`).
 - **🤖 Multi-Worker Client Pool** — Balances downloads across `MULTI_TOKEN1`–`MULTI_TOKEN15` using round-robin load balancing and pre-warmed DC media sessions, skipping expired/invalid worker tokens automatically on startup.
-- **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, numeric `user_id` Admin profile links, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`).
-- **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker failures, playlist additions, FFmpeg errors, and admin login rate limits, plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
-- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), Light/Dark themes, automatic LAN URL banner, and mobile-safe clipboard fallback.
+- **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), interactive **🎯 Jump To** picker with video cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`).
+- **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions, speed tests, setup actions, and admin logins/lockouts, plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
+- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), unified multi-theme switcher (`Dark`, `Light`, `Ocean`, `Crimson`), automatic LAN URL banner, and mobile-safe clipboard fallback.
 - **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels**, **Playlists**, **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion).
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, and truncates `log.txt` cleanly on every app startup.
 
@@ -101,7 +101,7 @@ cp .env.example .env
 python -m tgstream
 ```
 
-On startup, TG Stream truncates `log.txt` for a clean run, binds the web server to `PORT` (falling back through `8000`, `8081`, `8082`, `8888` if busy) on `0.0.0.0`, logs local & LAN root URLs (`http://127.0.0.1:<PORT>/` and `http://<LAN_IP>:<PORT>/`), checks bot channel access, registers Telegram bot command menus, and sends a Rich bootup summary to `OWNER_ID` and `LOG_CHANNEL`.
+On startup, TG Stream truncates `log.txt` for a clean run, binds the web server to `PORT` (falling back through `8000`, `8081`, `8082`, `8888` if busy) on `0.0.0.0`, logs local & LAN root URLs (`http://127.0.0.1:<PORT>/` and `http://<LAN_IP>:<PORT>/`), checks bot channel access, registers Telegram bot command menus, and sends a Rich bootup summary to `LOG_CHANNEL` (when configured).
 
 ---
 
@@ -154,11 +154,11 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 
 | Command | Alias | Access | Description |
 |---|---|---|---|
-| `/start` | — | Private | Bot overview, Admin profile & Web UI links |
-| `/help` | — | Private | Interactive command reference |
+| `/start` | — | Private | Role-based overview (`Owner` / `Authorized` / `Guest`; `/admin` links shown to Owner only) |
+| `/help` | — | Private | Role-aware command reference |
 | `/panel` | `/p` | Authorized | Playlist Manager panel (Start, Stop, Pause, Resume, Scan, Restart, Clear) |
 | `/status` | `/s` | Authorized | Live stream monitor with 3s auto-refresh & ETA |
-| `/control` | `/c` | Authorized | Remote playback dashboard per channel |
+| `/control` | `/c` | Authorized | Remote playback dashboard & interactive Jump To picker (cover preview, range drill-down, `#track` / `p <page>`) |
 | `/streams` | `/hls` | Authorized | Local & LAN HLS `.m3u8` URLs and `/` Web UI links |
 | `/pause` | — | Authorized | Pause stream (`/pause [channel_id]`) |
 | `/resume` | — | Authorized | Resume stream (`/resume [channel_id]`) |
@@ -166,7 +166,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/prev` | — | Authorized | Jump to previous video (`/prev [channel_id]`) |
 | `/skip` | — | Authorized | Skip current video (`/skip [channel_id]`) |
 | `/jump` | — | Authorized | Jump to message ID (`/jump [channel_id] <msg_id>`) |
-| `/addchannel` | — | Owner | Dynamically add, start & persist a channel (`/addchannel <channel_id>`) |
+| `/addchannel` | — | Owner | Dynamically add, check & start a channel in one live-edited message (`/addchannel <channel_id>`) |
 | `/removechannel` | — | Owner | Stop & remove a persisted channel (`/removechannel <channel_id>`) |
 | `/check` | — | Authorized | Check if Main, Helper & Worker bots are present in channel(s) (`/check [channel_id]`) |
 
@@ -174,8 +174,8 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 
 | Command | Access | Description |
 |---|---|---|
-| `/start` | Private | Helper overview & Admin links |
-| `/help` | Private | Diagnostics command list |
+| `/start` | Private | Role-based Helper overview (`/admin` links shown to Owner only) |
+| `/help` | Private | Role-aware diagnostics & utility command list |
 | `/load` | Owner | Worker client load & DC dashboard with 3s auto-refresh |
 | `/speed` | Owner | Benchmark worker download speeds (`/speed <cid> <msg_id>`) |
 | `/log` | Owner | Paginated RichText log viewer with `Errors Only`, 3s live auto-refresh, and `Send File` (`log.txt`) |
@@ -204,7 +204,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 
 - `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies (`require_admin`) and login brute-force rate limiting (`5` attempts / `300s` lockout with alert to `LOG_CHANNEL`).
 - Every `/api/admin/*` route requires a valid admin session (`401 Unauthorized` otherwise):
-  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/admin/channels/add`), per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, and Jump to `msg_id`.
+  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/admin/channels/add`), per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, and in-memory cover & metadata preview).
   - **Playlists**: Start, Stop, Pause, Resume, Scan Now, Restart, Clear, browse/search track IDs, jump-to-play, or delete single track IDs.
   - **Workers & Access Matrix**: Live worker load/DC table and per-channel bot membership check (`/api/admin/channels/check_access`).
   - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/admin/logs/download`).
@@ -222,7 +222,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 30 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence & ETA calculation, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts, worker speed benchmarks, `/check` commands, web/admin auth & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 43 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence & ETA calculation, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts & bootup delivery, worker speed benchmarks, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, Jump picker ranges (10k+ IDs) & cover previews, web/admin auth & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -243,12 +243,12 @@ TgStream3.0Code/
 │   │   ├── load.py                 # /load worker load dashboard
 │   │   ├── playlist.py             # /panel playlist manager UI
 │   │   ├── speed.py                # /speed worker download benchmark
-│   │   ├── start.py                # /start & /help views for both bots
-│   │   └── status.py               # /status, /control, /streams, /log, /check, /addchannel, /removechannel & playback commands
+│   │   ├── start.py                # Role-based /start & /help views (Owner / Authorized / Guest)
+│   │   └── status.py               # /status, /control, Jump picker & ranges, /streams, /log, /check & channel commands
 │   ├── helpers/
-│   │   ├── admin_web.py            # Session-authenticated /admin API, auth rate limit & setup routes
+│   │   ├── admin_web.py            # Session-authenticated /admin API, Jump preview/thumb, auth rate limit & setup routes
 │   │   ├── alerts.py               # Cooldown-deduplicated RichText alerts to LOG_CHANNEL
-│   │   ├── bootup.py               # Startup notification builder (Main/Helper/Workers/Access)
+│   │   ├── bootup.py               # Startup notification builder (Main/Helper/Workers/Access → LOG_CHANNEL)
 │   │   ├── byteStreamer.py         # Multi-worker in-memory Telegram chunk streamer
 │   │   ├── channel_setup.py        # Shared user session, QR login, channel create & bot promoter
 │   │   ├── client_speed.py         # Worker speed benchmarking helper
@@ -271,19 +271,22 @@ TgStream3.0Code/
 │   └── web/
 │       ├── admin_console.html      # 5-tab /admin console UI (Channels, Playlists, Workers, Logs, Setup)
 │       ├── admin_login.html        # /admin login screen
-│       ├── common.js               # Shared Theme, formatting & clipboard utilities
+│       ├── common.js               # Shared Theme presets, formatting & clipboard utilities
 │       ├── hls.html                # Root `/` Live HLS Studio Player UI
-│       └── theme.css               # Shared Dark/Light design tokens
+│       └── theme.css               # Shared Dark/Light/Ocean/Crimson tokens & UI components
 ├── tests/
 │   ├── test_alerts.py
 │   ├── test_channel_setup.py
 │   ├── test_check_cmd.py
 │   ├── test_hls_pts.py
+│   ├── test_jump_10k.py
+│   ├── test_jump_picker.py
 │   ├── test_logger.py
 │   ├── test_playback_eta.py
 │   ├── test_playlist.py
 │   ├── test_rich_styles.py
 │   ├── test_speed_test.py
+│   ├── test_start_roles.py
 │   └── test_web_and_admin.py
 ├── requirements.txt                # Python dependencies
 ├── .env.example                    # Environment template

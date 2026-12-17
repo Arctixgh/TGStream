@@ -8,7 +8,9 @@
     (() => {
       try {
         const s = localStorage.getItem("tgstream_theme");
-        if (s === "light" || s === "dark") document.documentElement.setAttribute("data-theme", s);
+        if (s === "dark" || s === "light" || s === "ocean" || s === "crimson") {
+          document.documentElement.setAttribute("data-theme", s);
+        }
       } catch (_) {}
     })();
   </script>
@@ -16,23 +18,16 @@
   <style>
     html, body { height: 100%; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background:
-        radial-gradient(640px 400px at 85% 0%, var(--bg-glow-1), transparent 60%),
-        radial-gradient(560px 360px at 10% 100%, var(--bg-glow-2), transparent 60%),
-        var(--bg);
-      color: var(--text);
       display: grid;
       place-items: center;
       padding: 18px;
-      line-height: 1.45;
     }
     .shell { width: 100%; max-width: 420px; position: relative; }
     .card {
       width: 100%;
       background: var(--surface);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(var(--glass-blur));
+      -webkit-backdrop-filter: blur(var(--glass-blur));
       border: 1px solid var(--border);
       border-radius: 22px;
       padding: 26px 24px 22px;
@@ -45,7 +40,7 @@
       position: absolute;
       inset: 0 0 auto 0;
       height: 3px;
-      background: linear-gradient(90deg, var(--emerald), var(--cyan));
+      background: var(--accent-grad-h);
     }
     .head {
       display: flex;
@@ -54,60 +49,34 @@
       gap: 12px;
       margin-bottom: 20px;
     }
-    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .logo {
-      width: 44px; height: 44px; border-radius: 13px; flex-shrink: 0;
-      background: linear-gradient(135deg, var(--emerald), var(--cyan));
-      display: grid; place-items: center; color: #fff;
-      box-shadow: 0 8px 20px rgba(16, 185, 129, 0.25);
-    }
+    .brand { gap: 12px; }
+    .logo { width: 44px; height: 44px; border-radius: 13px; }
     h1 { font-size: 1.15rem; font-weight: 750; letter-spacing: -0.015em; }
     .sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
-    .theme-btn {
-      width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
-      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
-      display: grid; place-items: center; cursor: pointer; font-size: 0.95rem;
-    }
-    .theme-btn:hover { border-color: var(--border-hi); }
+    .theme-btn { width: 36px; height: 36px; padding: 0; font-size: 0.95rem; }
     .field { margin-top: 14px; }
     label {
       display: block; font-size: 0.75rem; font-weight: 650;
       color: var(--text-soft); margin-bottom: 6px; letter-spacing: 0.02em;
     }
     .input-wrap { position: relative; display: flex; align-items: center; }
-    input {
-      width: 100%; min-width: 0; padding: 11px 13px; border-radius: 12px;
-      background: var(--surface-2); border: 1px solid var(--border);
-      color: var(--text); font-size: 0.92rem; outline: none;
-      transition: border-color 0.15s, box-shadow 0.15s;
-    }
+    .input-wrap input { width: 100%; padding: 11px 13px; border-radius: 12px; font-size: 0.92rem; }
     input.has-toggle { padding-right: 42px; }
-    input:focus {
-      border-color: var(--emerald);
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
-    }
     .pw-toggle {
-      position: absolute; right: 6px; width: 32px; height: 32px;
-      border-radius: 8px; border: none; background: transparent; color: var(--muted);
-      cursor: pointer; display: grid; place-items: center; font-size: 0.92rem;
+      position: absolute; right: 6px; width: 32px; height: 32px; min-height: 32px; padding: 0;
+      border-radius: 8px; border: none; background: transparent; color: var(--muted); font-size: 0.92rem;
     }
-    .pw-toggle:hover { color: var(--text); }
+    .pw-toggle:hover { color: var(--text); background: transparent; }
     .err {
       display: none; margin-top: 14px; padding: 10px 12px; border-radius: 11px;
-      background: rgba(244, 63, 94, 0.12); border: 1px solid rgba(244, 63, 94, 0.35);
+      background: var(--rose-soft); border: 1px solid var(--rose-border);
       color: var(--rose); font-size: 0.8rem; font-weight: 600;
     }
     .err.show { display: block; }
     .submit-btn {
       width: 100%; margin-top: 18px; min-height: 44px; padding: 11px 16px;
-      border-radius: 12px; border: none; cursor: pointer;
-      font-weight: 700; font-size: 0.92rem; color: #fff;
-      background: linear-gradient(135deg, var(--emerald), var(--cyan));
-      box-shadow: 0 8px 22px rgba(16, 185, 129, 0.24);
-      transition: transform 0.12s, opacity 0.15s;
+      border-radius: 12px; border: none; font-weight: 700; font-size: 0.92rem;
     }
-    .submit-btn:active { transform: scale(0.99); }
-    .submit-btn:disabled { opacity: 0.65; cursor: wait; }
     .foot {
       margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);
       display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px;
@@ -117,7 +86,7 @@
     .foot a:hover { text-decoration: underline; }
     @media (max-width: 480px) {
       body { padding: 12px; }
-      .card { padding: 22px 16px 18px; border-radius: 18px; }
+      .card { padding: 22px 16px 18px; border-radius: var(--radius-lg); }
     }
   </style>
 </head>
@@ -156,7 +125,7 @@
       </div>
 
       <div class="err" id="err-box"></div>
-      <button type="submit" class="submit-btn" id="submit-btn">Sign In to Console</button>
+      <button type="submit" class="btn-primary submit-btn" id="submit-btn">Sign In to Console</button>
 
       <div class="foot">
         <a href="/">&larr; Live Stream Viewer</a>
