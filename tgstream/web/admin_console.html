@@ -1104,20 +1104,18 @@
 
       <div id="jm-picker-view" style="display:none;flex-direction:column;gap:10px">
         <div class="jm-toolbar">
-          <input id="jm-search" type="search" placeholder="Search Message ID..." oninput="loadJumpPage(0)" style="flex:1 1 170px" />
+          <input id="jm-search" type="search" placeholder="Search Msg ID or #track (e.g. #500)..." oninput="jmRangesOpen=false;loadJumpPage(0)" style="flex:1 1 170px" />
           <div class="jm-quick-row">
             <button type="button" class="chip-btn" id="jm-jump-cur-btn" style="display:none" onclick="previewQuickTrack('cur')">▶ Now</button>
             <button type="button" class="chip-btn" id="jm-jump-next-btn" style="display:none" onclick="previewQuickTrack('next')">⏭ Next</button>
-            <span class="badge idle" id="jm-page-badge">Page 1/1</span>
           </div>
         </div>
         <div id="jm-grid" class="id-pick-grid"></div>
         <div class="modal-actions">
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" id="jm-first-btn" onclick="loadJumpPage(0)" title="First Page">⏮</button>
-            <button type="button" id="jm-prev-btn" onclick="loadJumpPage(Math.max(0, jmOffset - 24))">⬅️ Prev</button>
-            <button type="button" id="jm-next-btn" onclick="loadJumpPage(jmOffset + 24)">➡️ Next</button>
-            <button type="button" id="jm-last-btn" onclick="loadJumpPage(Math.max(0, Math.floor((Math.max(1, jmTotal) - 1) / 24) * 24))" title="Last Page">⏭</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <button type="button" id="jm-prev-btn" onclick="jmRangesOpen=false;loadJumpPage(Math.max(0, jmOffset - JM_LIMIT))">⬅️ Prev</button>
+            <button type="button" id="jm-page-btn" class="chip-btn" onclick="toggleJumpRanges()" title="Click to choose a range">📄 1/1</button>
+            <button type="button" id="jm-next-btn" onclick="jmRangesOpen=false;loadJumpPage(jmOffset + JM_LIMIT)">➡️ Next</button>
           </div>
           <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
         </div>
@@ -1423,9 +1421,12 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
+    const JM_LIMIT = 48;
     let jmCid = null;
     let jmOffset = 0;
     let jmTotal = 0;
+    let jmRanges = [];
+    let jmRangesOpen = false;
     let jmSelectedMsgId = null;
     let jmCurMsgId = null;
     let jmNextMsgId = null;
@@ -1458,6 +1459,8 @@
     async function openJumpBrowser(cid) {
       jmCid = cid;
       jmOffset = 0;
+      jmRanges = [];
+      jmRangesOpen = false;
       jmSelectedMsgId = null;
       const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
       jmCurMsgId = chObj && chObj.player ? chObj.player.current_id : null;
@@ -1484,31 +1487,66 @@
       try {
         const probe = await api(`/api/admin/channel/${cid}/playlist/items?offset=0&limit=1`);
         const curIdx = Number(probe.current_index || 0);
-        const startOffset = Math.floor(curIdx / 24) * 24;
+        const startOffset = Math.floor(curIdx / JM_LIMIT) * JM_LIMIT;
         await loadJumpPage(startOffset);
       } catch (e) {
         await loadJumpPage(0);
       }
     }
 
+    function toggleJumpRanges() {
+      if (!jmRanges || jmRanges.length <= 1) return;
+      jmRangesOpen = !jmRangesOpen;
+      if (!jmRangesOpen) {
+        loadJumpPage(jmOffset);
+        return;
+      }
+      const grid = document.getElementById("jm-grid");
+      document.getElementById("jm-title").textContent = "📂 Select Track Range";
+      grid.innerHTML = jmRanges.map(r => {
+        const isActive = jmOffset >= r.offset && jmOffset < r.end;
+        const pStart = Math.floor(r.offset / JM_LIMIT) + 1;
+        const pEnd = Math.max(pStart, Math.ceil(r.end / JM_LIMIT));
+        const trackPart = (r.label || "").split(" (")[0] || `#${r.offset + 1}–${r.end}`;
+        return `
+          <button type="button" class="id-pick-btn ${isActive ? "is-current" : ""}" onclick="selectJumpRange(${r.offset})">
+            <div class="id-pick-top"><span>Pg ${pStart}–${pEnd}</span>${isActive ? '<span class="id-pick-pill">HERE</span>' : ""}</div>
+            <span class="id-pick-num" style="font-size:13px">${esc(trackPart)}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function selectJumpRange(offset) {
+      jmRangesOpen = false;
+      loadJumpPage(Math.max(0, Number(offset) || 0));
+    }
+
     async function loadJumpPage(offset = 0) {
       if (!jmCid) return;
+      jmRangesOpen = false;
       jmOffset = Math.max(0, offset);
       const q = (document.getElementById("jm-search").value || "").trim();
       const grid = document.getElementById("jm-grid");
       grid.innerHTML = '<div class="ch-sub" style="grid-column:1/-1;padding:12px">Loading Message IDs…</div>';
       try {
-        const data = await api(`/api/admin/channel/${jmCid}/playlist/items?offset=${jmOffset}&limit=24&q=${encodeURIComponent(q)}`);
+        const data = await api(`/api/admin/channel/${jmCid}/playlist/items?offset=${jmOffset}&limit=${JM_LIMIT}&q=${encodeURIComponent(q)}`);
         jmTotal = Number(data.total || 0);
-        const totalPages = Math.max(1, Math.ceil(jmTotal / 24));
-        const curPage = Math.min(totalPages, Math.floor(jmOffset / 24) + 1);
+        jmRanges = Array.isArray(data.ranges) ? data.ranges : [];
+        const totalPages = Math.max(1, Math.ceil(jmTotal / JM_LIMIT));
+        const curPage = Math.min(totalPages, Math.floor(jmOffset / JM_LIMIT) + 1);
         document.getElementById("jm-title").textContent = "🎯 Choose Message ID";
         document.getElementById("jm-sub").textContent = `${data.channel_name || jmCid} (${jmCid}) • ${jmTotal} track(s)`;
-        document.getElementById("jm-page-badge").textContent = `Page ${curPage}/${totalPages}`;
-        document.getElementById("jm-first-btn").disabled = jmOffset <= 0;
+
+        const pageBtn = document.getElementById("jm-page-btn");
+        if (pageBtn) {
+          pageBtn.textContent = `📄 ${curPage}/${totalPages}`;
+          pageBtn.disabled = jmRanges.length <= 1;
+          pageBtn.title = jmRanges.length > 1 ? "Click to choose a range" : `Page ${curPage} of ${totalPages}`;
+        }
+
         document.getElementById("jm-prev-btn").disabled = jmOffset <= 0;
-        document.getElementById("jm-next-btn").disabled = (jmOffset + 24) >= jmTotal;
-        document.getElementById("jm-last-btn").disabled = (jmOffset + 24) >= jmTotal;
+        document.getElementById("jm-next-btn").disabled = (jmOffset + JM_LIMIT) >= jmTotal;
 
         if (!(data.items || []).length) {
           grid.innerHTML = '<div class="ch-sub" style="grid-column:1/-1;padding:14px;text-align:center">No matching tracks found.</div>';

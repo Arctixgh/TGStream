@@ -419,11 +419,36 @@ async def admin_playlist_items(
     current_id = controller.playlist_players[cid].get_current() if cid in controller.playlist_players else None
     next_id = controller.playlist_players[cid].peek_next() if cid in controller.playlist_players else None
 
-    items = [
-        {"index": idx + 1, "msg_id": mid, "is_current": mid == current_id, "is_next": mid == next_id}
-        for idx, mid in enumerate(pm.playlist)
-        if not q.strip() or q.strip() in str(mid)
-    ]
+    raw_q = q.strip()
+    pl = list(pm.playlist)
+    full_total = len(pl)
+    if raw_q.startswith("#"):
+        num_q = raw_q[1:].strip()
+        items = [
+            {"index": idx + 1, "msg_id": mid, "is_current": mid == current_id, "is_next": mid == next_id}
+            for idx, mid in enumerate(pl)
+            if not num_q or str(idx + 1).startswith(num_q)
+        ]
+    else:
+        items = [
+            {"index": idx + 1, "msg_id": mid, "is_current": mid == current_id, "is_next": mid == next_id}
+            for idx, mid in enumerate(pl)
+            if not raw_q or raw_q in str(mid)
+        ]
+
+    ranges = []
+    if full_total > limit:
+        total_pages = (full_total + limit - 1) // limit
+        chunk_pages = max(1, (total_pages + 15) // 16)
+        step = chunk_pages * limit
+        for s in range(0, full_total, step):
+            e = min(full_total, s + step)
+            ranges.append({
+                "label": f"#{s + 1}–{e} (ID {pl[s]}–{pl[e - 1]})",
+                "offset": s,
+                "end": e,
+            })
+
     total = len(items)
     cur_idx = int(getattr(pm, "current_index", 0) or 0)
     return JSONResponse({
@@ -431,7 +456,9 @@ async def admin_playlist_items(
         "channel_name": getattr(pm, "channel_name", None) or str(cid),
         "current_index": cur_idx,
         "total": total,
+        "full_total": full_total,
         "offset": offset,
+        "ranges": ranges,
         "items": items[offset : offset + limit],
     })
 

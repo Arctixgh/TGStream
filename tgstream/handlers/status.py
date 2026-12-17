@@ -615,7 +615,7 @@ def _build_jump_picker(cid: int, page: int, remaining: int):
     rows = [
         KV_ROW("Channel", CONCAT(B(ch_name), " ", CODE(cid))),
         KV_ROW("Current", CODE(f"{cur_idx}/{total} (Msg {cur_id})" if cur_id else "None")),
-        KV_ROW("Browse", CODE(f"Page {page + 1}/{total_pages} • {total} track(s)")),
+        KV_ROW("Browse", CODE(f"Page {page + 1}/{total_pages} • #{start + 1}–{start + len(slice_ids)} of {total}") if slice_ids else CODE(f"Page {page + 1}/{total_pages}")),
     ]
 
     if not slice_ids:
@@ -632,7 +632,7 @@ def _build_jump_picker(cid: int, page: int, remaining: int):
     rich = MESSAGE(
         H("🎯 Choose Message ID", size=2),
         TABLE("Playlist Overview", rows, bordered=True, striped=True, compact=True),
-        P("Tap a Message ID below to inspect its cover & video details (or type an ID directly):"),
+        P("Tap an ID below, tap 📄 Page to pick a range, or type a Msg ID, #track (e.g. #500), or p <page>:"),
         FOOTER(f"⏳ Total timeout: {remaining}s"),
     )
 
@@ -648,12 +648,69 @@ def _build_jump_picker(cid: int, page: int, remaining: int):
     if page > 0:
         btn.data_button("⬅️ Prev", f"remote_jump_page:{cid}:{page - 1}", "footer", style=ButtonStyle.PRIMARY)
     if total_pages > 1:
-        btn.data_button(f"📄 {page + 1}/{total_pages}", f"remote_jump_noop:{cid}", "footer")
+        btn.data_button(f"📄 {page + 1}/{total_pages}", f"remote_jump_ranges:{cid}:0:{total}", "footer", style=ButtonStyle.PRIMARY)
     if page + 1 < total_pages:
         btn.data_button("➡️ Next", f"remote_jump_page:{cid}:{page + 1}", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
 
     return rich, btn.build_menu(b_cols=3, f_cols=4)
+
+
+def _build_jump_ranges(cid: int, lo: int, hi: int | None, remaining: int, page: int = 0):
+    pm = controller.playlist_managers.get(cid)
+    pl_player = controller.playlist_players.get(cid)
+    playlist = list(getattr(pm, "playlist", []) or [])
+    total = len(playlist)
+    if total == 0:
+        return _build_jump_picker(cid, 0, remaining)
+
+    lo = max(0, min(lo, total - 1))
+    hi = total if hi is None else max(lo + 1, min(hi, total))
+    span = hi - lo
+    if span <= JUMP_PER_PAGE:
+        return _build_jump_picker(cid, lo // JUMP_PER_PAGE, remaining)
+
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 32)
+    cur_id = pl_player.get_current() if pl_player else None
+    cur_zero = int(pl_player.status().get("current_index", 0) or 0) if pl_player else int(getattr(pm, "current_index", 0) or 0)
+    cur_idx = (cur_zero + 1) if playlist else 0
+
+    rows = [
+        KV_ROW("Channel", CONCAT(B(ch_name), " ", CODE(cid))),
+        KV_ROW("Current", CODE(f"{cur_idx}/{total} (Msg {cur_id})" if cur_id else "None")),
+        KV_ROW("Range", CODE(f"#{lo + 1}–{hi} ({span} tracks)")),
+    ]
+    rich = MESSAGE(
+        H("📂 Select Range", size=2),
+        TABLE("Playlist Ranges", rows, bordered=True, striped=True, compact=True),
+        P("Pick a range to jump straight to that page, or type a Msg ID, #track, or p <page>:"),
+        FOOTER(f"⏳ Total timeout: {remaining}s"),
+    )
+
+    chunk_count = min(10, span)
+    step = max(1, (span + chunk_count - 1) // chunk_count)
+    btn = ButtonBuilder()
+    for s in range(lo, hi, step):
+        e = min(hi, s + step)
+        sub_span = e - s
+        has_cur = cur_zero in range(s, e)
+        prefix = "▶ " if has_cur else ""
+        label = f"{prefix}#{s + 1}–{e} ({playlist[s]}–{playlist[e - 1]})"
+        if sub_span > JUMP_PER_PAGE * 12:
+            cb = f"remote_jump_ranges:{cid}:{s}:{e}"
+        else:
+            cb = f"remote_jump_page:{cid}:{s // JUMP_PER_PAGE}"
+        btn.data_button(
+            label,
+            cb,
+            style=ButtonStyle.SUCCESS if has_cur else ButtonStyle.DEFAULT,
+        )
+
+    if lo > 0 or hi < total:
+        btn.data_button("⬆ All Ranges", f"remote_jump_ranges:{cid}:0:{total}", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button("⬅️ Pages", f"remote_jump_page:{cid}:{max(0, page)}", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+    return rich, btn.build_menu(b_cols=2, f_cols=3)
 
 
 async def _fetch_video_preview(client, cid: int, target_id: int) -> dict:
@@ -790,6 +847,7 @@ async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, ta
     sess["preview_has_photo"] = False
     sess["selected_id"] = target_id
     sess["page"] = page
+    sess["view"] = "preview"
 
     async with sess["edit_lock"]:
         if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
@@ -878,6 +936,9 @@ async def _jump_watcher(key: tuple[int, int]) -> None:
                             rem_now,
                             include_photo=bool(sess.get("preview_has_photo")),
                         )
+                    elif sess.get("view") == "ranges":
+                        lo_r, hi_r = sess.get("range_bounds") or (0, None)
+                        rich, markup = _build_jump_ranges(sess["cid"], lo_r, hi_r, rem_now, sess["page"])
                     else:
                         rich, markup = _build_jump_picker(sess["cid"], sess["page"], rem_now)
                     await safe_edit(sess["message"], rich, reply_markup=markup)
@@ -932,21 +993,67 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
         active = jump_sessions.get(key)
         if not active:
             return
+        raw_txt = (msg.text or "").strip()
+        cur_pm = controller.playlist_managers.get(cid)
+        cur_pl = list(getattr(cur_pm, "playlist", []) or [])
+
+        page_match = re.fullmatch(r"(?:p|page)\s*(\d+)", raw_txt, re.IGNORECASE)
+        if page_match:
+            total_pages = max(1, (len(cur_pl) + JUMP_PER_PAGE - 1) // JUMP_PER_PAGE)
+            req_page = max(1, min(int(page_match.group(1)), total_pages)) - 1
+            rem = _jump_remaining(active)
+            if rem > 0:
+                active["version"] += 1
+                my_ver = active["version"]
+                active["loading"] = False
+                _unlink_quiet(active.pop("thumb_path", None))
+                active["preview_meta"] = None
+                active["preview_has_photo"] = False
+                active["selected_id"] = None
+                active["view"] = "picker"
+                active["page"] = req_page
+                async with active["edit_lock"]:
+                    if jump_sessions.get(key) is active and active["version"] == my_ver:
+                        rem_now = _jump_remaining(active)
+                        if rem_now > 0:
+                            rich, markup = _build_jump_picker(cid, req_page, rem_now)
+                            await safe_edit(active["message"], rich, reply_markup=markup)
+                            active["last_tick"] = monotonic()
+            msg.stop_propagation()
+            return
+
+        idx_match = re.fullmatch(r"#\s*(\d+)", raw_txt)
+        if idx_match:
+            track_num = int(idx_match.group(1))
+            if not cur_pl or track_num < 1 or track_num > len(cur_pl):
+                await reply_rich(
+                    msg,
+                    MESSAGE(
+                        H("❌ Track Index Out of Range", size=2),
+                        QUOTE(CONCAT("Track ", CODE(f"#{track_num}"), " is outside ", CODE(f"1..{len(cur_pl)}"), ".")),
+                    ),
+                )
+                msg.stop_propagation()
+                return
+            target = cur_pl[track_num - 1]
+            target_page = (track_num - 1) // JUMP_PER_PAGE
+            await _show_jump_preview(c, active["message"], key, cid, target, target_page)
+            msg.stop_propagation()
+            return
+
         try:
-            target = int((msg.text or "").strip())
+            target = int(raw_txt)
         except (ValueError, AttributeError):
             await reply_rich(
                 msg,
                 MESSAGE(
-                    H("❌ Invalid ID", size=3),
-                    P("Please send a numeric message ID or tap a button above."),
+                    H("❌ Invalid Input", size=3),
+                    P("Send a Msg ID (e.g. 245), a track number (#500), or a page (p 12)."),
                 ),
             )
             msg.stop_propagation()
             return
 
-        cur_pm = controller.playlist_managers.get(cid)
-        cur_pl = list(getattr(cur_pm, "playlist", []) or [])
         if target not in cur_pl:
             await reply_rich(
                 msg,
@@ -980,6 +1087,8 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
     sess = {
         "cid": cid,
         "page": initial_page,
+        "view": "picker",
+        "range_bounds": (0, len(playlist)),
         "selected_id": None,
         "preview_meta": None,
         "preview_has_photo": False,
@@ -1024,6 +1133,7 @@ async def handle_jump_page(client, query: CallbackQuery, cid: int, page: int):
     sess["preview_meta"] = None
     sess["preview_has_photo"] = False
     sess["selected_id"] = None
+    sess["view"] = "picker"
     sess["page"] = max(0, page)
     sess["last_tick"] = monotonic()
 
@@ -1034,6 +1144,40 @@ async def handle_jump_page(client, query: CallbackQuery, cid: int, page: int):
         if rem_now <= 0:
             return await handle_jump_cancel(client, query, cid)
         rich, markup = _build_jump_picker(cid, sess["page"], rem_now)
+        await safe_edit(query.message, rich, reply_markup=markup)
+        sess["last_tick"] = monotonic()
+
+
+async def handle_jump_ranges(client, query: CallbackQuery, cid: int, lo: int, hi: int):
+    chat_id = query.message.chat.id
+    msg_id = query.message.id
+    key = (chat_id, msg_id)
+    sess = jump_sessions.get(key)
+    if not sess:
+        return await handle_jump(client, query, cid)
+
+    rem = _jump_remaining(sess)
+    if rem <= 0:
+        return await handle_jump_cancel(client, query, cid)
+
+    sess["version"] += 1
+    my_ver = sess["version"]
+    sess["loading"] = False
+    _unlink_quiet(sess.pop("thumb_path", None))
+    sess["preview_meta"] = None
+    sess["preview_has_photo"] = False
+    sess["selected_id"] = None
+    sess["view"] = "ranges"
+    sess["range_bounds"] = (max(0, lo), hi)
+    sess["last_tick"] = monotonic()
+
+    async with sess["edit_lock"]:
+        if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
+            return
+        rem_now = _jump_remaining(sess)
+        if rem_now <= 0:
+            return await handle_jump_cancel(client, query, cid)
+        rich, markup = _build_jump_ranges(cid, lo, hi, rem_now, sess["page"])
         await safe_edit(query.message, rich, reply_markup=markup)
         sess["last_tick"] = monotonic()
 
@@ -1782,6 +1926,10 @@ async def control_callback(client, query: CallbackQuery):
     elif data.startswith("remote_jump_page:"):
         _, raw_cid, raw_page = data.split(":")
         return await handle_jump_page(client, query, int(raw_cid), int(raw_page))
+
+    elif data.startswith("remote_jump_ranges:"):
+        _, raw_cid, raw_lo, raw_hi = data.split(":")
+        return await handle_jump_ranges(client, query, int(raw_cid), int(raw_lo), int(raw_hi))
 
     elif data.startswith("remote_jump_sel:"):
         _, raw_cid, raw_mid, raw_page = data.split(":")

@@ -344,6 +344,176 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             controller.playlist_managers = orig_pms
             controller.playlist_players = orig_pls
 
+    def test_large_playlist_jump_ranges_fast_skip_and_typed_shortcuts(self):
+        cid = -100888
+        fake_ctrl, playlist = self._make_fake_ctrl(cid=cid, total=1000, current_idx=499)
+
+        with patch.object(status_mod, "controller", fake_ctrl):
+            rich, markup = status_mod._build_jump_picker(cid, page=41, remaining=120)
+            self.assertIsInstance(rich, types.InputRichMessage)
+            flat = [b for row in markup.inline_keyboard for b in row]
+            cbs = [b.callback_data for b in flat]
+            self.assertIn(f"remote_jump_page:{cid}:40", cbs)   # Prev
+            self.assertIn(f"remote_jump_page:{cid}:42", cbs)   # Next
+            self.assertNotIn(f"remote_jump_page:{cid}:31", cbs)
+            self.assertNotIn(f"remote_jump_page:{cid}:51", cbs)
+            self.assertNotIn(f"remote_jump_page:{cid}:0", cbs)
+            self.assertNotIn(f"remote_jump_page:{cid}:83", cbs)
+            mid_btn = next(b for b in flat if "42/84" in b.text)
+            self.assertEqual(mid_btn.callback_data, f"remote_jump_ranges:{cid}:0:1000")
+            self.assertFalse(any("Ranges" in b.text for b in flat))
+
+            r_rich, r_markup = status_mod._build_jump_ranges(cid, 0, 1000, remaining=120, page=41)
+            self.assertIsInstance(r_rich, types.InputRichMessage)
+            r_cbs = [b.callback_data for row in r_markup.inline_keyboard for b in row]
+            # 10 chunks of 100 <= 144 -> direct page links!
+            self.assertIn(f"remote_jump_page:{cid}:0", r_cbs)
+            self.assertIn(f"remote_jump_page:{cid}:{400 // status_mod.JUMP_PER_PAGE}", r_cbs)
+
+        # Very large playlist (3000 tracks) drills down via sub-ranges
+        fake_big, _ = self._make_fake_ctrl(cid=cid, total=3000, current_idx=0)
+        with patch.object(status_mod, "controller", fake_big):
+            _, big_markup = status_mod._build_jump_ranges(cid, 0, 3000, remaining=120, page=0)
+            big_cbs = [b.callback_data for row in big_markup.inline_keyboard for b in row]
+            self.assertIn(f"remote_jump_ranges:{cid}:300:600", big_cbs)
+
+        # Typed "p 45" & "#500" shortcuts
+        class _FakeClient:
+            def __init__(self):
+                self.handlers = []
+
+            def add_handler(self, h, group=0):
+                self.handlers.append((h, group))
+
+            def remove_handler(self, h, group=0):
+                self.handlers = [(hh, gg) for (hh, gg) in self.handlers if hh is not h]
+
+            async def get_messages(self, _cid, mid):
+                return SimpleNamespace(
+                    empty=False,
+                    video=SimpleNamespace(
+                        file_name=f"Track_{mid}.mp4",
+                        file_size=1024,
+                        duration=60,
+                        width=1280,
+                        height=720,
+                        mime_type="video/mp4",
+                        thumbs=None,
+                    ),
+                    document=None,
+                    photo=None,
+                    caption="",
+                )
+
+        fake_client = _FakeClient()
+        edited = []
+
+        async def _fake_edit(_msg, content, reply_markup=object):
+            edited.append((content, reply_markup))
+
+        fake_query = SimpleNamespace(
+            message=SimpleNamespace(chat=SimpleNamespace(id=9002), id=77),
+            from_user=SimpleNamespace(id=7002, is_bot=False),
+        )
+
+        class _FakeMsg:
+            def __init__(self, text):
+                self.text = text
+                self.chat = SimpleNamespace(id=9002)
+                self.from_user = SimpleNamespace(id=7002, is_bot=False)
+                self.sender_chat = None
+                self.stopped = False
+
+            def stop_propagation(self):
+                self.stopped = True
+
+        async def run():
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "safe_edit", AsyncMock(side_effect=_fake_edit)),
+            ):
+                await status_mod.handle_jump(fake_client, fake_query, cid)
+                key = (9002, 77)
+                handler = fake_client.handlers[0][0]
+                m_page = _FakeMsg("p 45")
+                await handler.callback(fake_client, m_page)
+                self.assertTrue(m_page.stopped)
+                self.assertEqual(status_mod.jump_sessions[key]["page"], 44)
+                self.assertEqual(status_mod.jump_sessions[key]["view"], "picker")
+
+                m_idx = _FakeMsg("#500")
+                await handler.callback(fake_client, m_idx)
+                self.assertTrue(m_idx.stopped)
+                self.assertEqual(status_mod.jump_sessions[key]["selected_id"], playlist[499])
+                self.assertEqual(status_mod.jump_sessions[key]["view"], "preview")
+
+                await status_mod.handle_jump_ranges(fake_client, fake_query, cid, 0, 1000)
+                self.assertEqual(status_mod.jump_sessions[key]["view"], "ranges")
+                status_mod._cleanup_jump_session(key)
+
+        asyncio.run(run())
+
+    def test_admin_playlist_items_ranges_and_index_search(self):
+        import http.cookiejar
+        import json
+        import threading
+        import time
+        import urllib.request
+        import uvicorn
+
+        from tgstream import controller
+        from tgstream.config import Telegram
+        from tgstream.helpers import web_server
+
+        cid = -100999
+        fake_ctrl, playlist = self._make_fake_ctrl(cid=cid, total=1000, current_idx=0)
+        orig_pms = controller.playlist_managers
+        orig_pls = controller.playlist_players
+        controller.playlist_managers = fake_ctrl.playlist_managers
+        controller.playlist_players = fake_ctrl.playlist_players
+
+        cfg = uvicorn.Config(web_server.app, host="127.0.0.1", port=8898, log_level="warning")
+        srv = web_server._NoSignalServer(cfg)
+        t = threading.Thread(target=srv.run, daemon=True)
+        t.start()
+        for _ in range(100):
+            if srv.started:
+                break
+            time.sleep(0.05)
+
+        base = "http://127.0.0.1:8898"
+        try:
+            cj = http.cookiejar.CookieJar()
+            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+            login_req = urllib.request.Request(
+                base + "/api/admin/login",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+                data=json.dumps({"username": Telegram.ADMIN_USERNAME, "password": Telegram.ADMIN_PASSWORD}).encode(),
+            )
+            with opener.open(login_req):
+                pass
+
+            with opener.open(f"{base}/api/admin/channel/{cid}/playlist/items?offset=0&limit=48") as r:
+                d1 = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(d1["total"], 1000)
+                self.assertEqual(d1["full_total"], 1000)
+                self.assertEqual(len(d1["items"]), 48)
+                self.assertGreater(len(d1["ranges"]), 5)
+                self.assertEqual(d1["ranges"][0]["offset"], 0)
+                self.assertEqual(d1["ranges"][1]["offset"] % 48, 0)
+
+            with opener.open(f"{base}/api/admin/channel/{cid}/playlist/items?offset=0&limit=48&q=%23500") as r:
+                d2 = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(d2["total"], 1)
+                self.assertEqual(d2["items"][0]["index"], 500)
+                self.assertEqual(d2["items"][0]["msg_id"], playlist[499])
+        finally:
+            srv.should_exit = True
+            t.join(timeout=5)
+            controller.playlist_managers = orig_pms
+            controller.playlist_players = orig_pls
+
 
 if __name__ == "__main__":
     unittest.main()
