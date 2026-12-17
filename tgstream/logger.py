@@ -1,4 +1,5 @@
 import logging
+import shutil
 import sys
 from datetime import datetime
 from logging import (
@@ -27,6 +28,31 @@ _IST = pytz.timezone("Asia/Kolkata")
 
 _FMT = "[%(asctime)s] [%(levelname)s] %(filename)s:%(lineno)d - %(message)s"
 _DATEFMT = "%d-%b-%y %I:%M:%S %p"
+_COMPACT_DATEFMT = "%H:%M:%S"
+_NARROW_COLUMNS = 70
+
+_COMPACT_TAGS = {
+    logging.DEBUG: "DBG",
+    logging.INFO: "INF",
+    logging.WARNING: "WRN",
+    logging.ERROR: "ERR",
+    logging.CRITICAL: "CRT",
+}
+
+
+def get_terminal_columns(fallback: int = 80) -> int:
+    try:
+        return shutil.get_terminal_size((fallback, 24)).columns
+    except Exception:
+        return fallback
+
+
+def banner_bar(max_width: int = 52, columns: int | None = None) -> str:
+    """Return a startup divider bar sized for the current terminal width."""
+    cols = get_terminal_columns() if columns is None else columns
+    if cols < _NARROW_COLUMNS:
+        return "=" * max(16, min(32, cols - 15))
+    return "=" * max_width
 
 
 class ISTFormatter(Formatter):
@@ -35,6 +61,35 @@ class ISTFormatter(Formatter):
     def formatTime(self, record, datefmt=None) -> str:
         dt = datetime.fromtimestamp(record.created, _IST)
         return dt.strftime(datefmt or _DATEFMT)
+
+
+class ConsoleAdaptiveFormatter(ISTFormatter):
+    """
+    Uses compact 24h logs on narrow mobile terminals (e.g. Termux < 70 cols)
+    and full detailed logs on wide desktop terminals, with no ANSI colors.
+    """
+
+    def __init__(self, columns: int | None = None):
+        super().__init__(_FMT, _DATEFMT)
+        self._fixed_columns = columns
+
+    def format(self, record: logging.LogRecord) -> str:
+        cols = (
+            self._fixed_columns
+            if self._fixed_columns is not None
+            else get_terminal_columns()
+        )
+        if cols >= _NARROW_COLUMNS:
+            return super().format(record)
+
+        ts = self.formatTime(record, _COMPACT_DATEFMT)
+        tag = _COMPACT_TAGS.get(record.levelno, record.levelname[:3].upper())
+        line = f"{ts} [{tag}] {record.getMessage()}"
+        if record.exc_info:
+            line = f"{line}\n{self.formatException(record.exc_info)}"
+        elif record.stack_info:
+            line = f"{line}\n{self.formatStack(record.stack_info)}"
+        return line
 
 
 class TgLogger(Logger):
@@ -57,6 +112,7 @@ logging.setLoggerClass(TgLogger)
 
 
 _formatter = ISTFormatter(_FMT, _DATEFMT)
+_console_formatter = ConsoleAdaptiveFormatter()
 
 _file_handler = RotatingFileHandler(
     "log.txt",
@@ -68,7 +124,7 @@ _file_handler = RotatingFileHandler(
 _file_handler.setFormatter(_formatter)
 
 _stream_handler = StreamHandler()
-_stream_handler.setFormatter(_formatter)
+_stream_handler.setFormatter(_console_formatter)
 
 basicConfig(
     handlers=[_file_handler, _stream_handler],

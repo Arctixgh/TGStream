@@ -16,7 +16,7 @@ from . import (
     controller,
 )
 
-from tgstream.logger import get_logger
+from tgstream.logger import banner_bar, get_logger
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.helpers.web_server import start_web_server, stop_web_server
@@ -30,11 +30,12 @@ LOGGER = get_logger("tgstream.main")
 
 
 async def start_services() -> None:
-    LOGGER.info(f"{'=' * 52}")
+    bar = banner_bar()
+    LOGGER.info(bar)
     LOGGER.info(f"{__title__} {__version__}")
     LOGGER.info(f"Author: {__author__} | License: {__license__}")
     LOGGER.info(f"{__copyright__}")
-    LOGGER.info(f"{'=' * 52}")
+    LOGGER.info(bar)
 
     try:
         await asyncio.sleep(1.2)
