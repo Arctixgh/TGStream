@@ -126,6 +126,7 @@ def _build_overview() -> dict:
             "hls_path": f"/hls/{cid}/index.m3u8",
             "local_hls_url": f"{local_base}/hls/{cid}/index.m3u8",
             "network_hls_url": f"{network_base}/hls/{cid}/index.m3u8" if network_base else None,
+            "membership": ClientManager.channel_membership.get(cid),
         })
 
     workers = []
@@ -197,6 +198,13 @@ async def admin_all_streams(action: str, _: str = Depends(require_admin)):
     return JSONResponse({"ok": True, "action": action, "overview": _build_overview()})
 
 
+@admin_router.post("/api/admin/channel_access/refresh")
+async def admin_refresh_channel_access(_: str = Depends(require_admin)):
+    channels = list(_ctrl().playlist_managers.keys())
+    await ClientManager.check_channels_membership(channels)
+    return JSONResponse({"ok": True, "overview": _build_overview()})
+
+
 @admin_router.post("/api/admin/channels/add")
 async def admin_add_channel(payload: AddChannelPayload, _: str = Depends(require_admin)):
     controller = _ctrl()
@@ -204,6 +212,7 @@ async def admin_add_channel(payload: AddChannelPayload, _: str = Depends(require
     if cid in controller.playlist_managers:
         raise HTTPException(status_code=409, detail=f"Channel {cid} already registered")
     await controller.init_channels([cid])
+    await ClientManager.check_channels_membership([cid])
     if payload.start_now:
         await controller.start(cid)
     return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
@@ -733,7 +742,11 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
 
     <!-- Tab: Workers -->
     <section id="tab-workers" class="panel-section">
-      <div class="table-wrap">
+      <div class="bar">
+        <div class="ch-sub">Verify which bots &amp; workers are present inside each configured channel</div>
+        <button type="button" class="btn-primary" onclick="refreshChannelAccess()">🔎 Re-check Channel Access</button>
+      </div>
+      <div class="table-wrap" style="margin-bottom:14px">
         <table>
           <thead>
             <tr><th>Worker #</th><th>Bot Username</th><th>DC</th><th>Load</th><th>Status</th></tr>
@@ -741,6 +754,7 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
           <tbody id="workers-body"></tbody>
         </table>
       </div>
+      <div id="access-grid" class="grid"></div>
     </section>
 
     <!-- Tab: Logs -->
@@ -840,6 +854,7 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
       renderChannels(overviewData.channels || []);
       renderPlaylistSelector(overviewData.channels || []);
       renderWorkers(overviewData.workers || []);
+      renderAccessMatrix(overviewData.channels || []);
     }
 
     function renderChannels(channels) {
@@ -857,6 +872,10 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
         const speedStr = ch.stream.speed ? fmtBytes(ch.stream.speed) + "/s" : "—";
         const sizeStr = ch.stream.file_size ? `${fmtBytes(ch.stream.bytes_sent)} / ${fmtBytes(ch.stream.file_size)}` : "—";
         const hlsUrl = ch.network_hls_url || ch.local_hls_url;
+        const mem = ch.membership;
+        const memStr = mem
+          ? `Main ${mem.main.present ? "✅" : "❌"} · Helper ${mem.helper.present ? "✅" : "❌"} · Workers ${mem.ready_workers.length}/${mem.total_workers}`
+          : "Not checked";
         return `
           <article class="card">
             <div class="card-head">
@@ -872,6 +891,7 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
               <div class="kv kv-stack"><span>File</span><span title="${esc(ch.stream.file_name)}">${esc(ch.stream.file_name)}</span></div>
               <div class="kv"><span>Size / Speed</span><span>${esc(sizeStr)} • ${esc(speedStr)}</span></div>
               <div class="kv"><span>Playlist State</span><span>${esc(ch.playlist.state)} (next ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
+              <div class="kv"><span>Bot Access</span><span>${esc(memStr)}</span></div>
               <div class="kv kv-stack"><span>HLS URL</span><span title="${esc(hlsUrl)}">${esc(hlsUrl)}</span></div>
             </div>
 
@@ -939,6 +959,52 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
             </tr>
           `).join("")
         : '<tr><td colspan="5">No active workers</td></tr>';
+    }
+
+    function renderAccessMatrix(channels) {
+      const box = document.getElementById("access-grid");
+      if (!box) return;
+      box.innerHTML = channels.length
+        ? channels.map(ch => {
+            const mem = ch.membership;
+            if (!mem) {
+              return `<article class="card"><div class="ch-title">${esc(ch.channel_name)}</div><div class="ch-sub">Not checked yet — tap Re-check Channel Access</div></article>`;
+            }
+            const rows = [
+              { name: "Main Bot", ...mem.main },
+              { name: "Helper Bot", ...mem.helper },
+              ...Object.keys(mem.workers || {}).sort((a,b) => Number(a) - Number(b)).map(wid => ({ name: `Worker #${wid}`, ...mem.workers[wid] }))
+            ];
+            return `
+              <article class="card">
+                <div class="card-head">
+                  <div style="min-width:0;flex:1 1 0%">
+                    <div class="ch-title">${esc(mem.title || ch.channel_name)}</div>
+                    <div class="ch-sub">${esc(ch.cid)} • ${mem.ready_workers.length}/${mem.total_workers} workers ready</div>
+                  </div>
+                  <span class="badge ${mem.missing.length ? 'paused' : 'live'}">${mem.missing.length ? mem.missing.length + ' MISSING' : 'ALL OK'}</span>
+                </div>
+                <div class="kv-list">
+                  ${rows.map(r => `
+                    <div class="kv">
+                      <span>${esc(r.name)} ${r.username ? '(@' + esc(r.username) + ')' : ''}</span>
+                      <span>${r.present ? '✅ ' + esc(r.status) : '❌ ' + esc(r.status)}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              </article>
+            `;
+          }).join("")
+        : '<div class="card">No channels configured</div>';
+    }
+
+    async function refreshChannelAccess() {
+      try {
+        const res = await api("/api/admin/channel_access/refresh", { method: "POST" });
+        overviewData = res.overview;
+        renderOverview();
+        showToast("✅ Channel access check updated");
+      } catch (e) { showToast("❌ " + e.message); }
     }
 
     async function allStreams(action, needConfirm = false) {

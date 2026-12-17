@@ -59,7 +59,13 @@ class StreamController:
             self._interrupt_events[cid] = asyncio.Event()
 
     def _get_next_client(self, cid: int):
-        worker_ids = list(ClientManager.multi_clients.keys())
+        all_workers = list(ClientManager.multi_clients.keys())
+        membership = ClientManager.channel_membership.get(cid)
+        if membership and membership.get("ready_workers"):
+            ready = [w for w in membership["ready_workers"] if w in ClientManager.multi_clients]
+            worker_ids = ready or all_workers
+        else:
+            worker_ids = all_workers
 
         if not worker_ids:
             raise RuntimeError("No worker clients available")

@@ -43,6 +43,15 @@ def build_bootup_message():
         rows.append(KV_ROW("Admin Console", CODE(f"{local_base}/admin")))
     if Telegram.OWNER_ID:
         rows.append(KV_ROW("Admin", TEXT_MENTION(f"👤 {Telegram.OWNER_ID}", Telegram.OWNER_ID)))
+    if ClientManager.channel_membership:
+        ok_ch = sum(1 for v in ClientManager.channel_membership.values() if not v.get("missing"))
+        tot_ch = len(ClientManager.channel_membership)
+        if ok_ch == tot_ch:
+            access_str = f"✅ {ok_ch}/{tot_ch} channels ready ({len(ClientManager.multi_clients)} workers)"
+        else:
+            miss_cnt = sum(len(v.get("missing", [])) for v in ClientManager.channel_membership.values())
+            access_str = f"⚠️ {ok_ch}/{tot_ch} OK · {miss_cnt} missing (run /check)"
+        rows.append(KV_ROW("Channel Access", CODE(access_str)))
     rows.extend([
         KV_ROW("Booted At", DATETIME(now.strftime("%Y-%m-%d %H:%M:%S %Z"), now, "dT")),
         KV_ROW("Author", CONCAT(B(__author__), " (", __license__, ")")),

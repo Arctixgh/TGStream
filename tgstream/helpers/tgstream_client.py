@@ -2,16 +2,22 @@ from __future__ import annotations
 
 import asyncio
 from asyncio import gather, sleep
-from typing import AsyncGenerator, Dict, Optional, Union
+from time import time
+from typing import AsyncGenerator, Dict, Iterable, List, Optional, Union
 
 from pyrogram import Client, enums, types
 from pyrogram.errors import (
     AccessTokenExpired,
     AuthKeyUnregistered,
+    ChannelInvalid,
+    ChannelPrivate,
+    ChatAdminRequired,
     FloodWait,
+    PeerIdInvalid,
     SessionRevoked,
     UserDeactivated,
     UserDeactivatedBan,
+    UserNotParticipant,
 )
 
 from tgstream.config import Telegram
@@ -81,6 +87,7 @@ class ClientManager:
     multi_clients: Dict[int, LiveTgClient] = {}
     work_loads: Dict[int, int] = {}
     client_dc_map: Dict[int, int] = {}
+    channel_membership: Dict[int, Dict] = {}
 
     BNAME: Optional[str] = None
     ID: Optional[int] = None
@@ -243,6 +250,7 @@ class ClientManager:
             cls.multi_clients.clear()
             cls.work_loads.clear()
             cls.client_dc_map.clear()
+            cls.channel_membership.clear()
 
             LOGGER.info_debug(
                 "All clients stopped",
@@ -269,6 +277,147 @@ class ClientManager:
                 "All clients restarted",
                 total_clients=len(cls.multi_clients),
             )
+
+    @classmethod
+    async def _probe_member(cls, client: Optional[Client], cid: int, label: str) -> Dict:
+        if client is None:
+            return {"label": label, "username": None, "present": False, "status": "offline", "error": "Client offline"}
+
+        username = getattr(getattr(client, "me", None), "username", None)
+        try:
+            cm = await asyncio.wait_for(client.get_chat_member(cid, "me"), timeout=10)
+            st_raw = getattr(cm, "status", "member")
+            st = str(getattr(st_raw, "name", st_raw)).lower()
+            present = st in ("administrator", "owner", "member", "restricted")
+            return {
+                "label": label,
+                "username": username,
+                "present": present,
+                "status": st,
+                "title": getattr(getattr(cm, "chat", None), "title", None),
+                "error": None if present else f"status={st}",
+            }
+        except ChatAdminRequired:
+            try:
+                chat = await asyncio.wait_for(client.get_chat(cid), timeout=10)
+                return {
+                    "label": label,
+                    "username": username,
+                    "present": True,
+                    "status": "member",
+                    "title": getattr(chat, "title", None),
+                    "error": None,
+                }
+            except Exception as e:
+                return {
+                    "label": label,
+                    "username": username,
+                    "present": False,
+                    "status": type(e).__name__,
+                    "title": None,
+                    "error": str(e),
+                }
+        except FloodWait as e:
+            if e.value <= 8:
+                await sleep(e.value + 0.5)
+                return await cls._probe_member(client, cid, label)
+            return {
+                "label": label,
+                "username": username,
+                "present": False,
+                "status": f"FloodWait({e.value}s)",
+                "title": None,
+                "error": str(e),
+            }
+        except (ChannelPrivate, ChannelInvalid, UserNotParticipant, PeerIdInvalid, KeyError, ValueError) as e:
+            return {
+                "label": label,
+                "username": username,
+                "present": False,
+                "status": type(e).__name__,
+                "title": None,
+                "error": str(e),
+            }
+        except Exception as e:
+            return {
+                "label": label,
+                "username": username,
+                "present": False,
+                "status": type(e).__name__,
+                "title": None,
+                "error": str(e),
+            }
+
+    @classmethod
+    async def check_channels_membership(cls, channels: Iterable[int]) -> Dict[int, Dict]:
+        """Check whether Main Bot, Helper Bot, and all active workers are in each channel."""
+        target_cids = list(dict.fromkeys(int(c) for c in channels))
+        if not target_cids:
+            return {}
+
+        worker_ids = sorted(cls.multi_clients.keys())
+        results: Dict[int, Dict] = {}
+
+        for cid in target_cids:
+            coros = [
+                cls._probe_member(cls.bot, cid, "Main Bot"),
+                cls._probe_member(cls.helper, cid, "Helper Bot"),
+            ]
+            for wid in worker_ids:
+                coros.append(cls._probe_member(cls.multi_clients[wid], cid, f"Worker #{wid}"))
+
+            probed = await gather(*coros)
+            main_res = probed[0]
+            helper_res = probed[1]
+            worker_map: Dict[int, Dict] = {}
+            ready_workers: List[int] = []
+            missing: List[str] = []
+
+            title = main_res.pop("title", None) or helper_res.pop("title", None)
+            if not main_res["present"]:
+                uname = f" (@{main_res['username']})" if main_res.get("username") else ""
+                missing.append(f"Main Bot{uname} [{main_res['status']}]")
+            if not helper_res["present"]:
+                uname = f" (@{helper_res['username']})" if helper_res.get("username") else ""
+                missing.append(f"Helper Bot{uname} [{helper_res['status']}]")
+
+            for idx, wid in enumerate(worker_ids):
+                w_res = probed[2 + idx]
+                title = title or w_res.pop("title", None)
+                w_res.pop("title", None)
+                worker_map[wid] = w_res
+                if w_res["present"]:
+                    ready_workers.append(wid)
+                else:
+                    uname = f" (@{w_res['username']})" if w_res.get("username") else ""
+                    missing.append(f"Worker #{wid}{uname} [{w_res['status']}]")
+
+            summary = {
+                "cid": cid,
+                "title": title or str(cid),
+                "checked_at": int(time()),
+                "main": main_res,
+                "helper": helper_res,
+                "workers": worker_map,
+                "ready_workers": ready_workers,
+                "total_workers": len(worker_ids),
+                "missing": missing,
+            }
+            cls.channel_membership[cid] = summary
+            results[cid] = summary
+
+            if missing:
+                LOGGER.warning(
+                    f"[{cid}] Channel access check: Main={'OK' if main_res['present'] else 'MISSING'} | "
+                    f"Helper={'OK' if helper_res['present'] else 'MISSING'} | "
+                    f"Workers {len(ready_workers)}/{len(worker_ids)} | Missing: {', '.join(missing)}"
+                )
+            else:
+                LOGGER.info(
+                    f"[{cid}] Channel access OK — Main ✅ | Helper ✅ | Workers {len(ready_workers)}/{len(worker_ids)} ✅"
+                )
+
+        return results
 
     @classmethod
     def get_least_loaded(cls) -> tuple[int, LiveTgClient]:

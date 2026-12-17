@@ -1140,3 +1140,103 @@ async def control_callback(client, query: CallbackQuery):
     auto = key in remote_intervals
     text, markup = build_channel_page(cid, auto)
     await safe_edit(query.message, text, reply_markup=markup)
+
+
+# ──────────────────────────────────────────
+#  Channel bot & worker membership check (/check)
+# ──────────────────────────────────────────
+
+def _build_check_rich():
+    channels = list(controller.playlist_managers.keys())
+    if not channels:
+        return MESSAGE(
+            H("🔎 Channel Access Inspector", size=2),
+            QUOTE("No channels registered."),
+        )
+
+    blocks = [H("🔎 Channel Access Inspector", size=2)]
+    all_ok = True
+
+    for cid in channels:
+        info = ClientManager.channel_membership.get(cid)
+        pm = controller.playlist_managers.get(cid)
+        title = fmt_name((info and info.get("title")) or (pm and pm.channel_name) or str(cid), 28)
+
+        if not info:
+            blocks.append(QUOTE(f"Channel {cid}: membership not checked yet. Tap Re-check."))
+            continue
+
+        main_r = info["main"]
+        helper_r = info["helper"]
+        workers_map = info.get("workers", {})
+        ready_cnt = len(info.get("ready_workers", []))
+        tot_cnt = info.get("total_workers", len(workers_map))
+        if info.get("missing"):
+            all_ok = False
+
+        def _fmt_entry(r):
+            icon = "✅" if r["present"] else "❌"
+            uname = f"@{r['username']}" if r.get("username") else "—"
+            return CONCAT(icon, " ", CODE(r["status"])), CODE(uname)
+
+        m_stat, m_user = _fmt_entry(main_r)
+        h_stat, h_user = _fmt_entry(helper_r)
+
+        rows = [
+            ROW(CELL(B("Client"), header=True), CELL(B("Bot"), header=True), CELL(B("Access"), header=True)),
+            ROW(CELL("Main Bot"), CELL(m_user), CELL(m_stat)),
+            ROW(CELL("Helper Bot"), CELL(h_user), CELL(h_stat)),
+        ]
+        for wid in sorted(workers_map.keys()):
+            w_stat, w_user = _fmt_entry(workers_map[wid])
+            rows.append(ROW(CELL(f"Worker #{wid}"), CELL(w_user), CELL(w_stat)))
+
+        blocks.append(DIVIDER())
+        blocks.append(
+            TABLE(
+                f"📺 {title} ({ready_cnt}/{tot_cnt} workers)",
+                rows,
+                bordered=True,
+                striped=True,
+                compact=True,
+            )
+        )
+
+    blocks.append(
+        RICH_BUTTONS(
+            RICH_BUTTON("🔄 Re-check", style=RichButtonStyle.PRIMARY, callback_data="check_cb:refresh"),
+            RICH_BUTTON("✖ Close", style=RichButtonStyle.DANGER, callback_data="check_cb:close"),
+            align=BlockAlignment.CENTER,
+        )
+    )
+    blocks.append(
+        FOOTER(
+            "✅ All bots & workers are inside every channel."
+            if all_ok
+            else "⚠️ Some bots/workers are missing — add them to the channel & Re-check."
+        )
+    )
+    return MESSAGE(*blocks)
+
+
+@new_task
+async def check_cmd(_, message: Message):
+    channels = list(controller.playlist_managers.keys())
+    if channels:
+        await ClientManager.check_channels_membership(channels)
+    await reply_rich(message, _build_check_rich())
+
+
+@new_task
+async def check_callback(_, query: CallbackQuery):
+    if query.data == "check_cb:close":
+        await query.answer("Closed.")
+        return await query.message.delete()
+    if query.data == "check_cb:refresh":
+        await query.answer("🔄 Checking channel membership…")
+        channels = list(controller.playlist_managers.keys())
+        if channels:
+            await ClientManager.check_channels_membership(channels)
+        await safe_edit(query.message, _build_check_rich(), reply_markup=None)
+        return
+    await query.answer()

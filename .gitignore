@@ -31,6 +31,7 @@ __pycache__/
 build/
 dist/
 *.egg-info/
+*.zip
 
 # IDE & OS Files
 .vscode/

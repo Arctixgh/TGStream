@@ -34,6 +34,8 @@ from tgstream.handlers.status import (
     jump_cmd,
     log_cmd,
     log_callback,
+    check_cmd,
+    check_callback,
     status_callback,
     control_callback,
 )
@@ -68,6 +70,7 @@ class BotCommands:
     SpeedCommand = "speed"
     LoadCommand = "load"
     LogCommand = "log"
+    CheckCommand = ["check", "access"]
     AskCommand = "ask"
     UploadCommand = "upload"
     ConfirmCommand = "confirm"
@@ -94,6 +97,7 @@ def add_handlers():
         "prev_main": (main, prev_cmd, BotCommands.PrevCommand, CustomFilters.authorized),
         "skip_main": (main, skip_cmd, BotCommands.SkipCommand, CustomFilters.authorized),
         "jump_main": (main, jump_cmd, BotCommands.JumpCommand, CustomFilters.authorized),
+        "check_main": (main, check_cmd, BotCommands.CheckCommand, CustomFilters.authorized),
 
         # ── Helper Bot (Worker & System Diagnostics) ─
         "start_helper": (helper, start_handler_helper, BotCommands.StartCommand, filters.private),
@@ -101,6 +105,7 @@ def add_handlers():
         "load": (helper, load_handler, BotCommands.LoadCommand, CustomFilters.owner),
         "speed": (helper, speed_test_cmd, BotCommands.SpeedCommand, CustomFilters.owner),
         "log": (helper, log_cmd, BotCommands.LogCommand, CustomFilters.owner),
+        "check_helper": (helper, check_cmd, BotCommands.CheckCommand, CustomFilters.owner),
         "ask": (helper, name_handler, BotCommands.AskCommand, CustomFilters.authorized),
         "upload": (helper, upload_handler, BotCommands.UploadCommand, CustomFilters.authorized),
         "confirm": (helper, confirm_handler, BotCommands.ConfirmCommand, CustomFilters.authorized),
@@ -124,6 +129,7 @@ def add_handlers():
         "playlist_cb": (main, r"^ppl\|", playlist_panel_callback, CustomFilters.authorized),
         "status_main_cb": (main, r"^status_", status_callback, CustomFilters.authorized),
         "control_main_cb": (main, r"^remote_|^confirm_", control_callback, CustomFilters.authorized),
+        "check_main_cb": (main, r"^check_cb:", check_callback, CustomFilters.authorized),
 
         # ── Helper Bot Callbacks ─────────────────
         "help_helper_cb": (helper, r"^(help|help_back)$", help_callback, None),
@@ -131,6 +137,7 @@ def add_handlers():
         "auto_update_cb": (helper, r"^toggle_auto_update$", toggle_auto_update, CustomFilters.owner),
         "close_load_cb": (helper, r"^close_load$", close_load_handler, CustomFilters.owner),
         "log_cb": (helper, r"^log_cb:", log_callback, CustomFilters.owner),
+        "check_helper_cb": (helper, r"^check_cb:", check_callback, CustomFilters.owner),
     }
 
     for client, pattern, handler_func, custom_filter in callback_handlers.values():
@@ -164,6 +171,7 @@ async def register_bot_commands() -> None:
         types.BotCommand("prev", "Jump to previous video"),
         types.BotCommand("skip", "Skip current video"),
         types.BotCommand("jump", "Jump to message ID"),
+        types.BotCommand("check", "Verify bots & workers in channels"),
     ]
 
     helper_menu = [
@@ -172,6 +180,7 @@ async def register_bot_commands() -> None:
         types.BotCommand("load", "Worker client load dashboard"),
         types.BotCommand("speed", "Benchmark worker download speed"),
         types.BotCommand("log", "Inspect runtime logs"),
+        types.BotCommand("check", "Verify bots & workers in channels"),
         types.BotCommand("ask", "Name prompt utility"),
         types.BotCommand("upload", "Upload file or media"),
         types.BotCommand("confirm", "Confirmation dialog utility"),

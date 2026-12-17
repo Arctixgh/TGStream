@@ -57,7 +57,7 @@ class VideoSegmentJob:
         self.staging_dir = os.path.join(output_root, str(cid), "_staging", self.job_id)
         self.playlist_path = os.path.join(self.staging_dir, "out.m3u8")
 
-        self.streamer = ByteStreamer(client, client_index, prewarm=True)
+        self.streamer = ByteStreamer(client, client_index, prewarm=False)
         self.file_id: Optional[FileId] = None
         self.file_size: int = 0
         self.file_name: str = "Loading..."
@@ -229,6 +229,7 @@ class VideoSegmentJob:
             "ffmpeg",
             "-hide_banner",
             "-loglevel", "error",
+            "-err_detect", "ignore_err",
             "-fflags", "+genpts+igndts",
             "-avoid_negative_ts", "make_zero",
             "-i", input_url,
@@ -273,7 +274,10 @@ class VideoSegmentJob:
                     if line:
                         self._stderr_lines.append(line)
                         if not self.stopped:
-                            LOGGER.warning(f"[{self.cid}] ffmpeg ({self.msg_id}): {line}")
+                            if "Error parsing Opus packet header" in line:
+                                LOGGER.debug(f"[{self.cid}] ffmpeg ({self.msg_id}): {line}")
+                            else:
+                                LOGGER.warning(f"[{self.cid}] ffmpeg ({self.msg_id}): {line}")
             except asyncio.CancelledError:
                 raise
             except Exception:
