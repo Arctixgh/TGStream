@@ -270,6 +270,303 @@
       border-radius: 11px; font-size: 0.8rem; min-width: 0;
     }
 
+    textarea {
+      width: 100%; min-width: 0; max-width: 100%;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+      border-radius: 10px; padding: 10px 12px; font-size: 0.8rem; outline: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical;
+    }
+    textarea:focus {
+      border-color: var(--emerald);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+    }
+
+    .setup-shell { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .setup-stepper {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 8px; box-shadow: var(--shadow);
+    }
+    .step-pill {
+      display: flex; align-items: center; gap: 9px; padding: 9px 12px;
+      border-radius: 11px; background: var(--surface-2); border: 1px solid transparent;
+      min-width: 0; transition: all 0.16s ease;
+    }
+    .step-pill.active {
+      border-color: rgba(6, 182, 212, 0.42);
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.14), rgba(16, 185, 129, 0.08));
+    }
+    .step-pill.done {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: rgba(16, 185, 129, 0.10);
+    }
+    .step-num {
+      width: 24px; height: 24px; border-radius: 999px; flex-shrink: 0;
+      display: grid; place-items: center; font-size: 0.74rem; font-weight: 800;
+      background: var(--surface-3); color: var(--muted);
+    }
+    .step-pill.active .step-num { background: var(--cyan); color: #05202a; }
+    .step-pill.done .step-num { background: var(--emerald); color: #042419; }
+    .step-meta { min-width: 0; }
+    .step-label { font-size: 0.78rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .step-hint { font-size: 0.69rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      width: 14px; height: 14px; border-radius: 50%; display: inline-block; flex-shrink: 0;
+      border: 2px solid currentColor; border-top-color: transparent;
+      animation: spin 0.7s linear infinite;
+    }
+
+    .session-hero {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 14px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.07), rgba(6, 182, 212, 0.05));
+      border: 1px solid var(--border);
+    }
+    .session-hero.is-online {
+      border-color: rgba(16, 185, 129, 0.38);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(6, 182, 212, 0.08));
+    }
+    .session-hero.is-loading {
+      border-color: rgba(6, 182, 212, 0.48);
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.14), rgba(16, 185, 129, 0.07));
+    }
+    .session-user { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1 1 240px; overflow: hidden; }
+    .session-avatar {
+      width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+      display: grid; place-items: center; font-size: 1.1rem; font-weight: 800;
+      background: var(--surface-3); border: 1px solid var(--border-hi); color: var(--text);
+    }
+    .session-hero.is-online .session-avatar {
+      background: linear-gradient(135deg, var(--emerald), var(--cyan)); color: #fff; border-color: transparent;
+    }
+    .session-hero.is-loading .session-avatar {
+      border-color: rgba(6, 182, 212, 0.55); color: var(--cyan);
+    }
+    .session-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
+
+    .seg-tabs {
+      display: inline-flex; padding: 3px; border-radius: 11px;
+      background: var(--surface-2); border: 1px solid var(--border); gap: 3px;
+    }
+    .seg-btn {
+      min-height: 32px; padding: 5px 12px; border-radius: 8px; font-size: 0.77rem; font-weight: 650;
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+    }
+    .seg-btn:hover { color: var(--text); background: var(--surface-3); }
+    .seg-btn.active {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(6, 182, 212, 0.18));
+      border-color: rgba(16, 185, 129, 0.38); color: var(--text);
+    }
+
+    .setup-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+      gap: 14px;
+      min-width: 0;
+    }
+    .setup-subpanel {
+      display: flex; flex-direction: column; gap: 10px; min-width: 0;
+      padding: 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .subpanel-head {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    }
+    .chip-row { display: flex; gap: 5px; flex-wrap: wrap; }
+    .chip-btn {
+      min-height: 26px; padding: 3px 9px; font-size: 0.71rem; border-radius: 999px;
+      background: var(--surface-3); border: 1px solid var(--border); color: var(--text-soft);
+    }
+    .chip-btn:hover { border-color: var(--cyan); color: var(--text); }
+
+    .check-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
+      gap: 7px;
+      min-width: 0;
+    }
+    .check-item {
+      position: relative; display: flex; align-items: center; gap: 8px;
+      padding: 8px 10px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 0.78rem; cursor: pointer; min-width: 0; overflow: hidden; user-select: none;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .check-item:hover { border-color: var(--border-hi); }
+    .check-item:has(input:checked) {
+      border-color: rgba(16, 185, 129, 0.5);
+      background: rgba(16, 185, 129, 0.11);
+    }
+    .check-item input[type="checkbox"] {
+      width: 15px; height: 15px; flex-shrink: 0; accent-color: var(--emerald); cursor: pointer;
+    }
+    .check-item-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .ch-pick-list {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+      gap: 8px; max-height: 310px; overflow-y: auto; padding-right: 2px;
+    }
+    .ch-pick-item {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 12px; cursor: pointer; text-align: left;
+      background: var(--surface-2); border: 1px solid var(--border);
+      min-width: 0; width: 100%; overflow: hidden; white-space: normal;
+    }
+    .ch-pick-item:hover { border-color: var(--border-hi); background: var(--surface-3); }
+    .ch-pick-item.selected {
+      border-color: var(--emerald);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.12));
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
+    }
+    .ch-pick-info { min-width: 0; overflow: hidden; }
+    .ch-pick-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .ch-pick-title-text {
+      font-size: 0.86rem; font-weight: 750; letter-spacing: -0.01em;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+    }
+    .ch-pick-sub {
+      font-size: 0.73rem; color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .ch-pick-badge { flex-shrink: 0; white-space: nowrap; }
+
+    .setup-empty {
+      padding: 20px 14px; text-align: center; border-radius: 12px;
+      border: 1px dashed var(--border-hi); background: var(--surface-2);
+      color: var(--muted); font-size: 0.8rem;
+    }
+    .setup-details {
+      border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+      padding: 8px 10px;
+    }
+    .setup-details summary {
+      cursor: pointer; font-size: 0.77rem; font-weight: 650; color: var(--text-soft);
+      list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .setup-details[open] summary { margin-bottom: 8px; color: var(--text); }
+    .setup-footer {
+      display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between;
+      padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    .setup-flags { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+    .setup-flag {
+      display: inline-flex; align-items: center; gap: 7px; font-size: 0.78rem;
+      color: var(--text-soft); cursor: pointer; user-select: none;
+    }
+    .setup-flag input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--emerald); cursor: pointer; }
+    .env-box {
+      background: var(--surface-solid); border: 1px solid var(--border-hi); border-radius: 12px;
+      padding: 11px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.76rem; color: var(--emerald); white-space: pre-wrap; word-break: break-all;
+    }
+    .card > .inline-form { flex: 0 0 auto; width: 100%; }
+    .ch-head-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .create-ch-panel {
+      display: none; flex-direction: column; gap: 12px;
+      padding: 14px; border-radius: 14px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      min-width: 0; width: 100%;
+    }
+    .field-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+    .field-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field-label {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 0.77rem; font-weight: 700; color: var(--text-soft);
+    }
+    .field-req { font-size: 0.69rem; font-weight: 600; color: var(--emerald); }
+    .field-opt { font-size: 0.69rem; font-weight: 500; color: var(--muted); }
+    .create-ch-panel input[type="text"],
+    .create-ch-panel textarea {
+      width: 100%; background: var(--surface); border: 1px solid var(--border-hi);
+      border-radius: 11px; padding: 10px 12px; font-size: 0.88rem; min-height: 42px;
+      font-family: inherit;
+    }
+    .create-ch-panel textarea { min-height: 68px; resize: vertical; line-height: 1.4; }
+    .choice-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .choice-btn {
+      display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+      padding: 9px 11px; min-height: 48px; border-radius: 11px; text-align: left;
+      background: var(--surface); border: 1px solid var(--border-hi); color: var(--text-soft);
+      white-space: normal; width: 100%; min-width: 0;
+    }
+    .choice-btn:hover { border-color: var(--cyan); color: var(--text); }
+    .choice-btn.active {
+      border-color: var(--emerald); color: var(--text);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.10));
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.24);
+    }
+    .choice-title { font-size: 0.8rem; font-weight: 700; }
+    .choice-sub { font-size: 0.69rem; color: var(--muted); font-weight: 500; line-height: 1.25; }
+    .at-input-wrap {
+      display: flex; align-items: center; background: var(--surface);
+      border: 1px solid var(--border-hi); border-radius: 11px; overflow: hidden;
+    }
+    .at-input-wrap:focus-within {
+      border-color: var(--emerald); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+    }
+    .at-prefix {
+      padding: 0 10px 0 12px; font-weight: 750; color: var(--cyan);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex-shrink: 0;
+    }
+    .at-input-wrap input {
+      border: none !important; box-shadow: none !important; background: transparent !important;
+      padding: 10px 12px 10px 2px !important; flex: 1 1 0%; min-width: 0; width: 100%;
+    }
+    .create-ch-footer {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+      padding-top: 8px; border-top: 1px solid var(--border);
+    }
+    .create-ch-hint { font-size: 0.74rem; color: var(--muted); line-height: 1.35; min-width: 0; }
+    .qr-panel {
+      display: none; flex-direction: column; gap: 12px;
+      padding: 14px; border-radius: 14px;
+      background: var(--surface-2); border: 1px solid rgba(6, 182, 212, 0.35);
+    }
+    .qr-layout {
+      display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center;
+    }
+    .qr-box {
+      background: #ffffff; padding: 10px; border-radius: 14px;
+      display: grid; place-items: center; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      width: 220px; max-width: 100%; aspect-ratio: 1 / 1; margin: 0 auto;
+    }
+    .qr-box svg { width: 100%; height: 100%; display: block; }
+    .qr-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .qr-steps {
+      margin: 0; padding-left: 18px; font-size: 0.79rem; color: var(--text-soft);
+      display: grid; gap: 4px;
+    }
+    .qr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    @media (max-width: 720px) {
+      .qr-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: center; }
+      .qr-steps { text-align: left; }
+      .qr-actions button { flex: 1 1 auto; min-height: 42px; }
+      .setup-shell { gap: 10px; }
+      .setup-stepper { grid-template-columns: 1fr; padding: 6px; gap: 6px; }
+      .session-actions { width: 100%; }
+      .session-actions button { flex: 1 1 auto; }
+      .ch-head-controls { width: 100%; justify-content: space-between; }
+      .ch-head-controls .seg-tabs { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ch-head-controls .seg-btn { width: 100%; min-height: 38px; padding: 6px 8px; font-size: 0.8rem; }
+      .create-ch-panel { padding: 10px; gap: 9px; }
+      .field-grid { gap: 8px; }
+      .choice-split { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .create-ch-panel input[type="text"],
+      .at-input-wrap input,
+      #setup-ch-filter,
+      #setup-session-input,
+      #setup-qr-2fa-input { font-size: 16px; min-height: 44px; }
+      .create-ch-panel textarea { font-size: 16px; min-height: 56px; }
+      .create-ch-footer { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 8px; }
+      .create-ch-footer .btn-primary,
+      #setup-alt-form button,
+      #setup-qr-2fa-form button,
+      .setup-footer .btn-primary { width: 100%; min-height: 44px; }
+    }
+
     @media (max-width: 860px) {
       body { padding-bottom: 84px; }
       .shell { grid-template-columns: minmax(0, 1fr); padding: 0 12px; margin-top: 12px; }
@@ -281,7 +578,7 @@
         backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
       }
       .rail-label, .rail-divider, .rail-quick { display: none; }
-      .nav-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+      .nav-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
       .tab-btn {
         justify-content: center; flex-direction: column; padding: 7px 4px;
         min-height: 44px; font-size: 0.72rem; gap: 2px;
@@ -336,6 +633,7 @@
         <button type="button" class="tab-btn" data-tab="playlists" onclick="switchTab('playlists', this)">📋 Playlists</button>
         <button type="button" class="tab-btn" data-tab="workers" onclick="switchTab('workers', this)">⚖️ Workers</button>
         <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)">📄 Logs</button>
+        <button type="button" class="tab-btn" data-tab="setup" onclick="switchTab('setup', this)">🛠 Setup</button>
       </nav>
       <div class="rail-divider"></div>
       <div class="rail-label">Global Streams</div>
@@ -422,6 +720,254 @@
         </div>
         <pre id="log-box" class="log-box">Loading logs...</pre>
       </section>
+
+      <section id="tab-setup" class="panel-section">
+        <div class="setup-shell">
+          <div class="setup-stepper" id="setup-stepper">
+            <div class="step-pill active" id="step-pill-1">
+              <span class="step-num">1</span>
+              <div class="step-meta">
+                <div class="step-label">Connect Account</div>
+                <div class="step-hint" id="step-hint-1">Manual shared session</div>
+              </div>
+            </div>
+            <div class="step-pill" id="step-pill-2">
+              <span class="step-num">2</span>
+              <div class="step-meta">
+                <div class="step-label">Target Channel</div>
+                <div class="step-hint" id="step-hint-2">Pick or create</div>
+              </div>
+            </div>
+            <div class="step-pill" id="step-pill-3">
+              <span class="step-num">3</span>
+              <div class="step-meta">
+                <div class="step-label">Workers &amp; Rights</div>
+                <div class="step-hint" id="step-hint-3">Promote &amp; start</div>
+              </div>
+            </div>
+          </div>
+
+          <article class="card">
+            <div class="card-head">
+              <div style="min-width:0;flex:1 1 0%">
+                <div class="ch-title">1. Telegram User Session</div>
+                <div class="ch-sub">Connects only when clicked • Shared across all open admin tabs</div>
+              </div>
+              <span class="badge idle" id="setup-user-badge">OFFLINE</span>
+            </div>
+
+            <div class="session-hero" id="setup-session-hero">
+              <div class="session-user">
+                <div class="session-avatar" id="setup-user-avatar">👤</div>
+                <div style="min-width:0;flex:1 1 0%">
+                  <div class="ch-title" id="setup-user-name" style="font-size:0.94rem">Not connected</div>
+                  <div class="ch-sub" id="setup-user-sub">Click below to connect on demand when you need channel setup</div>
+                </div>
+              </div>
+              <div class="session-actions">
+                <button type="button" class="btn-success" id="setup-env-btn" style="display:none" onclick="connectUserSession(null, true)">⚡ Connect .env Session</button>
+                <button type="button" class="btn-primary" id="setup-qr-btn" onclick="startQrLogin()">📱 Login via QR</button>
+                <button type="button" id="setup-alt-toggle" onclick="toggleAltSessionBox()">🔑 Custom String</button>
+                <button type="button" id="setup-refresh-ch-btn" style="display:none" onclick="refreshSetupChannels()">🔄 Refresh Channels</button>
+                <button type="button" class="btn-danger" id="setup-disconnect-btn" style="display:none" onclick="disconnectUserSession()">🔌 Disconnect</button>
+              </div>
+            </div>
+
+            <div id="setup-qr-panel" class="qr-panel">
+              <div class="qr-layout" id="setup-qr-scan-view">
+                <div class="qr-box" id="setup-qr-svg">
+                  <span class="spinner"></span>
+                </div>
+                <div class="qr-info">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <span class="ch-title" style="font-size:0.92rem">Scan with Telegram Mobile App</span>
+                    <span class="badge buffering" id="setup-qr-timer">WAITING</span>
+                  </div>
+                  <ol class="qr-steps">
+                    <li>Open <b>Telegram</b> on your phone.</li>
+                    <li>Go to <b>Settings → Devices → Link Desktop Device</b>.</li>
+                    <li>Point your camera at this QR code (session saves to Saved Messages automatically).</li>
+                  </ol>
+                  <div class="qr-actions">
+                    <button type="button" id="setup-qr-refresh-btn" onclick="startQrLogin()">🔄 New QR</button>
+                    <button type="button" class="btn-danger" onclick="cancelQrLogin()">✖ Cancel</button>
+                  </div>
+                </div>
+              </div>
+
+              <form id="setup-qr-2fa-form" class="inline-form" style="display:none" onsubmit="submitQrPassword(event)">
+                <div style="width:100%;font-size:0.8rem;color:var(--text-soft)" id="setup-qr-2fa-hint">
+                  🔒 Two-Step Verification password required
+                </div>
+                <input id="setup-qr-2fa-input" type="password" placeholder="Enter Telegram 2FA cloud password..." style="flex:1 1 220px" autocomplete="current-password" />
+                <button type="submit" class="btn-primary" id="setup-qr-2fa-btn">🔓 Verify Password</button>
+                <button type="button" class="btn-danger" onclick="cancelQrLogin()">✖ Cancel</button>
+              </form>
+            </div>
+
+            <form id="setup-alt-form" class="inline-form" style="display:none" onsubmit="connectUserSession(event, false)">
+              <input id="setup-session-input" type="password" placeholder="Paste a Pyrogram USER_SESSION string..." style="flex:1 1 240px" autocomplete="off" />
+              <button type="submit" class="btn-primary" id="setup-connect-btn">🔗 Connect Session</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head" style="flex-wrap:wrap;align-items:center">
+              <div style="min-width:0;flex:1 1 200px">
+                <div class="ch-title">2. Target Channel</div>
+                <div class="ch-sub" id="setup-ch-subtitle">Choose an existing admin channel or create a brand-new one</div>
+              </div>
+              <div class="ch-head-controls">
+                <span class="badge buffering" id="setup-selected-badge">NONE SELECTED</span>
+                <div class="seg-tabs" role="tablist">
+                  <button type="button" class="seg-btn active" id="ch-mode-select" onclick="setChannelMode('select')">📋 Existing (<span id="setup-ch-count">0</span>)</button>
+                  <button type="button" class="seg-btn" id="ch-mode-create" onclick="setChannelMode('create')">➕ Create New</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="setup-ch-offline" class="setup-empty">
+              Connect a Telegram user session in <b>Step 1</b> to browse your admin channels or create a new channel.
+            </div>
+
+            <div id="setup-ch-select-pane" style="display:none;flex-direction:column;gap:9px">
+              <input id="setup-ch-filter" type="search" placeholder="Search admin channels by title, @username, or ID..." oninput="renderSetupChannels()" />
+              <div id="setup-channels-list" class="ch-pick-list"></div>
+            </div>
+
+            <form id="setup-ch-create-pane" class="create-ch-panel" onsubmit="createSetupChannel(event)">
+              <div class="field-grid">
+                <div class="choice-split">
+                  <div class="field-group">
+                    <span class="field-label"><span>Channel Type</span></span>
+                    <div class="choice-grid">
+                      <button type="button" class="choice-btn active" id="new-type-channel" onclick="setCreateChannelType('channel')">
+                        <span class="choice-title">📢 Channel</span>
+                        <span class="choice-sub">Broadcast stream</span>
+                      </button>
+                      <button type="button" class="choice-btn" id="new-type-supergroup" onclick="setCreateChannelType('supergroup')">
+                        <span class="choice-title">👥 Supergroup</span>
+                        <span class="choice-sub">Group discussion</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <span class="field-label"><span>Privacy</span></span>
+                    <div class="choice-grid">
+                      <button type="button" class="choice-btn active" id="new-vis-private" onclick="setCreateChannelVis('private')">
+                        <span class="choice-title">🔒 Private</span>
+                        <span class="choice-sub">Invite link only</span>
+                      </button>
+                      <button type="button" class="choice-btn" id="new-vis-public" onclick="setCreateChannelVis('public')">
+                        <span class="choice-title">🌐 Public</span>
+                        <span class="choice-sub">Custom @username</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <label class="field-group" id="new-ch-uname-wrap" style="display:none">
+                  <span class="field-label">
+                    <span>Public Username</span>
+                    <span class="field-req">Required (5-32 chars)</span>
+                  </span>
+                  <div class="at-input-wrap">
+                    <span class="at-prefix">@</span>
+                    <input id="new-ch-username" type="text" maxlength="32" placeholder="my_stream_channel" autocomplete="off" autocapitalize="none" />
+                  </div>
+                </label>
+
+                <label class="field-group">
+                  <span class="field-label">
+                    <span>Channel Name</span>
+                    <span class="field-req">Required</span>
+                  </span>
+                  <input id="new-ch-title" type="text" maxlength="128" placeholder="e.g. TGStream Movies HD" autocomplete="off" />
+                </label>
+                <label class="field-group">
+                  <span class="field-label">
+                    <span>Description</span>
+                    <span class="field-opt">Optional</span>
+                  </span>
+                  <textarea id="new-ch-desc" rows="2" maxlength="255" placeholder="Optional channel bio or stream notes..."></textarea>
+                </label>
+              </div>
+              <div class="create-ch-footer">
+                <span class="create-ch-hint" id="create-ch-hint">Creates a private broadcast channel using your connected account and auto-selects it for Step 3.</span>
+                <button type="submit" class="btn-primary" id="create-ch-btn">➕ Create &amp; Select Channel</button>
+              </div>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div style="min-width:0;flex:1 1 0%">
+                <div class="ch-title">3. Add Bots / Workers &amp; Permissions</div>
+                <div class="ch-sub" id="setup-target-sub">Select a target channel in Step 2, then pick bots &amp; admin rights</div>
+              </div>
+            </div>
+
+            <div class="setup-grid">
+              <div class="setup-subpanel">
+                <div class="subpanel-head">
+                  <span class="kv-key">Configured Bots &amp; Workers</span>
+                  <div class="chip-row">
+                    <button type="button" class="chip-btn" onclick="selectSetupBots('all')">All</button>
+                    <button type="button" class="chip-btn" onclick="selectSetupBots('workers')">Workers</button>
+                    <button type="button" class="chip-btn" onclick="selectSetupBots('core')">Core</button>
+                    <button type="button" class="chip-btn" onclick="selectSetupBots('none')">None</button>
+                  </div>
+                </div>
+                <div id="setup-bots-list" class="check-grid"></div>
+                <div id="setup-custom-bots-list" class="check-grid" style="display:none"></div>
+
+                <details class="setup-details" id="setup-custom-details">
+                  <summary>
+                    <span>➕ Custom Bot Token(s)</span>
+                    <span class="badge idle" id="custom-tokens-badge">0 added</span>
+                  </summary>
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    <textarea id="setup-custom-tokens" rows="2" placeholder="Paste bot token(s), one per line:&#10;123456789:AAH..." oninput="updateCustomTokenHint()"></textarea>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                      <span class="ch-sub" id="custom-tok-hint" style="margin-top:0">Paste token(s) then verify or click Add &amp; Promote below</span>
+                      <button type="button" class="btn-success" id="add-custom-bot-btn" onclick="addCustomBotTokens()">✅ Verify &amp; Add Bot</button>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              <div class="setup-subpanel">
+                <div class="subpanel-head">
+                  <span class="kv-key">Admin Permissions</span>
+                  <div class="chip-row">
+                    <button type="button" class="chip-btn" onclick="applyPrivPreset('stream')">Stream Default</button>
+                    <button type="button" class="chip-btn" onclick="applyPrivPreset('post')">Post Only</button>
+                    <button type="button" class="chip-btn" onclick="applyPrivPreset('all')">Full Admin</button>
+                  </div>
+                </div>
+                <div id="setup-privs-list" class="check-grid"></div>
+              </div>
+            </div>
+
+            <div class="setup-footer">
+              <div class="setup-flags">
+                <label class="setup-flag">
+                  <input type="checkbox" id="setup-notify-user" checked />
+                  <span>📩 Send channel ID &amp; .env keys to Saved Messages</span>
+                </label>
+                <label class="setup-flag">
+                  <input type="checkbox" id="setup-register-stream" />
+                  <span>▶ Start stream in TGStream immediately</span>
+                </label>
+              </div>
+              <button type="button" class="btn-primary" id="setup-submit-btn" onclick="submitAddWorkers()">🚀 Add &amp; Promote to Channel</button>
+            </div>
+
+            <div id="setup-result" style="display:none;flex-direction:column;gap:10px"></div>
+          </article>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -471,6 +1017,7 @@
       document.getElementById("tab-" + tab).classList.add("active");
       if (tab === "playlists") loadPlaylistItems(0);
       if (tab === "logs") loadLogs();
+      if (tab === "setup") loadSetupState();
     }
 
     async function refreshAll(showErr = false) {
@@ -794,6 +1341,784 @@
     function changeLogPage(p) {
       logPage = Math.max(0, p);
       loadLogs();
+    }
+
+    let setupState = { connected: false, user: null, has_env_session: false, channels: [], configured_bots: [], privilege_defs: [] };
+    let selectedSetupCid = null;
+    let showAltSession = false;
+    let setupChannelMode = "select";
+    let isConnectingSession = false;
+
+    function toggleAltSessionBox() {
+      showAltSession = !showAltSession;
+      renderSessionControls();
+    }
+
+    function setChannelMode(mode) {
+      setupChannelMode = mode === "create" ? "create" : "select";
+      document.getElementById("ch-mode-select").classList.toggle("active", setupChannelMode === "select");
+      document.getElementById("ch-mode-create").classList.toggle("active", setupChannelMode === "create");
+      renderChannelPaneVisibility();
+    }
+
+    function renderChannelPaneVisibility() {
+      const offEl = document.getElementById("setup-ch-offline");
+      const selEl = document.getElementById("setup-ch-select-pane");
+      const creEl = document.getElementById("setup-ch-create-pane");
+      if (!setupState.connected) {
+        offEl.style.display = "block";
+        selEl.style.display = "none";
+        creEl.style.display = "none";
+      } else {
+        offEl.style.display = "none";
+        selEl.style.display = setupChannelMode === "select" ? "flex" : "none";
+        creEl.style.display = setupChannelMode === "create" ? "flex" : "none";
+      }
+    }
+
+    function updateSetupStepper() {
+      const p1 = document.getElementById("step-pill-1");
+      const p2 = document.getElementById("step-pill-2");
+      const p3 = document.getElementById("step-pill-3");
+      const h1 = document.getElementById("step-hint-1");
+      const h2 = document.getElementById("step-hint-2");
+      const h3 = document.getElementById("step-hint-3");
+
+      const hasSess = Boolean(setupState.connected && setupState.user);
+      const selCh = hasSess ? (setupState.channels || []).find(c => String(c.id) === String(selectedSetupCid)) : null;
+
+      p1.className = "step-pill " + (hasSess ? "done" : "active");
+      h1.textContent = hasSess ? (setupState.user.username ? "@" + setupState.user.username : `ID ${setupState.user.id}`) : "Click to connect";
+
+      p2.className = "step-pill " + (selCh ? "done" : (hasSess ? "active" : ""));
+      h2.textContent = selCh ? selCh.title : (hasSess ? `${(setupState.channels || []).length} channel(s)` : "Waiting for Step 1");
+
+      p3.className = "step-pill " + (selCh ? "active" : "");
+      h3.textContent = selCh ? `Ready: ${selCh.id}` : "Pick target channel";
+    }
+
+    async function loadSetupState() {
+      try {
+        setupState = await api("/api/admin/channel_setup/state");
+        if (selectedSetupCid && !(setupState.channels || []).some(c => String(c.id) === String(selectedSetupCid))) {
+          selectedSetupCid = null;
+        }
+        renderSetupState();
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    function renderSessionControls() {
+      const envBtn = document.getElementById("setup-env-btn");
+      const qrBtn = document.getElementById("setup-qr-btn");
+      const refBtn = document.getElementById("setup-refresh-ch-btn");
+      const discBtn = document.getElementById("setup-disconnect-btn");
+      const altToggle = document.getElementById("setup-alt-toggle");
+      const altForm = document.getElementById("setup-alt-form");
+      const connBtn = document.getElementById("setup-connect-btn");
+
+      envBtn.style.display = (setupState.has_env_session && !setupState.connected) ? "inline-flex" : "none";
+      if (qrBtn) qrBtn.style.display = setupState.connected ? "none" : "inline-flex";
+      refBtn.style.display = setupState.connected ? "inline-flex" : "none";
+      discBtn.style.display = setupState.connected ? "inline-flex" : "none";
+
+      const shouldShowForm = showAltSession && !setupState.connected;
+      altForm.style.display = shouldShowForm ? "flex" : "none";
+      altToggle.style.display = setupState.connected ? "none" : "inline-flex";
+      altToggle.textContent = shouldShowForm ? "✖ Hide Input" : "🔑 Custom String";
+
+      envBtn.disabled = isConnectingSession;
+      if (qrBtn) qrBtn.disabled = isConnectingSession;
+      altToggle.disabled = isConnectingSession;
+      if (connBtn) connBtn.disabled = isConnectingSession;
+      if (!isConnectingSession) {
+        envBtn.innerHTML = "⚡ Connect .env Session";
+        if (connBtn) connBtn.innerHTML = "🔗 Connect Session";
+      }
+    }
+
+    function renderSetupState() {
+      const badge = document.getElementById("setup-user-badge");
+      const hero = document.getElementById("setup-session-hero");
+      const avatar = document.getElementById("setup-user-avatar");
+      const nameEl = document.getElementById("setup-user-name");
+      const sub = document.getElementById("setup-user-sub");
+      const countEl = document.getElementById("setup-ch-count");
+
+      countEl.textContent = String((setupState.channels || []).length);
+
+      if (isConnectingSession) {
+        badge.className = "badge buffering";
+        badge.textContent = "CONNECTING...";
+        hero.classList.remove("is-online");
+        hero.classList.add("is-loading");
+        avatar.innerHTML = '<span class="spinner"></span>';
+        nameEl.textContent = "Connecting to Telegram...";
+        sub.textContent = "Starting shared user session & loading your admin channels...";
+      } else if (setupState.connected && setupState.user) {
+        const u = setupState.user;
+        const display = u.first_name || (u.username ? `@${u.username}` : `User ${u.id}`);
+        badge.className = "badge live";
+        badge.textContent = "SHARED LIVE";
+        hero.classList.remove("is-loading");
+        hero.classList.add("is-online");
+        avatar.textContent = (display[0] || "U").toUpperCase();
+        nameEl.textContent = `${display}${u.username ? " • @" + u.username : ""}`;
+        sub.textContent = `Telegram ID ${u.id}${u.phone ? " • " + u.phone : ""} — active across all open admin tabs`;
+      } else {
+        badge.className = "badge idle";
+        badge.textContent = "OFFLINE";
+        hero.classList.remove("is-online", "is-loading");
+        avatar.textContent = "👤";
+        nameEl.textContent = "Not connected";
+        sub.textContent = setupState.has_env_session
+          ? ".env USER_SESSION is ready — click ⚡ Connect .env Session when needed"
+          : "No .env USER_SESSION found — click 🔑 Custom String to paste a Pyrogram session";
+      }
+
+      renderSessionControls();
+      renderChannelPaneVisibility();
+      renderSetupChannels();
+      renderSetupBots();
+      renderSetupPrivs();
+      updateSetupStepper();
+    }
+
+    function renderSetupChannels() {
+      const box = document.getElementById("setup-channels-list");
+      const q = (document.getElementById("setup-ch-filter").value || "").trim().toLowerCase();
+      document.getElementById("setup-ch-count").textContent = String((setupState.channels || []).length);
+      if (!setupState.connected) {
+        box.innerHTML = "";
+        return;
+      }
+      const list = (setupState.channels || []).filter(ch => {
+        if (!q) return true;
+        return String(ch.title || "").toLowerCase().includes(q) || String(ch.id).includes(q) || String(ch.username || "").toLowerCase().includes(q);
+      });
+      if (!list.length) {
+        box.innerHTML = '<div class="setup-empty">No matching admin channels. Switch to <b>➕ Create New</b> above to create one.</div>';
+        return;
+      }
+      box.innerHTML = list.map(ch => {
+        const isSel = String(ch.id) === String(selectedSetupCid);
+        const roleTag = ch.is_creator ? "Creator" : "Admin";
+        const inStream = ch.already_registered ? '<span class="badge live ch-pick-badge">Streaming</span>' : "";
+        const subMeta = `${ch.id}${ch.username ? " • @" + ch.username : ""} • ${roleTag}`;
+        return `
+          <button type="button" class="ch-pick-item ${isSel ? "selected" : ""}" title="${esc(ch.title)} (${esc(subMeta)})" onclick="selectSetupChannel(${ch.id})">
+            <div class="ch-pick-info">
+              <div class="ch-pick-title-row">
+                <span class="ch-pick-title-text">${esc(ch.title)}</span>
+                ${inStream}
+              </div>
+              <div class="ch-pick-sub">${esc(subMeta)}</div>
+            </div>
+            <span class="badge ch-pick-badge ${isSel ? "live" : "idle"}">${isSel ? "✓ SELECTED" : "SELECT"}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function clearSelectedSetupChannel() {
+      selectedSetupCid = null;
+      const badge = document.getElementById("setup-selected-badge");
+      const sub = document.getElementById("setup-target-sub");
+      if (badge) {
+        badge.className = "badge buffering";
+        badge.textContent = "NONE SELECTED";
+      }
+      if (sub) {
+        sub.textContent = "Select a target channel in Step 2, then pick bots & admin rights";
+      }
+    }
+
+    function selectSetupChannel(cid, forceSelect = false) {
+      if (!forceSelect && selectedSetupCid !== null && String(selectedSetupCid) === String(cid)) {
+        clearSelectedSetupChannel();
+        renderSetupChannels();
+        updateSetupStepper();
+        return;
+      }
+      selectedSetupCid = cid;
+      const ch = (setupState.channels || []).find(c => String(c.id) === String(cid));
+      const badge = document.getElementById("setup-selected-badge");
+      const sub = document.getElementById("setup-target-sub");
+      if (ch) {
+        badge.className = "badge live";
+        badge.textContent = String(ch.id);
+        sub.textContent = `Target: ${ch.title} (${ch.id})`;
+      } else {
+        clearSelectedSetupChannel();
+      }
+      renderSetupChannels();
+      updateSetupStepper();
+    }
+
+    function renderSetupBots() {
+      const box = document.getElementById("setup-bots-list");
+      const bots = setupState.configured_bots || [];
+      if (!bots.length) {
+        box.innerHTML = '<div class="ch-sub">No bots configured in .env</div>';
+        return;
+      }
+      const prevChecked = new Set(Array.from(box.querySelectorAll('input[type="checkbox"]:checked')).map(el => el.value));
+      const hasPrev = box.querySelectorAll('input[type="checkbox"]').length > 0;
+      box.innerHTML = bots.map(b => {
+        const checked = hasPrev ? prevChecked.has(b.key) : (b.role === "worker" || b.role === "main" || b.role === "helper");
+        const uname = b.username ? `@${b.username}` : b.env_var;
+        return `
+          <label class="check-item" title="${esc(b.label)} (${esc(uname)})">
+            <input type="checkbox" class="setup-bot-cb" data-role="${esc(b.role)}" value="${esc(b.key)}" ${checked ? "checked" : ""} />
+            <span class="check-item-meta"><b>${esc(b.label)}</b> <span style="color:var(--muted)">${esc(uname)}</span></span>
+          </label>
+        `;
+      }).join("");
+    }
+
+    let addedCustomBots = [];
+
+    function parseRawCustomTokens() {
+      return (document.getElementById("setup-custom-tokens").value || "")
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    function updateCustomTokenHint() {
+      const hint = document.getElementById("custom-tok-hint");
+      const badge = document.getElementById("custom-tokens-badge");
+      const pending = parseRawCustomTokens();
+      if (hint) {
+        hint.textContent = pending.length
+          ? `${pending.length} token(s) typed — click Verify & Add Bot (or Promote directly)`
+          : "Paste token(s) then verify or click Add & Promote below";
+      }
+      if (badge) {
+        const total = addedCustomBots.length + pending.length;
+        badge.className = "badge " + (total ? "live" : "idle");
+        badge.textContent = addedCustomBots.length ? `${addedCustomBots.length} ready` : (pending.length ? `${pending.length} typed` : "0 added");
+      }
+    }
+
+    function renderCustomBotsList() {
+      const box = document.getElementById("setup-custom-bots-list");
+      if (!addedCustomBots.length) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        updateCustomTokenHint();
+        return;
+      }
+      box.style.display = "grid";
+      box.innerHTML = addedCustomBots.map((b, idx) => {
+        const uname = b.username ? `@${b.username}` : `ID ${b.bot_id}`;
+        const label = b.first_name || "Custom Bot";
+        return `
+          <div class="check-item" style="justify-content:space-between" title="${esc(label)} (${esc(uname)})">
+            <label style="display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 0%;cursor:pointer">
+              <input type="checkbox" class="setup-custom-cb" data-idx="${idx}" ${b.checked ? "checked" : ""} onchange="addedCustomBots[${idx}].checked = this.checked" />
+              <span class="check-item-meta"><b>${esc(label)}</b> <span style="color:var(--cyan)">${esc(uname)}</span></span>
+            </label>
+            <button type="button" class="mini-copy" style="min-height:24px;padding:2px 6px" title="Remove" onclick="removeCustomBot(${idx})">✖</button>
+          </div>
+        `;
+      }).join("");
+      updateCustomTokenHint();
+    }
+
+    function removeCustomBot(idx) {
+      addedCustomBots.splice(idx, 1);
+      renderCustomBotsList();
+    }
+
+    async function addCustomBotTokens() {
+      const tokens = parseRawCustomTokens();
+      if (!tokens.length) return showToast("⚠️ Paste at least one bot token first");
+      const btn = document.getElementById("add-custom-bot-btn");
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Verifying...';
+      try {
+        const res = await api("/api/admin/user_session/resolve_bots", {
+          method: "POST",
+          body: JSON.stringify({ tokens })
+        });
+        let addedCount = 0;
+        const failedTokens = [];
+        const errPreviews = new Set((res.errors || []).map(e => e.token_preview));
+        for (const item of (res.resolved || [])) {
+          if (addedCustomBots.some(x => x.token === item.token)) continue;
+          addedCustomBots.push({
+            token: item.token,
+            bot_id: item.bot_id,
+            username: item.username,
+            first_name: item.first_name,
+            checked: true,
+          });
+          addedCount += 1;
+        }
+        // Keep only tokens that failed validation in the textarea
+        for (const tok of tokens) {
+          const prev = tok.split(":")[0] + ":...";
+          if (errPreviews.has(prev) || !(res.resolved || []).some(r => r.token === tok)) {
+            if (!(res.resolved || []).some(r => r.token === tok)) failedTokens.push(tok);
+          }
+        }
+        document.getElementById("setup-custom-tokens").value = failedTokens.join("\n");
+        renderCustomBotsList();
+        if (addedCount > 0) {
+          showToast(`✅ Verified & added ${addedCount} bot(s)`);
+        } else if ((res.resolved || []).length > 0) {
+          showToast("ℹ️ Bot token already in list");
+        }
+        if ((res.errors || []).length) {
+          showToast(`⚠️ ${res.errors[0].error}`);
+        }
+      } catch (err) {
+        showToast("❌ " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = "✅ Verify &amp; Add Bot";
+      }
+    }
+
+    function selectSetupBots(mode) {
+      document.querySelectorAll(".setup-bot-cb").forEach(cb => {
+        const role = cb.dataset.role;
+        if (mode === "all") cb.checked = true;
+        else if (mode === "none") cb.checked = false;
+        else if (mode === "workers") cb.checked = role === "worker";
+        else if (mode === "core") cb.checked = role === "main" || role === "helper";
+      });
+      if (mode === "none") {
+        addedCustomBots.forEach(b => { b.checked = false; });
+        renderCustomBotsList();
+      } else if (mode === "all") {
+        addedCustomBots.forEach(b => { b.checked = true; });
+        renderCustomBotsList();
+      }
+    }
+
+    function renderSetupPrivs() {
+      const box = document.getElementById("setup-privs-list");
+      if (box.querySelectorAll('input[type="checkbox"]').length > 0) return;
+      const defs = setupState.privilege_defs || [];
+      box.innerHTML = defs.map(p => `
+        <label class="check-item">
+          <input type="checkbox" class="setup-priv-cb" value="${esc(p.key)}" ${p.default ? "checked" : ""} />
+          <span class="check-item-meta">${esc(p.label)}</span>
+        </label>
+      `).join("");
+    }
+
+    function applyPrivPreset(preset) {
+      const fullKeys = new Set(["can_manage_chat", "can_post_messages", "can_edit_messages", "can_delete_messages", "can_invite_users", "can_change_info", "can_promote_members", "can_restrict_members", "can_manage_video_chats", "can_pin_messages"]);
+      const streamKeys = new Set(["can_manage_chat", "can_post_messages"]);
+      const postKeys = new Set(["can_post_messages"]);
+      document.querySelectorAll(".setup-priv-cb").forEach(cb => {
+        if (preset === "all") cb.checked = fullKeys.has(cb.value);
+        else if (preset === "stream") cb.checked = streamKeys.has(cb.value);
+        else if (preset === "post") cb.checked = postKeys.has(cb.value);
+      });
+    }
+
+    let activeQrId = null;
+    let qrPollTimer = null;
+    let qrPollInFlight = false;
+
+    function stopQrPoll(hidePanel = false) {
+      if (qrPollTimer) {
+        clearInterval(qrPollTimer);
+        qrPollTimer = null;
+      }
+      qrPollInFlight = false;
+      if (hidePanel) {
+        activeQrId = null;
+        const panel = document.getElementById("setup-qr-panel");
+        const pwdForm = document.getElementById("setup-qr-2fa-form");
+        const scanView = document.getElementById("setup-qr-scan-view");
+        if (panel) panel.style.display = "none";
+        if (pwdForm) pwdForm.style.display = "none";
+        if (scanView) scanView.style.display = "grid";
+      }
+    }
+
+    function applyQrAuthorized(res) {
+      stopQrPoll(true);
+      showAltSession = false;
+      setupState.connected = true;
+      setupState.user = res.user;
+      setupState.channels = res.channels || [];
+      renderSetupState();
+      const who = res.user && res.user.username ? `@${res.user.username}` : (res.user ? res.user.id : "account");
+      const savedTxt = res.saved_notified ? " • Session sent to Saved Messages" : "";
+      showToast(`✅ QR connected as ${who}${savedTxt}`);
+    }
+
+    function renderQrResponse(res) {
+      const panel = document.getElementById("setup-qr-panel");
+      const scanView = document.getElementById("setup-qr-scan-view");
+      const pwdForm = document.getElementById("setup-qr-2fa-form");
+      const svgBox = document.getElementById("setup-qr-svg");
+      const timerBadge = document.getElementById("setup-qr-timer");
+
+      if (res.status === "authorized") {
+        applyQrAuthorized(res);
+        return;
+      }
+
+      panel.style.display = "flex";
+      if (res.status === "password_required") {
+        stopQrPoll(false);
+        scanView.style.display = "none";
+        pwdForm.style.display = "flex";
+        document.getElementById("setup-qr-2fa-hint").textContent = res.hint
+          ? `🔒 Two-Step Verification password required (Hint: ${res.hint})`
+          : "🔒 Two-Step Verification password required";
+        document.getElementById("setup-qr-2fa-input").focus();
+        return;
+      }
+
+      scanView.style.display = "grid";
+      pwdForm.style.display = "none";
+      if (res.qr_svg) svgBox.innerHTML = res.qr_svg;
+      timerBadge.textContent = res.expires_in ? `${res.expires_in}s` : "SCAN QR";
+    }
+
+    async function startQrLogin() {
+      if (isConnectingSession) return;
+      stopQrPoll(false);
+      showAltSession = false;
+      renderSessionControls();
+
+      const qrBtn = document.getElementById("setup-qr-btn");
+      const panel = document.getElementById("setup-qr-panel");
+      const svgBox = document.getElementById("setup-qr-svg");
+      const scanView = document.getElementById("setup-qr-scan-view");
+      const pwdForm = document.getElementById("setup-qr-2fa-form");
+      if (qrBtn) {
+        qrBtn.disabled = true;
+        qrBtn.innerHTML = '<span class="spinner"></span> Generating QR...';
+      }
+      panel.style.display = "flex";
+      scanView.style.display = "grid";
+      pwdForm.style.display = "none";
+      svgBox.innerHTML = '<span class="spinner" style="color:#0b1020;width:28px;height:28px;border-width:3px"></span>';
+      document.getElementById("setup-qr-timer").textContent = "LOADING...";
+
+      try {
+        const res = await api("/api/admin/user_session/qr/start", { method: "POST" });
+        activeQrId = res.qr_id;
+        renderQrResponse(res);
+        if (res.status === "pending") {
+          qrPollTimer = setInterval(pollQrLogin, 2000);
+        }
+      } catch (err) {
+        stopQrPoll(true);
+        showToast("❌ " + err.message);
+      } finally {
+        if (qrBtn) {
+          qrBtn.disabled = false;
+          qrBtn.innerHTML = "📱 Login via QR";
+        }
+      }
+    }
+
+    async function pollQrLogin() {
+      if (!activeQrId || qrPollInFlight) return;
+      qrPollInFlight = true;
+      try {
+        const res = await api(`/api/admin/user_session/qr/poll?qr_id=${encodeURIComponent(activeQrId)}`);
+        if (!activeQrId || res.qr_id !== activeQrId) return;
+        renderQrResponse(res);
+      } catch (err) {
+        stopQrPoll(true);
+        showToast("⚠️ " + err.message);
+      } finally {
+        qrPollInFlight = false;
+      }
+    }
+
+    async function submitQrPassword(e) {
+      e.preventDefault();
+      if (!activeQrId) return;
+      const inp = document.getElementById("setup-qr-2fa-input");
+      const btn = document.getElementById("setup-qr-2fa-btn");
+      const pw = (inp.value || "");
+      if (!pw) return showToast("⚠️ Enter your 2FA password");
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Verifying...';
+      try {
+        const res = await api("/api/admin/user_session/qr/password", {
+          method: "POST",
+          body: JSON.stringify({ qr_id: activeQrId, password: pw })
+        });
+        inp.value = "";
+        renderQrResponse(res);
+      } catch (err) {
+        showToast("❌ " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = "🔓 Verify Password";
+      }
+    }
+
+    async function cancelQrLogin() {
+      stopQrPoll(true);
+      try {
+        await api("/api/admin/user_session/qr/cancel", { method: "POST" });
+      } catch (_) {}
+    }
+
+    async function connectUserSession(e, useEnv) {
+      if (e) e.preventDefault();
+      if (isConnectingSession) return;
+      stopQrPoll(true);
+      const inp = document.getElementById("setup-session-input");
+      const envBtn = document.getElementById("setup-env-btn");
+      const connBtn = document.getElementById("setup-connect-btn");
+      const sessionStr = useEnv ? "" : (inp.value || "").trim();
+      if (!useEnv && !sessionStr) return showToast("⚠️ Paste a USER_SESSION string first");
+
+      isConnectingSession = true;
+      renderSetupState();
+      if (useEnv && envBtn) envBtn.innerHTML = '<span class="spinner"></span> Connecting...';
+      if (!useEnv && connBtn) connBtn.innerHTML = '<span class="spinner"></span> Connecting...';
+
+      try {
+        const res = await api("/api/admin/user_session/connect", {
+          method: "POST",
+          body: JSON.stringify({ session_string: sessionStr, use_env: Boolean(useEnv) })
+        });
+        inp.value = "";
+        showAltSession = false;
+        setupState.connected = true;
+        setupState.user = res.user;
+        setupState.channels = res.channels || [];
+        showToast(`✅ Connected as ${res.user.username ? "@" + res.user.username : res.user.id}`);
+      } catch (err) {
+        showToast("❌ " + err.message);
+      } finally {
+        isConnectingSession = false;
+        renderSetupState();
+      }
+    }
+
+    async function disconnectUserSession() {
+      const btn = document.getElementById("setup-disconnect-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span> Disconnecting...';
+      }
+      try {
+        await api("/api/admin/user_session/disconnect", { method: "POST" });
+        setupState.connected = false;
+        setupState.user = null;
+        setupState.channels = [];
+        selectedSetupCid = null;
+        document.getElementById("setup-selected-badge").className = "badge buffering";
+        document.getElementById("setup-selected-badge").textContent = "NONE SELECTED";
+        document.getElementById("setup-target-sub").textContent = "Select a target channel in Step 2, then pick bots & admin rights";
+        renderSetupState();
+        showToast("🔌 Disconnected shared user session");
+      } catch (err) {
+        showToast("❌ " + err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = "🔌 Disconnect";
+        }
+      }
+    }
+
+    async function refreshSetupChannels() {
+      const btn = document.getElementById("setup-refresh-ch-btn");
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span> Refreshing...';
+      }
+      try {
+        const res = await api("/api/admin/user_session/channels");
+        setupState.channels = res.channels || [];
+        renderSetupChannels();
+        updateSetupStepper();
+        showToast(`🔄 Loaded ${setupState.channels.length} admin channels`);
+      } catch (err) {
+        showToast("❌ " + err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = "🔄 Refresh Channels";
+        }
+      }
+    }
+
+    let newChType = "channel";
+    let newChVis = "private";
+
+    function updateCreateChannelHint() {
+      const hint = document.getElementById("create-ch-hint");
+      if (!hint) return;
+      const typeWord = newChType === "supergroup" ? "supergroup" : "broadcast channel";
+      const visWord = newChVis === "public" ? "public" : "private";
+      hint.textContent = `Creates a ${visWord} ${typeWord} using your connected account and auto-selects it for Step 3.`;
+    }
+
+    function setCreateChannelType(ctype) {
+      newChType = ctype === "supergroup" ? "supergroup" : "channel";
+      document.getElementById("new-type-channel").classList.toggle("active", newChType === "channel");
+      document.getElementById("new-type-supergroup").classList.toggle("active", newChType === "supergroup");
+      updateCreateChannelHint();
+    }
+
+    function setCreateChannelVis(vis) {
+      newChVis = vis === "public" ? "public" : "private";
+      document.getElementById("new-vis-private").classList.toggle("active", newChVis === "private");
+      document.getElementById("new-vis-public").classList.toggle("active", newChVis === "public");
+      document.getElementById("new-ch-uname-wrap").style.display = newChVis === "public" ? "flex" : "none";
+      updateCreateChannelHint();
+    }
+
+    async function createSetupChannel(e) {
+      e.preventDefault();
+      if (!setupState.connected) return showToast("⚠️ Connect user session first");
+      const titleInp = document.getElementById("new-ch-title");
+      const descInp = document.getElementById("new-ch-desc");
+      const unameInp = document.getElementById("new-ch-username");
+      const title = (titleInp.value || "").trim();
+      const username = (unameInp.value || "").trim().replace(/^@+/, "");
+      if (!title) return showToast("⚠️ Enter a channel title");
+      if (newChVis === "public" && !/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) {
+        return showToast("⚠️ Public username must be 5-32 letters/numbers/underscores starting with a letter");
+      }
+      const btn = document.getElementById("create-ch-btn");
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Creating...';
+      try {
+        const res = await api("/api/admin/user_session/create_channel", {
+          method: "POST",
+          body: JSON.stringify({
+            title,
+            description: (descInp.value || "").trim(),
+            channel_type: newChType,
+            visibility: newChVis,
+            username: newChVis === "public" ? username : "",
+          })
+        });
+        titleInp.value = "";
+        descInp.value = "";
+        unameInp.value = "";
+        setupState.channels = res.channels || [];
+        setChannelMode("select");
+        selectSetupChannel(res.channel.id, true);
+        showToast(`✅ Created ${newChType}: ${res.channel.title}`);
+      } catch (err) {
+        showToast("❌ " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = "➕ Create &amp; Select Channel";
+      }
+    }
+
+    async function submitAddWorkers() {
+      if (!setupState.connected) return showToast("⚠️ Connect user session first");
+      if (!selectedSetupCid) return showToast("⚠️ Select or create a target channel first");
+
+      const selectedBots = Array.from(document.querySelectorAll(".setup-bot-cb:checked")).map(cb => cb.value);
+      const checkedCustom = addedCustomBots.filter(b => b.checked).map(b => b.token);
+      const rawCustom = parseRawCustomTokens();
+      const customTokens = Array.from(new Set([...checkedCustom, ...rawCustom]));
+      const privileges = {};
+      document.querySelectorAll(".setup-priv-cb").forEach(cb => { privileges[cb.value] = cb.checked; });
+
+      if (!selectedBots.length && !customTokens.length) {
+        return showToast("⚠️ Select at least one bot or paste a custom token");
+      }
+
+      const btn = document.getElementById("setup-submit-btn");
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Promoting...';
+      try {
+        const res = await api("/api/admin/user_session/add_workers", {
+          method: "POST",
+          body: JSON.stringify({
+            chat_id: selectedSetupCid,
+            selected_bots: selectedBots,
+            custom_tokens: customTokens,
+            privileges,
+            register_in_stream: document.getElementById("setup-register-stream").checked,
+            notify_user: document.getElementById("setup-notify-user").checked,
+          })
+        });
+        if (res.overview) {
+          overviewData = res.overview;
+          renderOverview();
+        }
+        setupState.channels = res.channels || setupState.channels;
+        renderSetupChannels();
+        renderSetupResults(res);
+
+        // Move any newly-promoted raw tokens into addedCustomBots and keep verified bots in the list
+        const customResults = (res.results || []).filter(r => String(r.key || "").startsWith("custom:"));
+        const remainingRaw = [];
+        for (const tok of rawCustom) {
+          const tokId = tok.split(":")[0];
+          const match = customResults.find(r => String(r.bot_id || "") === tokId);
+          if (match && match.ok) {
+            if (!addedCustomBots.some(b => b.token === tok)) {
+              addedCustomBots.push({
+                token: tok,
+                bot_id: match.bot_id,
+                username: match.username || "",
+                first_name: match.label || "Custom Bot",
+                checked: true,
+              });
+            }
+          } else if (match && !match.ok) {
+            remainingRaw.push(tok);
+          }
+        }
+        document.getElementById("setup-custom-tokens").value = remainingRaw.join("\n");
+        renderCustomBotsList();
+
+        if (res.promoted_count > 0) {
+          showToast(`✅ Promoted ${res.promoted_count} bot(s) to ${res.chat_title}`);
+        } else {
+          showToast("⚠️ 0 bot(s) promoted — see details below");
+        }
+      } catch (err) {
+        showToast("❌ " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = "🚀 Add &amp; Promote to Channel";
+      }
+    }
+
+    function renderSetupResults(res) {
+      const box = document.getElementById("setup-result");
+      box.style.display = "flex";
+      const rowsHtml = (res.results || []).map(r => `
+        <div class="kv">
+          <span class="kv-key">${esc(r.label)} ${r.username ? "(@" + esc(r.username) + ")" : ""}</span>
+          <span class="kv-val">${r.ok ? "✅ Promoted" : "❌ " + esc(r.error || "Failed")}</span>
+        </div>
+      `).join("");
+      const savedMsgNote = res.notified_saved_messages
+        ? '<div class="ch-sub" style="color:var(--emerald)">📩 Sent summary &amp; .env snippet to your Telegram Saved Messages.</div>'
+        : "";
+      const envHtml = res.env_snippet
+        ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <span class="kv-key">🔑 Add these new tokens to your .env file:</span>
+            <button type="button" class="mini-copy" id="copy-env-btn">📋 Copy .env</button>
+          </div>
+          <pre class="env-box">${esc(res.env_snippet)}</pre>
+        `
+        : "";
+      box.innerHTML = `<div class="kv-list">${rowsHtml}</div>${savedMsgNote}${envHtml}`;
+      const copyBtn = document.getElementById("copy-env-btn");
+      if (copyBtn && res.env_snippet) {
+        copyBtn.onclick = () => copyText(res.env_snippet, ".env tokens");
+      }
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     refreshAll(true);

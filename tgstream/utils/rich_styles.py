@@ -351,3 +351,18 @@ async def send_rich(client, chat_id, content, reply_markup=None):
     if isinstance(content, types.InputRichMessage):
         return await client.send_message(chat_id, rich_text=content, reply_markup=reply_markup)
     return await client.send_message(chat_id, content, reply_markup=reply_markup)
+
+
+async def send_user_text(client, chat_id, text: str):
+    """Send a text/HTML message from a user session (e.g. to Saved Messages 'me')."""
+    return await client.send_message(chat_id, text, disable_web_page_preview=True)
+
+
+async def send_user_rich(client, chat_id, rich_content, fallback_html: str) -> str:
+    """Send an InputRichMessage from a user session, falling back to HTML if rejected."""
+    try:
+        await send_rich(client, chat_id, rich_content)
+        return "rich"
+    except Exception:
+        await client.send_message(chat_id, fallback_html, disable_web_page_preview=True)
+        return "html"

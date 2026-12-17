@@ -23,6 +23,7 @@ from tgstream.helpers.web_server import start_web_server, stop_web_server
 from tgstream.helpers.command_handlers import add_handlers, register_bot_commands
 from tgstream.helpers.alerts import send_log_alert
 from tgstream.helpers.bootup import send_bootup_notification
+from tgstream.helpers.channel_setup import close_all_user_sessions
 from tgstream.utils.pro import SetInterval
 
 
@@ -119,6 +120,11 @@ async def stop_services() -> None:
                 await asyncio.wait_for(controller.stop(), timeout=10)
             except asyncio.TimeoutError:
                 LOGGER.warning("Timed out stopping controller")
+
+        try:
+            await asyncio.wait_for(close_all_user_sessions(), timeout=3)
+        except Exception:
+            pass
 
         try:
             await asyncio.wait_for(stop_web_server(), timeout=4)

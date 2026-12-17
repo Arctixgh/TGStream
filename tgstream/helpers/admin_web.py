@@ -2,14 +2,15 @@ import hmac
 import html as html_lib
 import os
 from time import monotonic, time
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from tgstream import StartTime, __author__, __title__, __version__
 from tgstream.config import Telegram
+from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
@@ -40,6 +41,37 @@ class JumpPayload(BaseModel):
 class AddChannelPayload(BaseModel):
     cid: int
     start_now: bool = True
+
+
+class UserSessionConnectPayload(BaseModel):
+    session_string: str = ""
+    use_env: bool = False
+
+
+class QrPasswordPayload(BaseModel):
+    qr_id: str
+    password: str
+
+
+class CreateChannelPayload(BaseModel):
+    title: str
+    description: str = ""
+    channel_type: str = "channel"
+    visibility: str = "private"
+    username: str = ""
+
+
+class AddWorkersPayload(BaseModel):
+    chat_id: int
+    selected_bots: List[str] = Field(default_factory=list)
+    custom_tokens: List[str] = Field(default_factory=list)
+    privileges: Dict[str, bool] = Field(default_factory=dict)
+    register_in_stream: bool = False
+    notify_user: bool = True
+
+
+class ResolveBotsPayload(BaseModel):
+    tokens: List[str] = Field(default_factory=list)
 
 
 def _client_ip(request: Request) -> str:
@@ -473,6 +505,190 @@ async def admin_logs(
     _: str = Depends(require_admin),
 ):
     return JSONResponse(_read_log_page("log.txt", mode=mode, page=page, per_page=per_page))
+
+
+def _require_connected_user():
+    sess = channel_setup.get_user_session()
+    if not sess:
+        raise HTTPException(status_code=400, detail="User session is not connected")
+    return sess
+
+
+@admin_router.get("/api/admin/channel_setup/state")
+async def admin_channel_setup_state(_: str = Depends(require_admin)):
+    sess = channel_setup.get_user_session()
+    return JSONResponse({
+        "connected": sess is not None,
+        "user": sess.user_info if sess else None,
+        "has_env_session": bool(Telegram.USER_SESSION),
+        "channels": sess.channels_cache if sess else [],
+        "configured_bots": channel_setup.get_configured_bots_catalog(),
+        "privilege_defs": channel_setup.PRIVILEGE_DEFS,
+    })
+
+
+@admin_router.post("/api/admin/user_session/connect")
+async def admin_user_session_connect(
+    payload: UserSessionConnectPayload,
+    _: str = Depends(require_admin),
+):
+    session_str = Telegram.USER_SESSION if payload.use_env else payload.session_string
+    if not session_str or not session_str.strip():
+        raise HTTPException(status_code=400, detail="Provide a user session string or configure USER_SESSION in .env")
+
+    try:
+        sess = await channel_setup.connect_user_session(session_str)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to connect user session: {e}")
+
+    return JSONResponse({
+        "ok": True,
+        "connected": True,
+        "user": sess.user_info,
+        "channels": sess.channels_cache,
+    })
+
+
+@admin_router.post("/api/admin/user_session/disconnect")
+async def admin_user_session_disconnect(_: str = Depends(require_admin)):
+    await channel_setup.disconnect_user_session()
+    return JSONResponse({"ok": True, "connected": False})
+
+
+@admin_router.post("/api/admin/user_session/qr/start")
+async def admin_user_session_qr_start(_: str = Depends(require_admin)):
+    try:
+        res = await channel_setup.start_qr_login()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed starting QR login: {e}")
+    return JSONResponse(res)
+
+
+@admin_router.get("/api/admin/user_session/qr/poll")
+async def admin_user_session_qr_poll(qr_id: str, _: str = Depends(require_admin)):
+    try:
+        res = await channel_setup.poll_qr_login(qr_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"QR poll failed: {e}")
+    return JSONResponse(res)
+
+
+@admin_router.post("/api/admin/user_session/qr/password")
+async def admin_user_session_qr_password(
+    payload: QrPasswordPayload,
+    _: str = Depends(require_admin),
+):
+    try:
+        res = await channel_setup.submit_qr_password(payload.qr_id, payload.password)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"2FA password verification failed: {e}")
+    return JSONResponse(res)
+
+
+@admin_router.post("/api/admin/user_session/qr/cancel")
+async def admin_user_session_qr_cancel(_: str = Depends(require_admin)):
+    await channel_setup.cancel_qr_login()
+    return JSONResponse({"ok": True})
+
+
+@admin_router.get("/api/admin/user_session/channels")
+async def admin_user_session_channels(_: str = Depends(require_admin)):
+    sess = _require_connected_user()
+    try:
+        sess.channels_cache = await channel_setup.list_admin_channels(sess.client)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed listing admin channels: {e}")
+    return JSONResponse({"ok": True, "channels": sess.channels_cache})
+
+
+@admin_router.post("/api/admin/user_session/create_channel")
+async def admin_user_session_create_channel(
+    payload: CreateChannelPayload,
+    _: str = Depends(require_admin),
+):
+    sess = _require_connected_user()
+    try:
+        created = await channel_setup.create_user_channel(
+            sess,
+            title=payload.title,
+            description=payload.description,
+            channel_type=payload.channel_type,
+            visibility=payload.visibility,
+            username=payload.username,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Channel creation failed: {e}")
+    return JSONResponse({"ok": True, "channel": created, "channels": sess.channels_cache})
+
+
+@admin_router.post("/api/admin/user_session/resolve_bots")
+async def admin_user_session_resolve_bots(
+    payload: ResolveBotsPayload,
+    _: str = Depends(require_admin),
+):
+    tokens = [t.strip() for t in payload.tokens if t and t.strip()]
+    if not tokens:
+        raise HTTPException(status_code=400, detail="Paste at least one bot token")
+
+    existing_map = channel_setup._configured_token_map()
+    resolved = []
+    errors = []
+    seen = set()
+    for tok in tokens:
+        if tok in seen:
+            continue
+        seen.add(tok)
+        try:
+            info = await channel_setup.resolve_bot_token_info(tok)
+            existing = existing_map.get(tok)
+            resolved.append({
+                "token": tok,
+                "bot_id": info["id"],
+                "username": info["username"],
+                "first_name": info["first_name"],
+                "already_configured_as": existing[1] if existing else "",
+            })
+        except Exception as e:
+            errors.append({"token_preview": tok.split(":", 1)[0] + ":...", "error": str(e)})
+
+    if not resolved and errors:
+        raise HTTPException(status_code=400, detail=errors[0]["error"])
+
+    return JSONResponse({"ok": True, "resolved": resolved, "errors": errors})
+
+
+@admin_router.post("/api/admin/user_session/add_workers")
+async def admin_user_session_add_workers(
+    payload: AddWorkersPayload,
+    _: str = Depends(require_admin),
+):
+    sess = _require_connected_user()
+    try:
+        outcome = await channel_setup.add_workers_to_channel(
+            sess=sess,
+            chat_id=payload.chat_id,
+            selected_keys=payload.selected_bots,
+            custom_tokens=payload.custom_tokens,
+            privilege_flags=payload.privileges,
+            register_in_stream=payload.register_in_stream,
+            notify_user=payload.notify_user,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed adding workers: {e}")
+
+    return JSONResponse({
+        "ok": True,
+        **outcome,
+        "overview": _build_overview(),
+    })
 
 
 @admin_router.get("/api/admin/logs/download")
