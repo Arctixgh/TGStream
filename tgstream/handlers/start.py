@@ -1,3 +1,4 @@
+from typing import Optional
 from pyrogram import Client
 from pyrogram.types import CallbackQuery, Message
 
@@ -18,6 +19,7 @@ from tgstream.utils.rich_styles import (
     MENTION,
     MESSAGE,
     P,
+    QUOTE,
     TABLE,
     TEXT_MENTION,
     URL,
@@ -26,139 +28,306 @@ from tgstream.utils.rich_styles import (
 )
 
 
+def get_user_role(user_id: Optional[int]) -> str:
+    """Classify a Telegram user ID as 'owner', 'authorized', or 'guest'."""
+    if user_id and Telegram.OWNER_ID and user_id == Telegram.OWNER_ID:
+        return "owner"
+    if user_id and user_id in Telegram.AUTHORIZED_USERS:
+        return "authorized"
+    return "guest"
+
+
 def _web_admin_rows():
     local_base, network_base = web_server.get_base_urls()
     rows = []
     if Telegram.OWNER_ID:
         rows.append(KV_ROW("Admin", TEXT_MENTION(f"👤 {Telegram.OWNER_ID}", Telegram.OWNER_ID)))
     if network_base:
+        rows.append(KV_ROW("Live Streams", URL(f"📡 {network_base}/", f"{network_base}/")))
         rows.append(KV_ROW("Admin Web UI", URL(f"🔐 {network_base}/admin", f"{network_base}/admin")))
     else:
+        rows.append(KV_ROW("Live Streams", CODE(f"{local_base}/")))
         rows.append(KV_ROW("Admin Web UI", CODE(f"{local_base}/admin")))
     return rows
 
 
-def _build_start_helper_rich(first: str):
-    return MESSAGE(
+def _web_player_rows():
+    local_base, network_base = web_server.get_base_urls()
+    if network_base:
+        return [KV_ROW("Live Streams", URL(f"📡 {network_base}/", f"{network_base}/"))]
+    return [KV_ROW("Live Streams", CODE(f"{local_base}/"))]
+
+
+def _build_start_helper_rich(first: str, role: str = "guest"):
+    if role == "owner":
+        return MESSAGE(
+            H(f"👑 Hey, {first}!", size=2),
+            P(CONCAT(
+                "You're signed in as ", B("Owner"), " on the ", B(__title__), " ", CODE(__version__), " Helper Bot."
+            )),
+            TABLE(
+                "System & Admin Info",
+                [
+                    KV_ROW("Role", CONCAT("👑 ", B("Owner"))),
+                    KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
+                    KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
+                    KV_ROW("Active Workers", CODE(len(ClientManager.multi_clients))),
+                    KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
+                    *_web_admin_rows(),
+                ],
+                bordered=True,
+                striped=True,
+                compact=True,
+            ),
+            FOOTER("Owner commands: /load, /speed, /log, /check — or /help."),
+        )
+
+    if role == "authorized":
+        return MESSAGE(
+            H(f"⚡ Hey, {first}!", size=2),
+            P(CONCAT(
+                "I'm the ", B("Helper Bot"), " for ", B(__title__), " ", CODE(__version__),
+                ". You have ", B("Authorized User"), " access."
+            )),
+            TABLE(
+                "Bot Info",
+                [
+                    KV_ROW("Role", CONCAT("🟢 ", B("Authorized User"))),
+                    KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
+                    KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
+                    KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
+                    *_web_player_rows(),
+                ],
+                bordered=True,
+                striped=True,
+                compact=True,
+            ),
+            FOOTER("Use the Main Bot for playback controls, or /help here."),
+        )
+
+    blocks = [
         H(f"⚡ Hey, {first}!", size=2),
         P(CONCAT(
             "I'm the ", B("Helper Bot"), " for ", B(__title__), " ", CODE(__version__),
-            ". I handle ", B("worker diagnostics, speed tests & system logs"), "."
+            ". System diagnostics are restricted to the Owner."
         )),
         TABLE(
-            "System Info",
+            "Bot Info",
             [
+                KV_ROW("Role", CONCAT("🔒 ", B("Guest"))),
                 KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
                 KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
-                KV_ROW("Active Workers", CODE(len(ClientManager.multi_clients))),
-                KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
-                *_web_admin_rows(),
             ],
             bordered=True,
             striped=True,
             compact=True,
         ),
-        FOOTER("Head over to the Main Bot for playlists, /status & /control, or use /help here."),
-    )
+    ]
+    if Telegram.OWNER_ID:
+        blocks.append(QUOTE(CONCAT("Need access? Contact ", TEXT_MENTION("Admin", Telegram.OWNER_ID), ".")))
+    blocks.append(FOOTER("Use /help to view available commands."))
+    return MESSAGE(*blocks)
 
 
-def _build_start_helper_buttons():
+def _build_start_helper_buttons(role: str = "guest"):
     _, network_base = web_server.get_base_urls()
     builder = ButtonBuilder()
     builder.url_button("🚀 Main Bot", f"https://t.me/{ClientManager.BNAME}")
-    if Telegram.OWNER_ID:
-        builder.user_button("👤 Admin", Telegram.OWNER_ID)
-    if network_base:
+    if role == "owner" and network_base:
         builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
+        builder.url_button("📡 Live Streams", f"{network_base}/")
+    elif role == "authorized" and network_base:
+        builder.url_button("📡 Live Streams", f"{network_base}/")
+    if role != "owner" and Telegram.OWNER_ID:
+        builder.user_button("👤 Contact Admin" if role == "guest" else "👤 Admin", Telegram.OWNER_ID)
     builder.url_button("📦 Source", "https://github.com/Arctixgh/TGStream")
     builder.data_button("❓ Help", "help")
     return builder.build_menu(b_cols=2)
 
 
-def _build_start_main_rich(first: str):
-    return MESSAGE(
+def _build_start_main_rich(first: str, role: str = "guest"):
+    from tgstream import controller
+
+    ch_count = len(controller.playlist_managers) or len(Telegram.CHANNELS)
+    if role == "owner":
+        return MESSAGE(
+            H(f"👑 Hey, {first}!", size=2),
+            P(CONCAT(
+                "Welcome back to ", B(__title__), " ", CODE(__version__),
+                " — full Owner control & Web Admin access enabled."
+            )),
+            TABLE(
+                "Owner Overview",
+                [
+                    KV_ROW("Role", CONCAT("👑 ", B("Owner"))),
+                    KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
+                    KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
+                    KV_ROW("Channels", CODE(ch_count)),
+                    KV_ROW("Active Workers", CODE(len(ClientManager.multi_clients))),
+                    KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
+                    *_web_admin_rows(),
+                ],
+                bordered=True,
+                striped=True,
+                compact=True,
+            ),
+            FOOTER("Use /panel, /status, /control, /streams, /addchannel, or /help."),
+        )
+
+    if role == "authorized":
+        return MESSAGE(
+            H(f"🎮 Hey, {first}!", size=2),
+            P(CONCAT(
+                "Welcome to ", B(__title__), " ", CODE(__version__),
+                " — you have ", B("Authorized User"), " playback & playlist control."
+            )),
+            TABLE(
+                "Control Overview",
+                [
+                    KV_ROW("Role", CONCAT("🟢 ", B("Authorized User"))),
+                    KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
+                    KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
+                    KV_ROW("Channels", CODE(ch_count)),
+                    KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
+                    *_web_player_rows(),
+                ],
+                bordered=True,
+                striped=True,
+                compact=True,
+            ),
+            FOOTER("Use /panel, /status, /control, /streams, or /help."),
+        )
+
+    rows = [
+        KV_ROW("Role", CONCAT("🔒 ", B("Guest"))),
+        KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
+    ]
+    _, network_base = web_server.get_base_urls()
+    if network_base:
+        rows.append(KV_ROW("Live Player", URL(f"📡 {network_base}/", f"{network_base}/")))
+    blocks = [
         H(f"👋 Hey, {first}!", size=2),
         P(CONCAT(
             "Welcome to ", B(__title__), " ", CODE(__version__),
             " — a gapless Telegram live HLS stream bot."
         )),
-        TABLE(
-            "Bot Overview",
-            [
-                KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
-                KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
-                KV_ROW("Active Workers", CODE(len(ClientManager.multi_clients))),
-                KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
-                *_web_admin_rows(),
-            ],
-            bordered=True,
-            striped=True,
-            compact=True,
-        ),
-        FOOTER("Use /panel, /status, /control, /streams, or /help."),
-    )
+        TABLE("Bot Info", rows, bordered=True, striped=True, compact=True),
+    ]
+    if Telegram.OWNER_ID:
+        blocks.append(QUOTE(CONCAT("Stream controls require authorization. Contact ", TEXT_MENTION("Admin", Telegram.OWNER_ID), " for access.")))
+    else:
+        blocks.append(QUOTE("Stream controls require authorization from the bot Owner."))
+    blocks.append(FOOTER("Use /help to see public commands."))
+    return MESSAGE(*blocks)
 
 
-def _build_start_main_buttons():
+def _build_start_main_buttons(role: str = "guest"):
     _, network_base = web_server.get_base_urls()
     builder = ButtonBuilder()
-    builder.url_button("📡 Helper Bot", f"https://t.me/{ClientManager.HNAME}")
-    if Telegram.OWNER_ID:
-        builder.user_button("👤 Admin", Telegram.OWNER_ID)
-    if network_base:
-        builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
+    if role == "owner":
+        builder.url_button("📡 Helper Bot", f"https://t.me/{ClientManager.HNAME}")
+        if network_base:
+            builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
+            builder.url_button("📡 Live Streams", f"{network_base}/")
+    elif role == "authorized":
+        if network_base:
+            builder.url_button("📡 Live Streams", f"{network_base}/")
+        builder.url_button("📡 Helper Bot", f"https://t.me/{ClientManager.HNAME}")
+        if Telegram.OWNER_ID:
+            builder.user_button("👤 Admin", Telegram.OWNER_ID)
+    else:
+        if network_base:
+            builder.url_button("📡 Live Player", f"{network_base}/")
+        if Telegram.OWNER_ID:
+            builder.user_button("👤 Contact Admin", Telegram.OWNER_ID)
     builder.url_button("📦 Source", "https://github.com/Arctixgh/TGStream")
     builder.data_button("❓ Help", "help")
     return builder.build_menu(b_cols=2)
 
 
-def _build_help_main_rich():
+def _build_help_main_rich(role: str = "guest"):
+    if role == "guest":
+        blocks = [
+            H("❓ Available Commands", size=2),
+            TABLE(
+                "Public Commands",
+                [
+                    KV_ROW("/start", "Show welcome info"),
+                    KV_ROW("/help", "Show this help message"),
+                ],
+                bordered=True,
+                striped=True,
+                compact=True,
+            ),
+        ]
+        if Telegram.OWNER_ID:
+            blocks.append(QUOTE(CONCAT("Control & playback commands are restricted. Contact ", TEXT_MENTION("Admin", Telegram.OWNER_ID), " for access.")))
+        blocks.append(FOOTER("Guest access • Public view"))
+        return MESSAGE(*blocks)
+
+    rows = [
+        KV_ROW("/panel", "Playlist manager (/p) — Start, Stop, Scan, Clear"),
+        KV_ROW("/status", "Live stream monitor (/s) with auto-refresh"),
+        KV_ROW("/control", "Remote stream control & Jump To (/c)"),
+        KV_ROW("/streams", "Show live HLS .m3u8 URLs (/hls)"),
+        KV_ROW("/pause", "Pause playback [channel_id]"),
+        KV_ROW("/resume", "Resume playback [channel_id]"),
+        KV_ROW("/next", "Skip to next video [channel_id]"),
+        KV_ROW("/prev", "Jump to previous video [channel_id]"),
+        KV_ROW("/skip", "Skip current stream [channel_id]"),
+        KV_ROW("/jump", "Jump to msg_id (/jump [cid] <msg_id>)"),
+        KV_ROW("/check", "Check if bots & workers are in channels (/access)"),
+    ]
+    if role == "owner":
+        rows.extend([
+            KV_ROW("/addchannel", "Add, check & start a channel (Owner)"),
+            KV_ROW("/removechannel", "Stop & remove a channel (Owner)"),
+        ])
+    footer = "Owner access • Full control enabled." if role == "owner" else "Authorized access • Playback & playlist commands."
     return MESSAGE(
         H("❓ Main Bot Commands", size=2),
-        TABLE(
-            "Playlist & Playback",
-            [
-                KV_ROW("/panel", "Playlist manager (/p) — Start, Stop, Scan, Clear"),
-                KV_ROW("/status", "Live stream monitor (/s) with auto-refresh"),
-                KV_ROW("/control", "Remote stream control (/c)"),
-                KV_ROW("/streams", "Show live HLS .m3u8 URLs (/)"),
-                KV_ROW("/pause", "Pause playback [channel_id]"),
-                KV_ROW("/resume", "Resume playback [channel_id]"),
-                KV_ROW("/next", "Skip to next video [channel_id]"),
-                KV_ROW("/prev", "Jump to previous video [channel_id]"),
-                KV_ROW("/skip", "Skip current stream [channel_id]"),
-                KV_ROW("/jump", "Jump to msg_id (/jump [cid] <msg_id>)"),
-                KV_ROW("/addchannel", "Add & persist channel (Owner)"),
-                KV_ROW("/removechannel", "Stop & remove channel (Owner)"),
-                KV_ROW("/check", "Check if bots & workers are in channels"),
-            ],
-            bordered=True,
-            striped=True,
-            compact=True,
-        ),
-        FOOTER("Authorized users & owner only for control commands."),
+        TABLE("Playlist & Playback", rows, bordered=True, striped=True, compact=True),
+        FOOTER(footer),
     )
 
 
-def _build_help_helper_rich():
+def _build_help_helper_rich(role: str = "guest"):
+    if role == "guest":
+        blocks = [
+            H("❓ Helper Bot Commands", size=2),
+            TABLE(
+                "Public Commands",
+                [
+                    KV_ROW("/start", "Helper bot overview"),
+                    KV_ROW("/help", "Show available commands"),
+                ],
+                bordered=True,
+                striped=True,
+                compact=True,
+            ),
+            QUOTE("Worker diagnostics and tools are restricted to Authorized Users & Owner."),
+            FOOTER("Guest access • Public view"),
+        ]
+        return MESSAGE(*blocks)
+
+    rows = []
+    if role == "owner":
+        rows.extend([
+            KV_ROW("/load", "Worker client load & DC dashboard (Owner)"),
+            KV_ROW("/speed", "Benchmark workers: /speed <cid> <mid> (Owner)"),
+            KV_ROW("/log", "Inspect & export runtime log.txt (Owner)"),
+            KV_ROW("/check", "Verify bots & workers in channels (Owner)"),
+        ])
+    rows.extend([
+        KV_ROW("/ask", "Name prompt utility"),
+        KV_ROW("/upload", "Document/media upload utility"),
+        KV_ROW("/confirm", "Confirmation prompt utility"),
+    ])
+    footer = "Owner access • Full diagnostics & utilities." if role == "owner" else "Authorized access • Interactive utilities."
     return MESSAGE(
         H("❓ Helper Bot Commands", size=2),
-        TABLE(
-            "Worker & System Diagnostics",
-            [
-                KV_ROW("/load", "Worker client load & DC dashboard (Owner)"),
-                KV_ROW("/speed", "Benchmark workers: /speed <cid> <mid> (Owner)"),
-                KV_ROW("/log", "Download runtime log.txt (Owner)"),
-                KV_ROW("/check", "Verify bots & workers in channels (Owner)"),
-                KV_ROW("/ask", "Name prompt utility (Authorized)"),
-                KV_ROW("/upload", "Document upload utility (Authorized)"),
-                KV_ROW("/confirm", "Confirmation prompt utility (Authorized)"),
-            ],
-            bordered=True,
-            striped=True,
-            compact=True,
-        ),
-        FOOTER("Use the Main Bot for /panel, /status, /control, and playback."),
+        TABLE("Worker & System Utilities", rows, bordered=True, striped=True, compact=True),
+        FOOTER(footer),
     )
 
 
@@ -172,10 +341,11 @@ def _build_help_buttons():
 async def start_handler_helper(_: Client, message: Message) -> None:
     user = message.from_user
     first = (user.first_name if user else None) or "User"
+    role = get_user_role(user.id if user else None)
     await reply_rich(
         message,
-        _build_start_helper_rich(first),
-        reply_markup=_build_start_helper_buttons(),
+        _build_start_helper_rich(first, role=role),
+        reply_markup=_build_start_helper_buttons(role=role),
     )
 
 
@@ -183,42 +353,49 @@ async def start_handler_helper(_: Client, message: Message) -> None:
 async def start_handler_main(_: Client, message: Message) -> None:
     user = message.from_user
     first = (user.first_name if user else None) or "User"
+    role = get_user_role(user.id if user else None)
     await reply_rich(
         message,
-        _build_start_main_rich(first),
-        reply_markup=_build_start_main_buttons(),
+        _build_start_main_rich(first, role=role),
+        reply_markup=_build_start_main_buttons(role=role),
     )
 
 
 @new_task
 async def help_handler_main(_: Client, message: Message) -> None:
-    await reply_rich(message, _build_help_main_rich())
+    user = message.from_user
+    role = get_user_role(user.id if user else None)
+    await reply_rich(message, _build_help_main_rich(role=role))
 
 
 @new_task
 async def help_handler_helper(_: Client, message: Message) -> None:
-    await reply_rich(message, _build_help_helper_rich())
+    user = message.from_user
+    role = get_user_role(user.id if user else None)
+    await reply_rich(message, _build_help_helper_rich(role=role))
 
 
 @new_task
 async def help_callback(client: Client, query: CallbackQuery) -> None:
     await query.answer()
     is_main = client is ClientManager.bot
-    first = (query.from_user.first_name if query.from_user else None) or "User"
+    user = query.from_user
+    first = (user.first_name if user else None) or "User"
+    role = get_user_role(user.id if user else None)
 
     if query.data == "help":
-        rich = _build_help_main_rich() if is_main else _build_help_helper_rich()
+        rich = _build_help_main_rich(role=role) if is_main else _build_help_helper_rich(role=role)
         await edit_rich(query.message, rich, reply_markup=_build_help_buttons())
     elif query.data == "help_back":
         if is_main:
             await edit_rich(
                 query.message,
-                _build_start_main_rich(first),
-                reply_markup=_build_start_main_buttons(),
+                _build_start_main_rich(first, role=role),
+                reply_markup=_build_start_main_buttons(role=role),
             )
         else:
             await edit_rich(
                 query.message,
-                _build_start_helper_rich(first),
-                reply_markup=_build_start_helper_buttons(),
+                _build_start_helper_rich(first, role=role),
+                reply_markup=_build_start_helper_buttons(role=role),
             )

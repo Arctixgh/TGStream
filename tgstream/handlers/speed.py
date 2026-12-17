@@ -2,6 +2,7 @@ import time
 from pyrogram.types import Message
 
 from tgstream.utils.pro import new_task
+from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.client_speed import run_speed_test
 from tgstream.utils.rich_styles import (
     B,
@@ -147,8 +148,27 @@ async def speed_test_cmd(_, message: Message):
         summary_block = QUOTE(
             CONCAT("🏆 Best: Client ", B(f"#{best['client_index']}"), " → ", CODE(f"{best['speed_mbps']} MB/s"))
         )
+        schedule_log_alert(
+            "Worker Speed Test",
+            [
+                ("Channel", chat_id),
+                ("Msg ID", message_id),
+                ("Workers", f"{len(valid)}/{len(results)} OK"),
+                ("Best", f"#{best['client_index']} ({best['speed_mbps']} MB/s)"),
+            ],
+            level="INFO",
+            key=f"speed:{chat_id}",
+            cooldown=30.0,
+        )
     else:
         summary_block = QUOTE("❌ No successful speed test results.")
+        schedule_log_alert(
+            "Worker Speed Test Failed",
+            [("Channel", chat_id), ("Msg ID", message_id), ("Workers", f"0/{len(results)} OK")],
+            level="WARNING",
+            key=f"speed:{chat_id}",
+            cooldown=30.0,
+        )
 
     await edit_rich(
         msg,

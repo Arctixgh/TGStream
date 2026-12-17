@@ -278,6 +278,13 @@ async def admin_login(payload: LoginPayload, request: Request):
     if not (user_ok and pass_ok):
         _record_login_failure(ip)
         LOGGER.warning(f"Failed admin login attempt for user={payload.username!r} from {ip}")
+        schedule_log_alert(
+            "Admin Web Login Failed",
+            [("Attempted User", payload.username.strip() or "<empty>"), ("Source IP", ip)],
+            level="WARNING",
+            key=f"admin_fail:{ip}",
+            cooldown=60.0,
+        )
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     _clear_login_failures(ip)
@@ -314,6 +321,13 @@ async def admin_all_streams(action: str, _: str = Depends(require_admin)):
         await controller.stop()
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported action: {action}")
+    schedule_log_alert(
+        "Admin Bulk Stream Action",
+        [("Action", action), ("Channels", len(controller.playlist_managers))],
+        level="INFO",
+        key=f"admin_all:{action}",
+        cooldown=15.0,
+    )
     return JSONResponse({"ok": True, "action": action, "overview": _build_overview()})
 
 
@@ -401,6 +415,13 @@ async def admin_channel_playlist(cid: int, action: str, _: str = Depends(require
         pm.clear()
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported playlist action: {action}")
+    schedule_log_alert(
+        "Admin Playlist Action",
+        [("Channel", cid), ("Action", action)],
+        level="WARNING" if action in ("clear", "stop") else "INFO",
+        key=f"pl_act:{cid}:{action}",
+        cooldown=15.0,
+    )
     return JSONResponse({"ok": True, "cid": cid, "action": action, "overview": _build_overview()})
 
 
@@ -577,6 +598,13 @@ async def admin_delete_playlist_item(cid: int, msg_id: int, _: str = Depends(req
     pm = _get_pm(cid)
     if not pm.remove_id(msg_id):
         raise HTTPException(status_code=404, detail=f"Message ID {msg_id} not in playlist")
+    schedule_log_alert(
+        "Playlist Track Removed",
+        [("Channel", cid), ("Msg ID", msg_id)],
+        level="WARNING",
+        key=f"pl_del:{cid}",
+        cooldown=10.0,
+    )
     return JSONResponse({"ok": True, "cid": cid, "msg_id": msg_id, "overview": _build_overview()})
 
 
@@ -764,6 +792,17 @@ async def admin_user_session_create_channel(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Channel creation failed: {e}")
+    schedule_log_alert(
+        "Channel Created via Setup",
+        [
+            ("Title", created.get("title") or payload.title),
+            ("Channel ID", created.get("id") or "—"),
+            ("Type", payload.channel_type),
+        ],
+        level="INFO",
+        key=f"setup_ch:{created.get('id')}",
+        cooldown=10.0,
+    )
     return JSONResponse({"ok": True, "channel": created, "channels": sess.channels_cache})
 
 
@@ -823,6 +862,20 @@ async def admin_user_session_add_workers(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed adding workers: {e}")
+
+    added_cnt = len(outcome.get("added", []) or [])
+    failed_cnt = len(outcome.get("failed", []) or [])
+    schedule_log_alert(
+        "Workers Promoted via Setup",
+        [
+            ("Channel", payload.chat_id),
+            ("Added", added_cnt),
+            ("Failed", failed_cnt),
+        ],
+        level="WARNING" if failed_cnt else "INFO",
+        key=f"setup_wrk:{payload.chat_id}",
+        cooldown=10.0,
+    )
 
     return JSONResponse({
         "ok": True,

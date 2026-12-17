@@ -102,9 +102,19 @@ class TestRemoteAlerts(unittest.TestCase):
                 await bootup.send_bootup_notification()
 
         asyncio.run(run())
-        self.assertEqual(mock_send.await_count, 2)
+        self.assertEqual(mock_send.await_count, 1)
         sent_targets = [c.args[1] for c in mock_send.await_args_list]
-        self.assertEqual(sent_targets, [111, -100777])
+        self.assertEqual(sent_targets, [-100777])
+
+        # Without LOG_CHANNEL, bootup notification must NOT fall back to OWNER_ID
+        Telegram.LOG_CHANNEL = 0
+        mock_send2 = AsyncMock()
+        async def run_no_log_ch():
+            with patch.object(bootup, "send_rich", mock_send2):
+                await bootup.send_bootup_notification()
+
+        asyncio.run(run_no_log_ch())
+        mock_send2.assert_not_awaited()
 
     def test_admin_rate_limit_emits_alert(self):
         admin_web._login_failures.clear()
@@ -152,6 +162,67 @@ class TestRemoteAlerts(unittest.TestCase):
             self.assertEqual(calls[0][2]["New Videos"], "+2 (total 4)")
 
         asyncio.run(run())
+
+    def test_controller_and_admin_actions_emit_alerts(self):
+        import tempfile
+        from tgstream.helpers import stream_controller as sc_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sc = sc_mod.StreamController(SimpleNamespace(), channels_file=f"{tmpdir}/channels.json")
+        cid = -100321
+        pm = SimpleNamespace(
+            playlist=[10, 20],
+            channel_name="ActionCh",
+            remove_id=lambda mid: mid == 10,
+            clear=lambda: None,
+        )
+        sc.playlist_managers[cid] = pm
+        sc.playlist_players[cid] = SimpleNamespace(set_current_by_id=lambda mid: mid == 20)
+        sc.states[cid] = {"running": True, "paused": False}
+        sc.skip_flags[cid] = False
+        sc.manual_jump[cid] = False
+        sc._interrupt_events[cid] = asyncio.Event()
+
+        calls = []
+
+        def _cap(title, details, level="WARNING", key=None, cooldown=120.0):
+            calls.append((title, level, key, dict(details)))
+
+        with patch.object(sc_mod, "schedule_log_alert", _cap):
+            sc.pause(cid)
+            sc.resume(cid)
+            self.assertTrue(sc.play_now(cid, 20))
+
+        self.assertEqual([c[0] for c in calls], [
+            "Channel Stream Paused",
+            "Channel Stream Resumed",
+            "Manual Track Jump",
+        ])
+        self.assertEqual(calls[2][3]["Msg ID"], 20)
+
+        async def run_admin():
+            admin_calls = []
+
+            def _acap(title, details, level="WARNING", key=None, cooldown=120.0):
+                admin_calls.append((title, level, dict(details)))
+
+            fake_ctrl = SimpleNamespace(playlist_managers={cid: pm})
+            with (
+                patch.object(admin_web, "_ctrl", lambda: fake_ctrl),
+                patch.object(admin_web, "_build_overview", lambda: {}),
+                patch.object(admin_web, "schedule_log_alert", _acap),
+            ):
+                await admin_web.admin_delete_playlist_item(cid, 10, "admin")
+                await admin_web.admin_channel_playlist(cid, "clear", "admin")
+
+            self.assertEqual(admin_calls[0][0], "Playlist Track Removed")
+            self.assertEqual(admin_calls[0][1], "WARNING")
+            self.assertEqual(admin_calls[0][2]["Msg ID"], 10)
+            self.assertEqual(admin_calls[1][0], "Admin Playlist Action")
+            self.assertEqual(admin_calls[1][1], "WARNING")
+            self.assertEqual(admin_calls[1][2]["Action"], "clear")
+
+        asyncio.run(run_admin())
 
 
 if __name__ == "__main__":

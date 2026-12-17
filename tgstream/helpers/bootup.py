@@ -81,27 +81,19 @@ def build_bootup_buttons():
 
 
 async def send_bootup_notification() -> None:
-    """Send a bootup message to the owner and LOG_CHANNEL via the helper bot."""
-    if not ClientManager.helper:
-        return
-    targets = []
-    if Telegram.OWNER_ID:
-        targets.append(Telegram.OWNER_ID)
-    if Telegram.LOG_CHANNEL and Telegram.LOG_CHANNEL not in targets:
-        targets.append(Telegram.LOG_CHANNEL)
-    if not targets:
+    """Send a bootup message to LOG_CHANNEL via the helper bot."""
+    if not ClientManager.helper or not Telegram.LOG_CHANNEL:
         return
 
     msg = build_bootup_message()
     kb = build_bootup_buttons()
-    for target in targets:
-        try:
-            await send_rich(
-                ClientManager.helper,
-                target,
-                msg,
-                reply_markup=kb,
-            )
-            LOGGER.info(f"Bootup notification sent to {target}")
-        except Exception:
-            LOGGER.warning(f"Failed to send bootup notification to {target}:\n{format_exc()}")
+    try:
+        await send_rich(
+            ClientManager.helper,
+            Telegram.LOG_CHANNEL,
+            msg,
+            reply_markup=kb,
+        )
+        LOGGER.info(f"Bootup notification sent to {Telegram.LOG_CHANNEL}")
+    except Exception:
+        LOGGER.warning(f"Failed to send bootup notification to {Telegram.LOG_CHANNEL}:\n{format_exc()}")

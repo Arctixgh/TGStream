@@ -290,6 +290,13 @@ class StreamController:
         if hls:
             hls.pause()
         LOGGER.info(f"[{cid}] ⏸ Paused")
+        schedule_log_alert(
+            "Channel Stream Paused",
+            [("Channel", cid)],
+            level="INFO",
+            key=f"pause:{cid}",
+            cooldown=15.0,
+        )
 
     def resume(self, cid: int):
         if cid in self.states:
@@ -298,11 +305,25 @@ class StreamController:
         if hls:
             hls.resume()
         LOGGER.info(f"[{cid}] Resumed")
+        schedule_log_alert(
+            "Channel Stream Resumed",
+            [("Channel", cid)],
+            level="INFO",
+            key=f"resume:{cid}",
+            cooldown=15.0,
+        )
 
     async def restart(self, cid: int):
         await self.stop(cid)
         await self.start(cid)
         LOGGER.info(f"[{cid}] Restarted")
+        schedule_log_alert(
+            "Channel Restarted",
+            [("Channel", cid)],
+            level="INFO",
+            key=f"restart:{cid}",
+            cooldown=30.0,
+        )
 
     async def reset(self, cid: int):
         LOGGER.info(f"[{cid}] Performing hard reset")
@@ -349,6 +370,13 @@ class StreamController:
             self.manual_jump[cid] = True
             self.skip(cid)
             LOGGER.info(f"[{cid}] Jumped to {msg_id}")
+            schedule_log_alert(
+                "Manual Track Jump",
+                [("Channel", cid), ("Msg ID", msg_id)],
+                level="INFO",
+                key=f"jump:{cid}",
+                cooldown=10.0,
+            )
             return True
 
         LOGGER.warning(f"[{cid}] msg_id {msg_id} not found")
@@ -690,6 +718,15 @@ class StreamController:
 
         except asyncio.CancelledError:
             raise
+        except Exception as exc:
+            LOGGER.error(f"[{cid}] Channel runner crashed: {exc}")
+            schedule_log_alert(
+                "Channel Runner Crashed",
+                [("Channel", cid), ("Error", str(exc)[:140])],
+                level="CRITICAL",
+                key=f"runner_crash:{cid}",
+                cooldown=60.0,
+            )
         finally:
             await _cancel_prebuffer_task()
             await self._cleanup_jobs(cid)

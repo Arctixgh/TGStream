@@ -7,6 +7,7 @@ from pyrogram.session import Session, Auth
 
 from tgstream.logger import get_logger
 from tgstream.utils.pro import get_file_ids, FIleNotFound, is_media
+from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 
 LOGGER = get_logger("tgstream.byte_streamer")
@@ -409,6 +410,19 @@ class ByteStreamer:
                 except FloodWait as e:
                     tries += 1
                     LOGGER.warning(f"FloodWait ({e.value}s) fetching offset={off}")
+                    if e.value >= 10:
+                        schedule_log_alert(
+                            "Worker FloodWait",
+                            [
+                                ("Client", f"#{self.client_index}"),
+                                ("Channel", cid),
+                                ("Msg ID", message_id),
+                                ("Wait", f"{e.value}s"),
+                            ],
+                            level="WARNING",
+                            key=f"bs_flood:{self.client_index}",
+                            cooldown=120.0,
+                        )
                     await asyncio.sleep(e.value + 1)
                 except FileReferenceExpired:
                     tries += 1
@@ -420,6 +434,18 @@ class ByteStreamer:
                             nonlocal_file["location"] = await self._get_location(new_fid)
                         except Exception as ref_err:
                             LOGGER.warning(f"Failed refreshing file reference: {ref_err}")
+                            schedule_log_alert(
+                                "File Reference Refresh Failed",
+                                [
+                                    ("Client", f"#{self.client_index}"),
+                                    ("Channel", cid),
+                                    ("Msg ID", message_id),
+                                    ("Error", str(ref_err)[:120]),
+                                ],
+                                level="WARNING",
+                                key=f"bs_ref:{self.client_index}:{cid}",
+                                cooldown=120.0,
+                            )
                     await asyncio.sleep(0.5)
                 except asyncio.CancelledError:
                     raise

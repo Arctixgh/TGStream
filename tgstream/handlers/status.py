@@ -1344,11 +1344,15 @@ async def streams_cmd(_, message: Message):
             url_cell,
         ))
 
+    sender = getattr(message, "from_user", None) or getattr(message, "sender_chat", None)
+    is_owner = bool(sender and Telegram.OWNER_ID and sender.id == Telegram.OWNER_ID)
+
     dash_rows = [KV_ROW("🏠 Local Web UI", CODE(f"{local_base}/"))]
     if network_base:
         dash_rows.append(KV_ROW("🌐 Network (LAN)", URL(f"{network_base}/", f"{network_base}/")))
-        dash_rows.append(KV_ROW("🔐 Admin Console", URL(f"{network_base}/admin", f"{network_base}/admin")))
-    else:
+        if is_owner:
+            dash_rows.append(KV_ROW("🔐 Admin Console", URL(f"{network_base}/admin", f"{network_base}/admin")))
+    elif is_owner:
         dash_rows.append(KV_ROW("🔐 Admin Console", CODE(f"{local_base}/admin")))
     if Telegram.OWNER_ID:
         dash_rows.append(KV_ROW("👤 Admin", TEXT_MENTION(str(Telegram.OWNER_ID), Telegram.OWNER_ID)))
@@ -1356,7 +1360,8 @@ async def streams_cmd(_, message: Message):
     btn = ButtonBuilder()
     if network_base:
         btn.url_button("📡 Open Live UI", f"{network_base}/")
-        btn.url_button("🔐 Admin Panel", f"{network_base}/admin")
+        if is_owner:
+            btn.url_button("🔐 Admin Panel", f"{network_base}/admin")
     if Telegram.OWNER_ID:
         btn.user_button("👤 Admin", Telegram.OWNER_ID)
     markup = btn.build_menu(2) if (network_base or Telegram.OWNER_ID) else None
