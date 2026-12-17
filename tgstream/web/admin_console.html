@@ -16,7 +16,7 @@
   </script>
   <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VER__" />
   <style>
-    body { padding-bottom: 42px; }
+    body { padding-bottom: 40px; }
 
     .topbar {
       position: sticky;
@@ -28,9 +28,9 @@
       border-bottom: 1px solid var(--border);
     }
     .topbar-inner {
-      max-width: 1380px;
+      max-width: var(--container-max);
       margin: 0 auto;
-      padding: 11px 16px;
+      padding: clamp(10px, 1.6vw, 13px) clamp(12px, 2.2vw, 20px);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -40,53 +40,57 @@
     .logo { width: 38px; height: 38px; border-radius: 11px; }
     .brand-text { min-width: 0; }
     h1 {
-      font-size: 1.06rem; font-weight: 750; letter-spacing: -0.015em;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-size: clamp(0.98rem, 2vw, 1.1rem);
+      font-weight: 780;
+      letter-spacing: -0.015em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .sub {
-      font-size: 0.75rem; color: var(--muted);
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-size: 0.74rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .top-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .top-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
     .shell {
       width: 100%;
-      max-width: 1380px;
-      margin: 16px auto 0;
-      padding: 0 16px;
-      display: grid;
-      grid-template-columns: 224px minmax(0, 1fr);
-      gap: 16px;
-      align-items: start;
-    }
-    .rail {
-      position: sticky;
-      top: 76px;
+      max-width: var(--container-max);
+      margin: 14px auto 0;
+      padding: 0 clamp(12px, 2.2vw, 20px);
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
+    }
+    .nav-strip {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 12px;
+      border-radius: var(--radius-md);
+      padding: 5px;
       box-shadow: var(--shadow);
     }
-    .rail-label {
-      font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.06em; color: var(--muted); padding: 2px 6px;
+    .nav-tabs {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+      width: 100%;
     }
-    .nav-tabs { display: flex; flex-direction: column; gap: 6px; }
     .tab-btn {
       width: 100%;
-      justify-content: flex-start;
-      padding: 10px 12px;
-      border-radius: 11px;
+      min-width: 0;
+      justify-content: center;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
       border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
       font-weight: 650;
-      font-size: 0.84rem;
-      min-height: 40px;
+      font-size: 0.82rem;
+      min-height: 38px;
+      overflow: hidden;
     }
     .tab-btn:hover { background: var(--surface-2); color: var(--text); }
     .tab-btn.active {
@@ -94,14 +98,12 @@
       border-color: var(--border-hi);
       color: var(--text);
     }
-    .rail-divider { height: 1px; background: var(--border); margin: 2px 0; }
-    .rail-quick { display: grid; gap: 6px; }
 
     .main-pane { min-width: 0; width: 100%; display: flex; flex-direction: column; gap: 14px; }
 
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
       gap: 10px;
       min-width: 0;
     }
@@ -149,15 +151,15 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+      gap: clamp(10px, 1.8vw, 16px);
       min-width: 0;
     }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 16px;
+      padding: clamp(13px, 2vw, 16px);
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -486,76 +488,49 @@
     @media (max-width: 720px) {
       .qr-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: center; }
       .qr-steps { text-align: left; }
-      .qr-actions button { flex: 1 1 auto; min-height: 42px; }
-      .setup-shell { gap: 10px; }
+      .qr-actions button { flex: 1 1 auto; }
       .setup-stepper { grid-template-columns: 1fr; padding: 6px; gap: 6px; }
       .session-actions { width: 100%; }
       .session-actions button { flex: 1 1 auto; }
       .ch-head-controls { width: 100%; justify-content: space-between; }
       .ch-head-controls .seg-tabs { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .ch-head-controls .seg-btn { width: 100%; min-height: 38px; padding: 6px 8px; font-size: 0.8rem; }
-      .create-ch-panel { padding: 10px; gap: 9px; }
-      .field-grid { gap: 8px; }
+      .ch-head-controls .seg-btn { width: 100%; min-height: 36px; padding: 6px 8px; }
       .choice-split { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-      .create-ch-panel input[type="text"],
-      .at-input-wrap input,
-      #setup-ch-filter,
-      #setup-session-input,
-      #setup-qr-2fa-input { font-size: 16px; min-height: 44px; }
-      .create-ch-panel textarea { font-size: 16px; min-height: 56px; }
-      .create-ch-footer { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 8px; }
+      .create-ch-footer { grid-template-columns: minmax(0, 1fr); gap: 8px; }
       .create-ch-footer .btn-primary,
       #setup-alt-form button,
       #setup-qr-2fa-form button,
-      .setup-footer .btn-primary { width: 100%; min-height: 44px; }
-    }
-
-    @media (max-width: 860px) {
-      body { padding-bottom: 84px; }
-      .shell { grid-template-columns: minmax(0, 1fr); padding: 0 12px; margin-top: 12px; }
-      .rail {
-        position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 70;
-        border-radius: 16px 16px 0 0; border-left: none; border-right: none; border-bottom: none;
-        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
-        background: var(--topbar-bg);
-        backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-      }
-      .rail-label, .rail-divider, .rail-quick { display: none; }
-      .nav-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-      .tab-btn {
-        justify-content: center; flex-direction: column; padding: 7px 4px;
-        min-height: 44px; font-size: 0.72rem; gap: 2px;
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      }
-      .toast { bottom: 78px; }
+      .setup-footer .btn-primary { width: 100%; }
     }
 
     @media (max-width: 640px) {
-      .topbar-inner { padding: 10px 12px; }
-      .top-actions { width: 100%; }
+      .top-actions { width: 100%; justify-content: flex-end; }
       .top-actions > * { flex: 1 1 auto; }
-      .grid { grid-template-columns: minmax(0, 1fr); }
+      .tab-btn {
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 2px;
+        min-height: 44px;
+        font-size: 0.68rem;
+        line-height: 1.15;
+      }
+      .tab-lbl {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
       .btn-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .jump-row .jump-input { flex: 1 1 100%; width: 100%; }
       .jump-row button { flex: 1 1 0%; }
-      .card { padding: 14px 12px; }
-      .modal-backdrop { align-items: flex-end; padding: 0; }
-      .modal-card {
-        max-width: 100%; max-height: 92vh; border-radius: 22px 22px 0 0;
-        border-left: none; border-right: none; border-bottom: none;
-        padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
-      }
-      .modal-sheet-grab { display: block; }
-      #jm-search { font-size: 16px; min-height: 44px; }
-      .preview-split { grid-template-columns: minmax(0, 1fr); }
-      .modal-actions { flex-direction: column-reverse; }
-      .modal-actions > * { width: 100%; }
-      .modal-actions button { width: 100%; min-height: 44px; }
+      .modal-backdrop { padding: 10px; }
+      .modal-card { padding: 14px; border-radius: var(--radius-lg); max-height: 90dvh; }
       .id-pick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      input, select, textarea { font-size: 16px; }
     }
 
     .modal-card {
-      width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto;
+      width: 100%; max-width: 720px; max-height: 88dvh; overflow-y: auto;
       background: var(--surface-solid); border: 1px solid var(--border-hi);
       border-radius: 20px; padding: 18px; box-shadow: var(--shadow);
       display: flex; flex-direction: column; gap: 14px; min-width: 0;
@@ -604,7 +579,7 @@
     }
 
     .preview-split {
-      display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 14px; align-items: start;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; align-items: start;
     }
     .preview-cover-wrap {
       width: 100%; aspect-ratio: 16 / 10; border-radius: var(--radius-md); overflow: hidden;
@@ -683,22 +658,15 @@
   </header>
 
   <div class="shell">
-    <aside class="rail">
-      <div class="rail-label">Workspace</div>
+    <div class="nav-strip">
       <nav class="nav-tabs">
-        <button type="button" class="tab-btn active" data-tab="channels" onclick="switchTab('channels', this)">🎛 Channels</button>
-        <button type="button" class="tab-btn" data-tab="playlists" onclick="switchTab('playlists', this)">📋 Playlists</button>
-        <button type="button" class="tab-btn" data-tab="workers" onclick="switchTab('workers', this)">⚖️ Workers</button>
-        <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)">📄 Logs</button>
-        <button type="button" class="tab-btn" data-tab="setup" onclick="switchTab('setup', this)">🛠 Setup</button>
+        <button type="button" class="tab-btn active" data-tab="channels" onclick="switchTab('channels', this)"><span>🎛</span><span class="tab-lbl">Channels</span></button>
+        <button type="button" class="tab-btn" data-tab="playlists" onclick="switchTab('playlists', this)"><span>📋</span><span class="tab-lbl">Playlists</span></button>
+        <button type="button" class="tab-btn" data-tab="workers" onclick="switchTab('workers', this)"><span>⚖️</span><span class="tab-lbl">Workers</span></button>
+        <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span>📄</span><span class="tab-lbl">Logs</span></button>
+        <button type="button" class="tab-btn" data-tab="setup" onclick="switchTab('setup', this)"><span>🛠</span><span class="tab-lbl">Setup</span></button>
       </nav>
-      <div class="rail-divider"></div>
-      <div class="rail-label">Global Streams</div>
-      <div class="rail-quick">
-        <button type="button" class="btn-success" onclick="allStreams('start_all')">▶ Start All</button>
-        <button type="button" class="btn-danger" onclick="allStreams('stop_all', true)">🛑 Stop All</button>
-      </div>
-    </aside>
+    </div>
 
     <main class="main-pane">
       <section class="stats-grid">
@@ -1030,7 +998,6 @@
 
   <div id="jump-modal" class="modal-backdrop" onclick="if (event.target === this) closeJumpModal()">
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="jm-title">
-      <div class="modal-sheet-grab" aria-hidden="true"></div>
       <div class="card-head" style="align-items:center">
         <div style="min-width:0;flex:1 1 0%">
           <div class="ch-title" id="jm-title">🎯 Select Video to Jump</div>
