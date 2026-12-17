@@ -70,7 +70,19 @@ async def start_services() -> None:
         await idle()
 
     except Exception:
-        LOGGER.error(f"Startup failed:\n{format_exc()}")
+        err_trace = format_exc()
+        LOGGER.error(f"Startup failed:\n{err_trace}")
+        try:
+            await asyncio.wait_for(
+                send_log_alert(
+                    "Startup Failed",
+                    [("Error", err_trace.strip().splitlines()[-1][:140])],
+                    level="CRITICAL",
+                ),
+                timeout=2,
+            )
+        except Exception:
+            pass
 
 
 async def stop_services() -> None:

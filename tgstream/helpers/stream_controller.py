@@ -306,6 +306,13 @@ class StreamController:
         await self.playlist_managers[cid].restart()
         await self.start(cid)
         LOGGER.info(f"[{cid}] Hard restarted")
+        schedule_log_alert(
+            "Channel Hard Reset",
+            [("Channel ID", cid)],
+            level="INFO",
+            key=f"reset:{cid}",
+            cooldown=30.0,
+        )
 
     def _trigger_skip(self, cid: int):
         self.skip_flags[cid] = True
@@ -447,6 +454,23 @@ class StreamController:
 
         prebuffer_task: Optional[asyncio.Task] = None
         first_video_of_session = True
+        consecutive_failures = 0
+
+        def _record_failure(failed_msg_id: int) -> None:
+            nonlocal consecutive_failures
+            consecutive_failures += 1
+            if consecutive_failures >= 3:
+                schedule_log_alert(
+                    "Channel Consecutive Failures",
+                    [
+                        ("Channel", cid),
+                        ("Streak", f"{consecutive_failures} failed tracks in a row"),
+                        ("Last Msg ID", failed_msg_id),
+                    ],
+                    level="CRITICAL",
+                    key=f"consec_fail:{cid}",
+                    cooldown=300.0,
+                )
 
         async def _cancel_prebuffer_task():
             nonlocal prebuffer_task
@@ -515,6 +539,7 @@ class StreamController:
                             cooldown=120.0,
                         )
                         player.next()
+                        _record_failure(msg_id)
                         await asyncio.sleep(1.0)
                         continue
                 else:
@@ -535,6 +560,7 @@ class StreamController:
 
                 is_first_segment_of_video = True
                 skipped = False
+                had_error = False
 
                 try:
                     while self.states[cid]["running"]:
@@ -587,6 +613,7 @@ class StreamController:
                                 pass
 
                         if stalled:
+                            had_error = True
                             break
 
                         if (
@@ -615,10 +642,12 @@ class StreamController:
 
                         is_first_segment_of_video = False
                         first_video_of_session = False
+                        consecutive_failures = 0
 
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
+                    had_error = True
                     LOGGER.error(f"[{cid}] ❌ Stream error on msg_id={msg_id}: {e}")
                     schedule_log_alert(
                         "Stream Error",
@@ -637,6 +666,9 @@ class StreamController:
                     if self.byte_streamers.get(cid) is current_job.streamer:
                         self.byte_streamers.pop(cid, None)
                     await current_job.stop()
+
+                if had_error:
+                    _record_failure(msg_id)
 
                 if skipped:
                     LOGGER.info(f"[{cid}] ⏭ Video interrupted/skipped")

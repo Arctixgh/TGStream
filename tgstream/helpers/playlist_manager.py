@@ -4,6 +4,7 @@ import os
 from traceback import format_exc
 from typing import AsyncGenerator, Dict, List, Optional
 from pyrogram.errors import FloodWait
+from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
 
@@ -299,6 +300,18 @@ class PlaylistManager:
                 break
             except FloodWait as e:
                 LOGGER.warning(f"[{self.chat_id}] FloodWait — retrying after {e.value}s")
+                if e.value >= 10:
+                    schedule_log_alert(
+                        "Telegram FloodWait",
+                        [
+                            ("Channel", self.channel_name or self.chat_id),
+                            ("Client", f"#{cid}"),
+                            ("Wait", f"{e.value}s"),
+                        ],
+                        level="WARNING",
+                        key=f"flood:{self.chat_id}",
+                        cooldown=120.0,
+                    )
                 await asyncio.sleep(e.value + 1)
             except Exception:
                 LOGGER.error(f"[{self.chat_id}] iter_messages error:\n{format_exc()}")
@@ -344,6 +357,17 @@ class PlaylistManager:
             LOGGER.info(
                 f"[{self.chat_id}] Playlist build complete — {len(self.playlist)} videos | latest_id={self.latest_id}"
             )
+            schedule_log_alert(
+                "Playlist Built",
+                [
+                    ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                    ("Videos", len(self.playlist)),
+                    ("Latest ID", self.latest_id),
+                ],
+                level="INFO",
+                key=f"pl_build:{self.chat_id}",
+                cooldown=60.0,
+            )
         finally:
             self._scanning = False
 
@@ -384,6 +408,17 @@ class PlaylistManager:
                     chat_id=self.chat_id,
                     added=len(new_ids),
                     latest_id=self.latest_id,
+                )
+                schedule_log_alert(
+                    "Playlist Updated",
+                    [
+                        ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                        ("New Videos", f"+{len(new_ids)} (total {len(self.playlist)})"),
+                        ("Latest ID", self.latest_id),
+                    ],
+                    level="INFO",
+                    key=f"pl_upd:{self.chat_id}",
+                    cooldown=60.0,
                 )
             finally:
                 self._scanning = False

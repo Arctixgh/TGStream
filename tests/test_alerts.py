@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, patch
 from pyrogram import types
 
 from tgstream.config import Telegram
-from tgstream.helpers import alerts, bootup
+from tgstream.helpers import admin_web, alerts, bootup
+from tgstream.helpers.playlist_manager import PlaylistManager
 from tgstream.helpers.tgstream_client import ClientManager
 
 
@@ -91,6 +92,53 @@ class TestRemoteAlerts(unittest.TestCase):
         self.assertEqual(mock_send.await_count, 2)
         sent_targets = [c.args[1] for c in mock_send.await_args_list]
         self.assertEqual(sent_targets, [111, -100777])
+
+    def test_admin_rate_limit_emits_alert(self):
+        admin_web._login_failures.clear()
+        admin_web._login_locked_until.clear()
+        calls = []
+
+        def _cap(title, details, level="WARNING", key=None, cooldown=120.0):
+            calls.append((title, level, key, dict(details)))
+
+        with patch.object(admin_web, "schedule_log_alert", _cap):
+            for _ in range(admin_web._LOGIN_MAX_ATTEMPTS):
+                admin_web._record_login_failure("10.0.0.9")
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "Admin Login Rate-Limited")
+        self.assertEqual(calls[0][1], "WARNING")
+        self.assertEqual(calls[0][3]["Source IP"], "10.0.0.9")
+
+    def test_playlist_update_emits_alert_when_new_videos_added(self):
+        import tempfile
+
+        async def run():
+            calls = []
+
+            def _cap(title, details, level="WARNING", key=None, cooldown=120.0):
+                calls.append((title, level, dict(details)))
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                pm = PlaylistManager(chat_id=-100555, channel_name="Ani", playlist_dir=tmpdir)
+                pm.playlist = [1, 2]
+                pm.latest_id = 2
+
+                async def _fake_iter(**_kwargs):
+                    yield SimpleNamespace(id=3, video=True, document=None)
+                    yield SimpleNamespace(id=4, video=True, document=None)
+
+                with (
+                    patch.object(pm, "iter_messages", _fake_iter),
+                    patch("tgstream.helpers.playlist_manager.schedule_log_alert", _cap),
+                ):
+                    await pm.update_playlist()
+
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], "Playlist Updated")
+            self.assertEqual(calls[0][2]["New Videos"], "+2 (total 4)")
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":

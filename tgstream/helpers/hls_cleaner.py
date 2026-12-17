@@ -13,6 +13,7 @@ from pyrogram.file_id import FileId
 
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
+from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.byteStreamer import ByteStreamer
 from tgstream.helpers.web_server import (
     register_media_source,
@@ -381,11 +382,35 @@ class VideoSegmentJob:
                 LOGGER.warning(
                     f"[{self.cid}] FFmpeg copy failed for msg_id={self.msg_id} ({err_msg}); retrying with H.264 transcode"
                 )
+                schedule_log_alert(
+                    "FFmpeg Transcode Fallback",
+                    [
+                        ("Channel", self.cid),
+                        ("Msg ID", self.msg_id),
+                        ("File", self.file_name),
+                        ("Reason", (err_msg or "copy failed")[:120]),
+                    ],
+                    level="WARNING",
+                    key=f"xcode:{self.cid}",
+                    cooldown=300.0,
+                )
                 self._clean_staging_files()
                 os.makedirs(self.staging_dir, exist_ok=True)
                 rc, err_msg = await self._launch_ffmpeg(transcode_video=True)
 
             if not self.stopped and rc != 0 and self.segments_produced == 0:
+                schedule_log_alert(
+                    "FFmpeg Job Failed",
+                    [
+                        ("Channel", self.cid),
+                        ("Msg ID", self.msg_id),
+                        ("Exit Code", rc),
+                        ("Error", (err_msg or "unknown")[:140]),
+                    ],
+                    level="ERROR",
+                    key=f"ff_err:{self.cid}",
+                    cooldown=120.0,
+                )
                 await self.segment_queue.put(
                     RuntimeError(f"FFmpeg failed (rc={rc}) for msg_id={self.msg_id}: {err_msg}")
                 )

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from tgstream import StartTime, __author__, __title__, __version__
 from tgstream.config import Telegram
+from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
 from tgstream.web import load_template
@@ -76,6 +77,13 @@ def _record_login_failure(ip: str) -> None:
     if len(attempts) >= _LOGIN_MAX_ATTEMPTS:
         _login_locked_until[ip] = now + _LOGIN_LOCK_SEC
         _login_failures.pop(ip, None)
+        schedule_log_alert(
+            "Admin Login Rate-Limited",
+            [("Source IP", ip), ("Lockout", f"{int(_LOGIN_LOCK_SEC)}s")],
+            level="WARNING",
+            key=f"admin_lock:{ip}",
+            cooldown=300.0,
+        )
 
 
 def _clear_login_failures(ip: str) -> None:
@@ -243,6 +251,13 @@ async def admin_login(payload: LoginPayload, request: Request):
     request.session["admin_auth"] = True
     request.session["admin_user"] = Telegram.ADMIN_USERNAME
     LOGGER.info(f"Admin logged in from {ip}")
+    schedule_log_alert(
+        "Admin Web Login",
+        [("User", Telegram.ADMIN_USERNAME), ("Source IP", ip)],
+        level="INFO",
+        key=f"admin_login:{ip}",
+        cooldown=300.0,
+    )
     return JSONResponse({"ok": True, "username": Telegram.ADMIN_USERNAME})
 
 
