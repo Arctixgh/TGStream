@@ -2,15 +2,15 @@
 
 # 📡 TG Stream
 
-**Gapless Multi-Channel Telegram Live HLS Broadcaster & Web Control Console**
+**Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player & Interactive Admin Console**
 
-[![Version](https://img.shields.io/badge/version-v3.1.0-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
+[![Version](https://img.shields.io/badge/version-v3.2.0-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&logo=fastapi&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](tgstream/__init__.py)
 [![GitHub](https://img.shields.io/badge/GitHub-Arctixgh%2FTGStream-181717?style=for-the-badge&logo=github)](https://github.com/Arctixgh/TGStream)
 
-*Stream Telegram channel video playlists continuously as live HLS feeds with zero gap between tracks, multi-worker round-robin downloading, dual Telegram bot management, and an authenticated Web Admin Console.*
+*Stream Telegram channel video playlists continuously as live HLS feeds with zero gap between tracks, multi-worker round-robin downloading, dual Telegram bot management, remote alerting, interactive QR/session channel setup, and an authenticated Web Admin Console.*
 
 </div>
 
@@ -18,12 +18,14 @@
 
 ## ✨ Highlights
 
-- **🎬 Gapless Live HLS Streaming** — Pre-buffers the next track in the background while the current track streams, seamlessly inserting `#EXT-X-DISCONTINUITY` into a sliding `.m3u8` window (`list_size = 10`, `2s` `.ts` segments).
-- **⚡ In-Memory Streaming & Bounded Disk Buffer** — `ByteStreamer` pulls `1 MB` chunks straight from Telegram into FFmpeg over an internal HTTP range source (`/_internal/media/{job_id}`) without saving full videos to disk.
-- **🤖 Multi-Worker Client Pool** — Balances load across `MULTI_TOKEN1`–`MULTI_TOKEN15` via round-robin client rotation and pre-warmed DC media sessions, skipping expired/deactivated tokens automatically on startup.
-- **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` (`RichText` cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, native numeric `user_id` Admin profile links, and 3-second live auto-refresh panels for `/status`, `/load`, and `/log`).
-- **🌐 Responsive Web Player (`/hls`)** — Built-in `hls.js` player, channel search & state filters, automatic LAN IP detection for same-network devices, and mobile-safe HTTP clipboard fallback.
-- **🔐 Authenticated Web Admin Console (`/admin`)** — Session-protected browser dashboard exposing playback, playlist, worker, and live log controls directly from desktop or mobile.
+- **🎬 Gapless Live HLS Streaming** — Pre-buffers the next track in the background while the current track streams, seamlessly inserting `#EXT-X-DISCONTINUITY` and maintaining continuous MPEG-TS PTS continuity across tracks (`list_size = 10`, `2s` `.ts` segments).
+- **⚡ In-Memory Chunk Streaming & Bounded Disk Buffer** — `ByteStreamer` pulls `1 MB` chunks straight from Telegram into FFmpeg via `/_internal/media/{job_id}` without saving full videos to disk, keeping only the sliding live window + bounded staging queue (`max_buffered_segments = 8`).
+- **🤖 Multi-Worker Client Pool** — Balances downloads across `MULTI_TOKEN1`–`MULTI_TOKEN15` using round-robin load balancing and pre-warmed DC media sessions, skipping expired/invalid worker tokens automatically on startup.
+- **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, numeric `user_id` Admin profile links, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`).
+- **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker failures, playlist additions, FFmpeg errors, and admin login rate limits, plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
+- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), Light/Dark themes, automatic LAN URL banner, and mobile-safe clipboard fallback.
+- **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels**, **Playlists**, **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion).
+- **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, and truncates `log.txt` cleanly on every app startup.
 
 ---
 
@@ -31,15 +33,17 @@
 
 ```mermaid
 flowchart LR
-    TG["Telegram Channels<br/>(Playlists)"] --> PM["PlaylistManager<br/>Auto-Scan & Cache"]
+    TG["Telegram Channels<br/>(Video Playlists)"] --> PM["PlaylistManager<br/>Auto-Scan & JSON State"]
     PM --> SC["StreamController<br/>Playback & Pre-Buffer"]
     MC["Worker Bots Pool<br/>(MULTI_TOKEN 1..15)"] --> BS["ByteStreamer<br/>1 MB In-Memory Chunks"]
     SC --> BS
     BS --> HTTP["FastAPI Internal Range<br/>/_internal/media/{job_id}"]
-    HTTP --> FF["FFmpeg Segmenter<br/>2s .ts + Copy/x264 Fallback"]
+    HTTP --> FF["FFmpeg Segmenter<br/>2s .ts + Auto/Copy/x264"]
     FF --> HLS["HLSStreamSession<br/>Sliding Window index.m3u8"]
-    HLS --> WEB["/hls Live Player & LAN Feeds"]
-    SC <--> BOTS["Main & Helper Bots<br/>+ /admin Web Console"]
+    HLS --> WEB["/ Live Player &<br/>/hls/{cid}/index.m3u8"]
+    SC <--> BOTS["Main & Helper Bots<br/>+ Alerts to LOG_CHANNEL"]
+    ADMIN["/admin Console<br/>(Controls, QR Setup, Logs)"] <--> SC
+    ADMIN <--> SETUP["ChannelSetup<br/>QR / User Session API"]
 ```
 
 ---
@@ -47,7 +51,7 @@ flowchart LR
 ## 📦 Requirements
 
 - **Python** `3.10+`
-- **FFmpeg** installed and available in system `PATH`
+- **FFmpeg & FFprobe** installed and available in system `PATH`
 - **Telegram Credentials** (`API_ID`, `API_HASH`, `BOT_TOKEN`, `HELPER_BOT_TOKEN`, plus optional worker tokens `MULTI_TOKEN1..15`)
 - **Python Packages** (from [`requirements.txt`](requirements.txt)):
   - `wzgram[fast]==3.1.7` & `WarpCrypto==2.1.0`
@@ -72,7 +76,7 @@ Activate the environment:
   ```powershell
   .\myenv\Scripts\Activate.ps1
   ```
-- **Linux / macOS:**
+- **Linux / macOS / Termux:**
   ```bash
   source myenv/bin/activate
   ```
@@ -97,7 +101,7 @@ cp .env.example .env
 python -m tgstream
 ```
 
-On startup, the web server automatically binds to `PORT` (falling back through `8000`, `8081`, `8082`, `8888` if unavailable) on `0.0.0.0`, logs both local and LAN URLs, registers Telegram slash command menus, and sends a Rich startup summary to `OWNER_ID`.
+On startup, TG Stream truncates `log.txt` for a clean run, binds the web server to `PORT` (falling back through `8000`, `8081`, `8082`, `8888` if busy) on `0.0.0.0`, logs local & LAN root URLs (`http://127.0.0.1:<PORT>/` and `http://<LAN_IP>:<PORT>/`), checks bot channel access, registers Telegram bot command menus, and sends a Rich bootup summary to `OWNER_ID` and `LOG_CHANNEL`.
 
 ---
 
@@ -107,27 +111,27 @@ On startup, the web server automatically binds to `PORT` (falling back through `
 |---|---|---|---|
 | `API_ID` | Yes | — | Telegram API ID from [my.telegram.org](https://my.telegram.org) |
 | `API_HASH` | Yes | — | Telegram API Hash |
-| `BOT_TOKEN` | Yes | — | Main Bot token (playlist & stream controls) |
-| `HELPER_BOT_TOKEN` | Yes | — | Helper Bot token (workers, logs, diagnostics) |
+| `BOT_TOKEN` | Yes | — | Main Bot token (playlist & stream playback controls) |
+| `HELPER_BOT_TOKEN` | Yes | — | Helper Bot token (workers, speed test, logs, membership checks) |
 | `DB_URI` | Yes | — | Configured database URI (checked on startup) |
 | `DB_NAME` | No | `tgstream` | Database name |
 | `MULTI_TOKEN1`..`15` | No | `""` | Additional bot tokens used as download workers |
 | `CHANNELS` | No | `""` | Comma-separated channel IDs (e.g. `-1001234567890`) |
 | `OWNER_ID` | No | `0` | Owner Telegram numeric user ID |
 | `AUTHORIZED_USERS` | No | `""` | Comma-separated Telegram user IDs allowed control access |
-| `LOG_CHANNEL` | No | `0` | Target log channel/user ID |
+| `LOG_CHANNEL` | No | `0` | Target channel/chat ID for bootup notifications & remote alerts |
 | `BIN_CHANNEL` | No | `0` | Optional bin channel ID |
 | `PORT` | No | `8080` | Preferred web server port (`0.0.0.0`) |
-| `HLS_VIDEO_MODE` | No | `auto` | Video codec mode: `auto`, `copy`, or `h264` (see options below) |
+| `HLS_VIDEO_MODE` | No | `auto` | Video codec mode: `auto`, `copy`, or `h264` |
 | `BASE_URL` | No | Auto LAN IP | Optional custom base URL (overrides auto-detected LAN IP) |
 | `WORKERS` | No | `6` | Pyrogram worker count per client |
 | `SLEEP_THRESHOLD` | No | `30` | Automatic FloodWait sleep threshold (seconds) |
 | `MAX_CONCURRENT_TRANSMISSIONS` | No | `10` | Max concurrent transmissions per client |
 | `LOG_LEVEL` | No | `INFO` | Logging level (`INFO`, `DEBUG`, `WARNING`, etc.) |
-| `USER_SESSION` | No | `""` | Optional Pyrogram user session string |
+| `USER_SESSION` | No | `""` | Optional Pyrogram user session string (also obtainable via Admin QR Login) |
 | `ADMIN_USERNAME` | No | `admin` | Web `/admin` console username |
 | `ADMIN_PASSWORD` | No | `admin` | Web `/admin` console password |
-| `ADMIN_SESSION_SECRET` | No | Built-in | Secret key for signing `/admin` session cookies |
+| `ADMIN_SESSION_SECRET` | No | Random hex | Secret key for signing `/admin` session cookies |
 
 ### 🎥 `HLS_VIDEO_MODE` Options
 
@@ -138,30 +142,33 @@ On startup, the web server automatically binds to `PORT` (falling back through `
 | `h264` | Always transcodes every video to H.264 `yuv420p` (`libx264 veryfast`) | Medium–High | ✅ Full | ✅ Full |
 
 > [!TIP]
-> Same-network devices (phones, smart TVs, VLC, IPTV players) can open `http://<LAN_IP>:<PORT>/hls` or `http://<LAN_IP>:<PORT>/hls/<channel_id>/index.m3u8` directly when `0.0.0.0` is reachable through your local firewall.
+> Same-network devices (phones, smart TVs, VLC, IPTV players) can open `http://<LAN_IP>:<PORT>/` in a browser or play `http://<LAN_IP>:<PORT>/hls/<channel_id>/index.m3u8` directly when `0.0.0.0` is reachable through your local firewall.
 
 ---
 
 ## 🤖 Telegram Bot Commands
 
-Commands are split cleanly between the **Main Bot** and **Helper Bot** and registered automatically at startup via `register_bot_commands()`.
+Commands are split between the **Main Bot** and **Helper Bot** and registered automatically at startup via `register_bot_commands()`.
 
 ### Main Bot (Playback & Playlists)
 
 | Command | Alias | Access | Description |
 |---|---|---|---|
-| `/start` | — | Private | Bot overview, Admin ID & Admin Web UI links |
+| `/start` | — | Private | Bot overview, Admin profile & Web UI links |
 | `/help` | — | Private | Interactive command reference |
 | `/panel` | `/p` | Authorized | Playlist Manager panel (Start, Stop, Pause, Resume, Scan, Restart, Clear) |
-| `/status` | `/s` | Authorized | Live stream monitor with 3s auto-refresh |
+| `/status` | `/s` | Authorized | Live stream monitor with 3s auto-refresh & ETA |
 | `/control` | `/c` | Authorized | Remote playback dashboard per channel |
-| `/streams` | `/hls` | Authorized | Local & LAN HLS `.m3u8` URLs and dashboard links |
+| `/streams` | `/hls` | Authorized | Local & LAN HLS `.m3u8` URLs and `/` Web UI links |
 | `/pause` | — | Authorized | Pause stream (`/pause [channel_id]`) |
 | `/resume` | — | Authorized | Resume stream (`/resume [channel_id]`) |
 | `/next` | — | Authorized | Skip to next video (`/next [channel_id]`) |
 | `/prev` | — | Authorized | Jump to previous video (`/prev [channel_id]`) |
 | `/skip` | — | Authorized | Skip current video (`/skip [channel_id]`) |
 | `/jump` | — | Authorized | Jump to message ID (`/jump [channel_id] <msg_id>`) |
+| `/addchannel` | — | Owner | Dynamically add, start & persist a channel (`/addchannel <channel_id>`) |
+| `/removechannel` | — | Owner | Stop & remove a persisted channel (`/removechannel <channel_id>`) |
+| `/check` | — | Authorized | Check if Main, Helper & Worker bots are present in channel(s) (`/check [channel_id]`) |
 
 ### Helper Bot (Workers, Diagnostics & Logs)
 
@@ -172,8 +179,9 @@ Commands are split cleanly between the **Main Bot** and **Helper Bot** and regis
 | `/load` | Owner | Worker client load & DC dashboard with 3s auto-refresh |
 | `/speed` | Owner | Benchmark worker download speeds (`/speed <cid> <msg_id>`) |
 | `/log` | Owner | Paginated RichText log viewer with `Errors Only`, 3s live auto-refresh, and `Send File` (`log.txt`) |
+| `/check` | Owner | Verify Main, Helper & Worker membership across channels (`/check [channel_id]`) |
 | `/ask` | Authorized | Interactive name prompt utility |
-| `/upload` | Authorized | Interactive media/file upload utility |
+| `/upload` | Authorized | Interactive document upload utility |
 | `/confirm` | Authorized | Interactive confirmation dialog utility |
 
 ---
@@ -181,20 +189,40 @@ Commands are split cleanly between the **Main Bot** and **Helper Bot** and regis
 ## 🌐 Web Endpoints & Admin Console
 
 ### Public Routes
+
 | Endpoint | Description |
 |---|---|
-| `GET /` | Service health & active client/playlist counts |
-| `GET /status` | JSON client, DC map, and playlist manager IDs |
-| `GET /hls` | Mobile-responsive Live Broadcast Console (`hls.js` player, search, filters, LAN share bar) |
-| `GET /api/streams` | Live channel state, track progress, throughput, and base URLs |
+| `GET /` | Mobile-responsive Live Broadcast Console (`hls.js` player, search, filters, `Ends` countdown, LAN share bar) |
+| `GET /hls` | Compatibility alias serving the same Live Broadcast Console |
+| `GET /api/streams` | Live channel state, track progress, `Ends` ETA, throughput, and base URLs |
 | `GET /hls/{cid}/{file_name}` | Live `.m3u8` playlist and `.ts` media segments |
+| `GET /health` | JSON client count, worker loads, and active playlist count |
+| `GET /status` | JSON client count, DC map, and playlist manager IDs |
+| `GET /assets/{file_name}` | Shared theme CSS (`theme.css`) and UI utilities (`common.js`) |
 
 ### Authenticated Admin Console (`/admin`)
-- `GET /admin` serves the login form when unauthenticated and the full control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`).
-- Every `/api/admin/*` control endpoint validates a signed session cookie (`require_admin`) and returns `401 Unauthorized` without valid credentials:
-  - **Channels & Remote**: Start/Stop All, Add & Start Channel live, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, and Jump to `msg_id`.
+
+- `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies (`require_admin`) and login brute-force rate limiting (`5` attempts / `300s` lockout with alert to `LOG_CHANNEL`).
+- Every `/api/admin/*` route requires a valid admin session (`401 Unauthorized` otherwise):
+  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/admin/channels/add`), per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, and Jump to `msg_id`.
   - **Playlists**: Start, Stop, Pause, Resume, Scan Now, Restart, Clear, browse/search track IDs, jump-to-play, or delete single track IDs.
-  - **Workers & Logs**: Live worker load/DC table, filtered log viewer (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download.
+  - **Workers & Access Matrix**: Live worker load/DC table and per-channel bot membership check (`/api/admin/channels/check_access`).
+  - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/admin/logs/download`).
+  - **Interactive Channel & Worker Setup (`🛠 Setup`)**:
+    - **On-Demand Shared User Session**: Never connects automatically on page open; connects only when triggered and shares a single Pyrogram user client across all open admin tabs.
+    - **3 Login Modes**: **⚡ Connect `.env Session`**, **📱 Login via QR** (local pure-Python SVG QR code with DC migration, 2FA password prompt, and automatic `InputRichMessage` `USER_SESSION` delivery to Saved Messages), or **🔑 Custom String**.
+    - **Target Channel Picker & Creator**: Browse Creator/Admin channels via fast raw `GetDialogs` (click again to unselect) or create a new **Channel** / **Supergroup** (**Private** or **Public** with `@username`).
+    - **Bot & Worker Promotion**: Select configured `.env` bots and/or paste custom bot tokens (`✅ Verify & Add Bot` live via Telegram `getMe`), customize Telegram admin privileges (`Stream Default`, `Post Only`, `Full Admin`, or granular flags), optionally deliver `MULTI_TOKEN<N>` `.env` snippets to Saved Messages, and register/start streaming immediately.
+
+---
+
+## 🧪 Running Tests
+
+```powershell
+.\myenv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Includes 30 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence & ETA calculation, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts, worker speed benchmarks, `/check` commands, web/admin auth & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -206,37 +234,57 @@ Commands are split cleanly between the **Main Bot** and **Helper Bot** and regis
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v3.1.0), loop & controller init
-│   ├── __main__.py                 # Startup banner, service orchestration & clean shutdown
-│   ├── config.py                   # Environment loader & Telegram/Admin config
-│   ├── logger.py                   # Console + log.txt rotating logger
+│   ├── __init__.py                 # Version metadata (v3.2.0), loop & controller init
+│   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
+│   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
+│   ├── logger.py                   # ConsoleAdaptiveFormatter + log.txt truncation/rotation
 │   ├── handlers/
 │   │   ├── ask.py                  # /ask, /upload, /confirm handlers
 │   │   ├── load.py                 # /load worker load dashboard
 │   │   ├── playlist.py             # /panel playlist manager UI
 │   │   ├── speed.py                # /speed worker download benchmark
 │   │   ├── start.py                # /start & /help views for both bots
-│   │   └── status.py               # /status, /control, /streams, /log & playback commands
+│   │   └── status.py               # /status, /control, /streams, /log, /check, /addchannel, /removechannel & playback commands
 │   ├── helpers/
-│   │   ├── admin_web.py            # Session-authenticated /admin API & console UI
-│   │   ├── bootup.py               # Startup notification builder
+│   │   ├── admin_web.py            # Session-authenticated /admin API, auth rate limit & setup routes
+│   │   ├── alerts.py               # Cooldown-deduplicated RichText alerts to LOG_CHANNEL
+│   │   ├── bootup.py               # Startup notification builder (Main/Helper/Workers/Access)
 │   │   ├── byteStreamer.py         # Multi-worker in-memory Telegram chunk streamer
+│   │   ├── channel_setup.py        # Shared user session, QR login, channel create & bot promoter
 │   │   ├── client_speed.py         # Worker speed benchmarking helper
 │   │   ├── command_handlers.py     # Bot handler registration & slash menus
-│   │   ├── hls_cleaner.py          # FFmpeg segmenter & bounded staging queue
-│   │   ├── hls_session.py          # Sliding-window m3u8 publisher & segment cleanup
-│   │   ├── playlist_manager.py     # Channel scanner & playlist JSON persistence
+│   │   ├── hls_cleaner.py          # FFmpeg segmenter, ffprobe video mode & bounded staging queue
+│   │   ├── hls_session.py          # Sliding-window m3u8 publisher, PTS continuity & cleanup
+│   │   ├── playlist_manager.py     # Channel scanner, alerts & playlist/channels JSON persistence
 │   │   ├── playlist_player.py      # Always-loop track cursor & navigation
-│   │   ├── stream_controller.py    # Pre-buffering, job lifecycle & channel controls
-│   │   ├── tgstream_client.py      # Main, Helper & multi-worker client lifecycle
-│   │   └── web_server.py           # FastAPI server, /hls UI, LAN URLs & internal media stream
-│   └── utils/
-│       ├── button.py               # Smart ButtonStyle inference wrapper
-│       ├── button_build.py         # ButtonBuilder (url_button, user_button, data_button)
-│       ├── database.py             # Database module placeholder
-│       ├── filter_code.py          # Owner & authorized user filters
-│       ├── pro.py                  # Task decorators, SetInterval & file ID helpers
-│       └── rich_styles.py          # Telegram InputRichMessage & RichButton builders
+│   │   ├── stream_controller.py    # Pre-buffering, job lifecycle, ETA & channel controls
+│   │   ├── tgstream_client.py      # Main, Helper, worker pool & channel membership checker
+│   │   └── web_server.py           # FastAPI server, root `/` & `/hls` UI, LAN URLs & segments
+│   ├── utils/
+│   │   ├── button.py               # Smart ButtonStyle inference wrapper
+│   │   ├── button_build.py         # ButtonBuilder (url_button, user_button, data_button)
+│   │   ├── database.py             # Database module placeholder
+│   │   ├── filter_code.py          # Owner & authorized user filters
+│   │   ├── pro.py                  # Task decorators, SetInterval & file ID helpers
+│   │   ├── qr_svg.py               # Pure-Python ISO/IEC 18004 QR SVG generator
+│   │   └── rich_styles.py          # InputRichMessage, RichButton & Saved Messages helpers
+│   └── web/
+│       ├── admin_console.html      # 5-tab /admin console UI (Channels, Playlists, Workers, Logs, Setup)
+│       ├── admin_login.html        # /admin login screen
+│       ├── common.js               # Shared Theme, formatting & clipboard utilities
+│       ├── hls.html                # Root `/` Live HLS Studio Player UI
+│       └── theme.css               # Shared Dark/Light design tokens
+├── tests/
+│   ├── test_alerts.py
+│   ├── test_channel_setup.py
+│   ├── test_check_cmd.py
+│   ├── test_hls_pts.py
+│   ├── test_logger.py
+│   ├── test_playback_eta.py
+│   ├── test_playlist.py
+│   ├── test_rich_styles.py
+│   ├── test_speed_test.py
+│   └── test_web_and_admin.py
 ├── requirements.txt                # Python dependencies
 ├── .env.example                    # Environment template
 └── README.md
@@ -249,6 +297,7 @@ TgStream3.0Code/
 ## 💾 Storage Footprint
 
 - **Runtime Buffer Footprint**: Each active channel retains ~29–31 `.ts` segments (`2s` each) across the live window (`10 + 3` grace) and pre-buffer staging (`max_buffered_segments = 8` for active + next video), which clears automatically as segments rotate and upon `stop()`.
+- **Log Cap**: `log.txt` resets on each startup and rolls over at `5 MB` (`backupCount=1`).
 
 ---
 
