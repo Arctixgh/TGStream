@@ -24,7 +24,7 @@ from tgstream.config import Telegram
 from tgstream.helpers.admin_web import admin_router
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
-from tgstream.web import WEB_DIR, load_template
+from tgstream.web import WEB_DIR, get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.web")
 
@@ -129,7 +129,7 @@ async def web_asset(file_name: str):
     return Response(
         content=data,
         media_type=media_type,
-        headers={"Cache-Control": "public, max-age=300"},
+        headers={"Cache-Control": "no-cache"},
     )
 
 
@@ -313,7 +313,7 @@ async def hls_root():
         load_template("hls.html")
         .replace("__APP_TITLE__", html_lib.escape(__title__))
         .replace("__APP_VERSION__", html_lib.escape(__version__))
-        .replace("__ASSET_VER__", html_lib.escape(__version__))
+        .replace("__ASSET_VER__", html_lib.escape(get_asset_version()))
         .replace("__ADMIN_TG_LINK__", admin_tg_link)
     )
     return HTMLResponse(page)

@@ -64,6 +64,23 @@ class TestWebAndAdmin(unittest.TestCase):
                 self.assertNotRegex(body, r"__[A-Z0-9_]+__")
                 if url in ("/", "/hls"):
                     self.assertIn("Live HLS Studio Player", body)
+                if url == "/assets/common.js":
+                    for k in (
+                        "classic_dark", "graphite_amber", "amoled_midnight", "obsidian_emerald",
+                        "royal_violet", "slate_ocean", "tiffany_noir", "carbon_crimson",
+                        "phantom_blue", "onyx_copper", "midnight_plum", "high_contrast",
+                        "amber_terminal", "synthwave", "solarized_dark", "ocean_deep", "forest_pine",
+                        "fresh_canopy", "forest_moss", "mocha_roast", "sandstone",
+                        "slate_graphite", "burgundy_velvet", "arctic_dusk", "deep_teal",
+                        "charcoal_violet", "ember_glow", "nord", "dracula", "gruvbox_dark",
+                        "catppuccin_mocha", "tokyo_night", "rose_pine", "one_dark",
+                        "everforest", "kanagawa", "aurora", "bordeaux", "espresso",
+                        "minimal_white", "rose_quartz", "daylight_sky", "sage_linen",
+                        "golden_hour", "lavender_haze", "arctic_mist", "peach_blossom",
+                        "ocean_breeze", "warm_ivory", "catppuccin_latte", "solarized_light",
+                        "dawn", "sand_dune", "sky_breeze",
+                    ):
+                        self.assertIn(k, body)
                 if url in ("/", "/hls", "/admin"):
                     for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", body):
                         if not js.strip():

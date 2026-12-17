@@ -9,3 +9,13 @@ def load_template(name: str) -> str:
     """Read and cache an HTML template file from tgstream/web/."""
     path = WEB_DIR / name
     return path.read_text(encoding="utf-8")
+
+
+def get_asset_version() -> str:
+    """Return a cache-busting tag derived from asset modification times."""
+    mtimes = []
+    for fname in ("theme.css", "common.js"):
+        p = WEB_DIR / fname
+        if p.is_file():
+            mtimes.append(int(p.stat().st_mtime))
+    return str(max(mtimes) if mtimes else 1)

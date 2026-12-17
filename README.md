@@ -23,7 +23,7 @@
 - **🤖 Multi-Worker Client Pool** — Balances downloads across `MULTI_TOKEN1`–`MULTI_TOKEN15` using round-robin load balancing and pre-warmed DC media sessions, skipping expired/invalid worker tokens automatically on startup.
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), interactive **🎯 Jump To** picker with video cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions, speed tests, setup actions, and admin logins/lockouts, plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
-- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), unified multi-theme switcher (`Dark`, `Light`, `Ocean`, `Crimson`), automatic LAN URL banner, and mobile-safe clipboard fallback.
+- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 54-theme picker (**17 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **AMOLED Midnight**), automatic LAN URL banner, and mobile-safe clipboard fallback.
 - **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels**, **Playlists**, **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion).
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, and truncates `log.txt` cleanly on every app startup.
 
@@ -271,9 +271,9 @@ TgStream3.0Code/
 │   └── web/
 │       ├── admin_console.html      # 5-tab /admin console UI (Channels, Playlists, Workers, Logs, Setup)
 │       ├── admin_login.html        # /admin login screen
-│       ├── common.js               # Shared Theme presets, formatting & clipboard utilities
+│       ├── common.js               # 54 theme presets (AMOLED Midnight default), formatting & clipboard utilities
 │       ├── hls.html                # Root `/` Live HLS Studio Player UI
-│       └── theme.css               # Shared Dark/Light/Ocean/Crimson tokens & UI components
+│       └── theme.css               # Shared CSS design tokens, theme picker & UI components
 ├── tests/
 │   ├── test_alerts.py
 │   ├── test_channel_setup.py

@@ -15,7 +15,7 @@ from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
 from tgstream.utils.pro import get_thumb_download_target, is_media
-from tgstream.web import load_template
+from tgstream.web import get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.admin_web")
 
@@ -911,7 +911,7 @@ def _render_html(template_name: str) -> str:
         load_template(template_name)
         .replace("__APP_TITLE__", html_lib.escape(__title__))
         .replace("__APP_VERSION__", html_lib.escape(__version__))
-        .replace("__ASSET_VER__", html_lib.escape(__version__))
+        .replace("__ASSET_VER__", html_lib.escape(get_asset_version()))
         .replace("__ADMIN_USER__", html_lib.escape(Telegram.ADMIN_USERNAME))
         .replace("__OWNER_LOGIN_LINK__", owner_login_link)
         .replace("__OWNER_CONSOLE_BTN__", owner_console_btn)

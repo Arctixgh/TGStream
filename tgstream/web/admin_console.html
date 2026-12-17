@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="amoled_midnight">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -7,12 +7,39 @@
   <script>
     (() => {
       try {
-        const s = localStorage.getItem("tgstream_theme");
-        if (s === "dark" || s === "light" || s === "ocean" || s === "crimson") {
-          document.documentElement.setAttribute("data-theme", s);
+        const b = JSON.parse(localStorage.getItem("tgstream_theme_boot") || "null");
+        if (b && b.id) {
+          const r = document.documentElement;
+          r.setAttribute("data-theme", b.id);
+          if (b.cls) r.classList.add(b.cls);
+          if (b.scheme) r.style.colorScheme = b.scheme;
+          if (b.bg) r.style.setProperty("--bg", b.bg);
+          if (b.text) r.style.setProperty("--text", b.text);
+          if (b.card) r.style.setProperty("--surface-solid", b.card);
+          if (b.primary) r.style.setProperty("--emerald", b.primary);
+          if (b.accent) r.style.setProperty("--cyan", b.accent);
         }
       } catch (_) {}
     })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        corePlugins: { preflight: false },
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Space Grotesk"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+            },
+          },
+        },
+      };
+    }
   </script>
   <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VER__" />
   <style>
