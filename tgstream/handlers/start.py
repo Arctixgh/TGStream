@@ -128,6 +128,8 @@ def _build_help_main_rich():
                 KV_ROW("/prev", "Jump to previous video [channel_id]"),
                 KV_ROW("/skip", "Skip current stream [channel_id]"),
                 KV_ROW("/jump", "Jump to msg_id (/jump [cid] <msg_id>)"),
+                KV_ROW("/addchannel", "Add & persist channel (Owner)"),
+                KV_ROW("/removechannel", "Stop & remove channel (Owner)"),
                 KV_ROW("/check", "Check if bots & workers are in channels"),
             ],
             bordered=True,

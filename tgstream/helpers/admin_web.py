@@ -211,10 +211,18 @@ async def admin_add_channel(payload: AddChannelPayload, _: str = Depends(require
     cid = payload.cid
     if cid in controller.playlist_managers:
         raise HTTPException(status_code=409, detail=f"Channel {cid} already registered")
-    await controller.init_channels([cid])
-    await ClientManager.check_channels_membership([cid])
-    if payload.start_now:
-        await controller.start(cid)
+    try:
+        await controller.add_channel(cid, start_now=payload.start_now)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
+
+
+@admin_router.delete("/api/admin/channel/{cid}")
+async def admin_remove_channel(cid: int, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    if not await controller.remove_channel(cid):
+        raise HTTPException(status_code=404, detail=f"Channel {cid} not found")
     return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
 
 
@@ -916,6 +924,7 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
               <input id="jump-${ch.cid}" type="number" placeholder="Jump to Msg ID..." />
               <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">🎯 Jump</button>
               <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true)">💥 Reset</button>
+              <button type="button" class="btn-danger" onclick="removeChannel(${ch.cid})">🗑 Remove</button>
             </div>
           </article>
         `;
@@ -1030,6 +1039,16 @@ _CONSOLE_HTML = r"""<!DOCTYPE html>
         renderOverview();
         document.getElementById("add-cid").value = "";
         showToast("✅ Channel added & started: " + cid);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function removeChannel(cid) {
+      if (!confirm(`Remove channel ${cid} permanently? (Stops stream and removes from saved channels)`)) return;
+      try {
+        const res = await api(`/api/admin/channel/${cid}`, { method: "DELETE" });
+        overviewData = res.overview;
+        renderOverview();
+        showToast("🗑 Removed channel " + cid);
       } catch (e) { showToast("❌ " + e.message); }
     }
 

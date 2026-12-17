@@ -34,6 +34,8 @@ from tgstream.handlers.status import (
     jump_cmd,
     log_cmd,
     log_callback,
+    addchannel_cmd,
+    removechannel_cmd,
     check_cmd,
     check_callback,
     status_callback,
@@ -70,6 +72,8 @@ class BotCommands:
     SpeedCommand = "speed"
     LoadCommand = "load"
     LogCommand = "log"
+    AddChannelCommand = "addchannel"
+    RemoveChannelCommand = "removechannel"
     CheckCommand = ["check", "access"]
     AskCommand = "ask"
     UploadCommand = "upload"
@@ -97,6 +101,8 @@ def add_handlers():
         "prev_main": (main, prev_cmd, BotCommands.PrevCommand, CustomFilters.authorized),
         "skip_main": (main, skip_cmd, BotCommands.SkipCommand, CustomFilters.authorized),
         "jump_main": (main, jump_cmd, BotCommands.JumpCommand, CustomFilters.authorized),
+        "addchannel_main": (main, addchannel_cmd, BotCommands.AddChannelCommand, CustomFilters.owner),
+        "removechannel_main": (main, removechannel_cmd, BotCommands.RemoveChannelCommand, CustomFilters.owner),
         "check_main": (main, check_cmd, BotCommands.CheckCommand, CustomFilters.authorized),
 
         # ── Helper Bot (Worker & System Diagnostics) ─
@@ -171,6 +177,8 @@ async def register_bot_commands() -> None:
         types.BotCommand("prev", "Jump to previous video"),
         types.BotCommand("skip", "Skip current video"),
         types.BotCommand("jump", "Jump to message ID"),
+        types.BotCommand("addchannel", "Add & start a channel (Owner)"),
+        types.BotCommand("removechannel", "Stop & remove a channel (Owner)"),
         types.BotCommand("check", "Verify bots & workers in channels"),
     ]
 

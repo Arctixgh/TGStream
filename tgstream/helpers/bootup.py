@@ -27,13 +27,15 @@ LOGGER = get_logger("tgstream.bootup")
 
 
 def build_bootup_message():
+    from tgstream import controller
+
     local_base, network_base = web_server.get_base_urls()
     rows = [
         KV_ROW("Version", CODE(__version__)),
         KV_ROW("Main Bot", MENTION(ClientManager.BNAME or "Main", ClientManager.BNAME or "")),
         KV_ROW("Helper Bot", MENTION(ClientManager.HNAME or "Helper", ClientManager.HNAME or "")),
         KV_ROW("Workers", CODE(len(ClientManager.multi_clients))),
-        KV_ROW("Channels", CODE(len(Telegram.CHANNELS))),
+        KV_ROW("Channels", CODE(len(controller.playlist_managers) or len(Telegram.CHANNELS))),
         KV_ROW("Local Web UI", CODE(f"{local_base}/hls")),
     ]
     if network_base:

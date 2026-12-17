@@ -1220,6 +1220,48 @@ def _build_check_rich():
 
 
 @new_task
+async def addchannel_cmd(_, message: Message):
+    args = (message.text or "").split()
+    if len(args) < 2:
+        return await reply_rich(
+            message,
+            MESSAGE(H("❌ Invalid Usage", size=3), PRE("/addchannel <channel_id>", language="text")),
+        )
+    try:
+        cid = int(args[1])
+    except ValueError:
+        return await reply_rich(message, MESSAGE(H("❌ Invalid Channel ID", size=3), P("Channel ID must be numeric.")))
+
+    if cid in controller.playlist_managers:
+        return await reply_rich(message, MESSAGE(H("ℹ️ Already Added", size=3), P(CONCAT("Channel ", CODE(cid), " is already active."))))
+
+    await reply_rich(message, MESSAGE(H("⏳ Adding Channel", size=3), P(CONCAT("Initializing & checking access for ", CODE(cid), "…"))))
+    await controller.add_channel(cid, start_now=True)
+    info = ClientManager.channel_membership.get(cid)
+    ready_str = f"{len(info['ready_workers'])}/{info['total_workers']} workers ready" if info else "initialized"
+    await reply_rich(message, MESSAGE(H("✅ Channel Added", size=3), P(CONCAT(CODE(cid), " started and saved (", CODE(ready_str), ")."))))
+
+
+@new_task
+async def removechannel_cmd(_, message: Message):
+    args = (message.text or "").split()
+    if len(args) < 2:
+        return await reply_rich(
+            message,
+            MESSAGE(H("❌ Invalid Usage", size=3), PRE("/removechannel <channel_id>", language="text")),
+        )
+    try:
+        cid = int(args[1])
+    except ValueError:
+        return await reply_rich(message, MESSAGE(H("❌ Invalid Channel ID", size=3), P("Channel ID must be numeric.")))
+
+    if not await controller.remove_channel(cid):
+        return await reply_rich(message, MESSAGE(H("❌ Not Found", size=3), P(CONCAT("Channel ", CODE(cid), " is not registered."))))
+
+    await reply_rich(message, MESSAGE(H("🗑 Channel Removed", size=3), P(CONCAT("Stopped and removed ", CODE(cid), " from active channels."))))
+
+
+@new_task
 async def check_cmd(_, message: Message):
     channels = list(controller.playlist_managers.keys())
     if channels:

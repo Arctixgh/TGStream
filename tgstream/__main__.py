@@ -58,8 +58,9 @@ async def start_services() -> None:
         )
         
         
-        await controller.init_channels(Telegram.CHANNELS)
-        await ClientManager.check_channels_membership(Telegram.CHANNELS)
+        active_channels = controller.load_channels(Telegram.CHANNELS)
+        await controller.init_channels(active_channels)
+        await ClientManager.check_channels_membership(active_channels)
 
         await controller.start()
         await send_bootup_notification()

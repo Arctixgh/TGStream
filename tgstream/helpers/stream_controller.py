@@ -1,5 +1,7 @@
 import asyncio
-from typing import Dict, Optional
+import json
+import os
+from typing import Dict, Iterable, List, Optional, Set
 
 from tgstream.logger import get_logger
 from tgstream.helpers.tgstream_client import ClientManager
@@ -14,8 +16,11 @@ LOGGER = get_logger("tgstream.controller")
 
 class StreamController:
 
-    def __init__(self, loop):
+    def __init__(self, loop, channels_file: str = "playlist/channels.json"):
         self.loop = loop
+        self.channels_file = channels_file
+        self._env_channels: Set[int] = set()
+        self._removed_env: Set[int] = set()
 
         self.playlist_managers: Dict[int, PlaylistManager] = {}
         self.playlist_players: Dict[int, PlaylistPlayer] = {}
@@ -36,8 +41,53 @@ class StreamController:
         self.manual_jump: Dict[int, bool] = {}
         self._interrupt_events: Dict[int, asyncio.Event] = {}
 
+    def load_channels(self, env_channels: Iterable[int]) -> List[int]:
+        """Merge .env CHANNELS with persisted playlist/channels.json state."""
+        ordered_env = [int(c) for c in env_channels]
+        self._env_channels = set(ordered_env)
+        saved_channels: List[int] = []
+        self._removed_env = set()
+
+        if os.path.isfile(self.channels_file):
+            try:
+                with open(self.channels_file, "r", encoding="utf-8") as f:
+                    data = json.load(f) or {}
+                saved_channels = [int(c) for c in data.get("channels", [])]
+                self._removed_env = {int(c) for c in data.get("removed_env", [])}
+            except Exception as e:
+                LOGGER.warning(f"Failed loading {self.channels_file}: {e}")
+
+        merged: List[int] = []
+        seen: Set[int] = set()
+        for cid in ordered_env:
+            if cid not in self._removed_env and cid not in seen:
+                merged.append(cid)
+                seen.add(cid)
+        for cid in saved_channels:
+            if cid not in seen:
+                merged.append(cid)
+                seen.add(cid)
+        return merged
+
+    def _save_channels(self) -> None:
+        parent = os.path.dirname(self.channels_file)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        payload = {
+            "channels": [int(c) for c in self.playlist_managers.keys()],
+            "removed_env": sorted(self._removed_env),
+        }
+        tmp = f"{self.channels_file}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        os.replace(tmp, self.channels_file)
+
     async def init_channels(self, channels):
-        for cid in channels:
+        for raw_cid in channels:
+            cid = int(raw_cid)
+            if cid in self.playlist_managers:
+                continue
+
             manager = PlaylistManager(
                 chat_id=cid,
                 check_interval=3600,
@@ -57,6 +107,49 @@ class StreamController:
             self.skip_flags[cid] = False
             self.manual_jump[cid] = False
             self._interrupt_events[cid] = asyncio.Event()
+
+    async def add_channel(self, cid: int, start_now: bool = True) -> None:
+        """Register a channel persistently, check bot access, and optionally start streaming."""
+        cid = int(cid)
+        if cid in self.playlist_managers:
+            raise ValueError(f"Channel {cid} already registered")
+
+        await self.init_channels([cid])
+        self._removed_env.discard(cid)
+        self._save_channels()
+
+        try:
+            await ClientManager.check_channels_membership([cid])
+        except Exception as e:
+            LOGGER.warning(f"[{cid}] Membership check error on add: {e}")
+
+        if start_now:
+            await self.start(cid)
+
+    async def remove_channel(self, cid: int) -> bool:
+        """Stop a channel, unregister all runtime state, and persist removal."""
+        cid = int(cid)
+        if cid not in self.playlist_managers:
+            return False
+
+        await self.stop(cid)
+
+        self.playlist_managers.pop(cid, None)
+        self.playlist_players.pop(cid, None)
+        self.hls_sessions.pop(cid, None)
+        self.states.pop(cid, None)
+        self.skip_flags.pop(cid, None)
+        self.manual_jump.pop(cid, None)
+        self._interrupt_events.pop(cid, None)
+        self.last_client.pop(cid, None)
+        self.byte_streamers.pop(cid, None)
+        ClientManager.channel_membership.pop(cid, None)
+
+        if cid in self._env_channels:
+            self._removed_env.add(cid)
+        self._save_channels()
+        LOGGER.info(f"[{cid}] 🗑 Channel removed and persisted")
+        return True
 
     def _get_next_client(self, cid: int):
         all_workers = list(ClientManager.multi_clients.keys())
