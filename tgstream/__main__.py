@@ -21,6 +21,7 @@ from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.helpers.web_server import start_web_server, stop_web_server
 from tgstream.helpers.command_handlers import add_handlers, register_bot_commands
+from tgstream.helpers.alerts import send_log_alert
 from tgstream.helpers.bootup import send_bootup_notification
 from tgstream.utils.pro import SetInterval
 
@@ -83,6 +84,20 @@ async def stop_services() -> None:
         "Shutting down tgStream",
         active_tasks=len(asyncio.all_tasks()),
     )
+
+    try:
+        if Telegram.LOG_CHANNEL and ClientManager.helper:
+            await asyncio.wait_for(
+                send_log_alert(
+                    "Service Shutting Down",
+                    [("Status", "Stopping active streams and web server")],
+                    level="INFO",
+                    chat_id=Telegram.LOG_CHANNEL,
+                ),
+                timeout=2,
+            )
+    except Exception:
+        pass
 
     try:
         SetInterval.cancel_all()

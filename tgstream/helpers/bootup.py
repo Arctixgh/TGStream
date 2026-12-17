@@ -54,6 +54,9 @@ def build_bootup_message():
             miss_cnt = sum(len(v.get("missing", [])) for v in ClientManager.channel_membership.values())
             access_str = f"⚠️ {ok_ch}/{tot_ch} OK · {miss_cnt} missing (run /check)"
         rows.append(KV_ROW("Channel Access", CODE(access_str)))
+    if ClientManager.failed_workers:
+        failed_txt = ", ".join(f"#{k}({v})" for k, v in sorted(ClientManager.failed_workers.items()))
+        rows.append(KV_ROW("⚠️ Failed Workers", CODE(failed_txt)))
     rows.extend([
         KV_ROW("Booted At", DATETIME(now.strftime("%Y-%m-%d %H:%M:%S %Z"), now, "dT")),
         KV_ROW("Author", CONCAT(B(__author__), " (", __license__, ")")),
@@ -78,16 +81,27 @@ def build_bootup_buttons():
 
 
 async def send_bootup_notification() -> None:
-    """Send a bootup message to the owner via the helper bot."""
-    if not Telegram.OWNER_ID or not ClientManager.helper:
+    """Send a bootup message to the owner and LOG_CHANNEL via the helper bot."""
+    if not ClientManager.helper:
         return
-    try:
-        await send_rich(
-            ClientManager.helper,
-            Telegram.OWNER_ID,
-            build_bootup_message(),
-            reply_markup=build_bootup_buttons(),
-        )
-        LOGGER.info(f"Bootup notification sent to {Telegram.OWNER_ID}")
-    except Exception:
-        LOGGER.warning(f"Failed to send bootup notification:\n{format_exc()}")
+    targets = []
+    if Telegram.OWNER_ID:
+        targets.append(Telegram.OWNER_ID)
+    if Telegram.LOG_CHANNEL and Telegram.LOG_CHANNEL not in targets:
+        targets.append(Telegram.LOG_CHANNEL)
+    if not targets:
+        return
+
+    msg = build_bootup_message()
+    kb = build_bootup_buttons()
+    for target in targets:
+        try:
+            await send_rich(
+                ClientManager.helper,
+                target,
+                msg,
+                reply_markup=kb,
+            )
+            LOGGER.info(f"Bootup notification sent to {target}")
+        except Exception:
+            LOGGER.warning(f"Failed to send bootup notification to {target}:\n{format_exc()}")

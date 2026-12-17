@@ -5,6 +5,7 @@ from time import time
 from typing import Dict, Iterable, List, Optional, Set
 
 from tgstream.logger import get_logger
+from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.helpers.byteStreamer import ByteStreamer
 from tgstream.helpers.playlist_manager import PlaylistManager
@@ -127,6 +128,17 @@ class StreamController:
         if start_now:
             await self.start(cid)
 
+        schedule_log_alert(
+            "Channel Added",
+            [
+                ("Channel ID", cid),
+                ("Auto Start", "Yes" if start_now else "No"),
+            ],
+            level="INFO",
+            key=f"add:{cid}",
+            cooldown=10.0,
+        )
+
     async def remove_channel(self, cid: int) -> bool:
         """Stop a channel, unregister all runtime state, and persist removal."""
         cid = int(cid)
@@ -150,6 +162,13 @@ class StreamController:
             self._removed_env.add(cid)
         self._save_channels()
         LOGGER.info(f"[{cid}] 🗑 Channel removed and persisted")
+        schedule_log_alert(
+            "Channel Removed",
+            [("Channel ID", cid)],
+            level="INFO",
+            key=f"remove:{cid}",
+            cooldown=10.0,
+        )
         return True
 
     def _get_next_client(self, cid: int):
@@ -484,6 +503,17 @@ class StreamController:
                         raise
                     except Exception as e:
                         LOGGER.warning(f"[{cid}] Invalid/unreadable message {msg_id}: {e}")
+                        schedule_log_alert(
+                            "Unreadable Video Skipped",
+                            [
+                                ("Channel", cid),
+                                ("Msg ID", msg_id),
+                                ("Error", str(e)[:120]),
+                            ],
+                            level="WARNING",
+                            key=f"prepare:{cid}",
+                            cooldown=120.0,
+                        )
                         player.next()
                         await asyncio.sleep(1.0)
                         continue
@@ -532,6 +562,19 @@ class StreamController:
                                 f"[{cid}] Segment stall (>60s) on msg_id={msg_id} "
                                 f"(bytes_fed={current_job._bytes_fed}, stderr={current_job.last_stderr() or 'none'}); advancing"
                             )
+                            schedule_log_alert(
+                                "Segment Stall (>60s)",
+                                [
+                                    ("Channel", cid),
+                                    ("Msg ID", msg_id),
+                                    ("Client", f"#{current_job.client_index}"),
+                                    ("Bytes Fed", current_job._bytes_fed),
+                                    ("FFmpeg", (current_job.last_stderr() or "none")[:120]),
+                                ],
+                                level="ERROR",
+                                key=f"stall:{cid}",
+                                cooldown=120.0,
+                            )
                             stalled = True
                             break
 
@@ -577,6 +620,18 @@ class StreamController:
                     raise
                 except Exception as e:
                     LOGGER.error(f"[{cid}] ❌ Stream error on msg_id={msg_id}: {e}")
+                    schedule_log_alert(
+                        "Stream Error",
+                        [
+                            ("Channel", cid),
+                            ("Msg ID", msg_id),
+                            ("Client", f"#{current_job.client_index}"),
+                            ("Error", str(e)[:140]),
+                        ],
+                        level="ERROR",
+                        key=f"stream_err:{cid}",
+                        cooldown=120.0,
+                    )
                 finally:
                     self.active_jobs.pop(cid, None)
                     if self.byte_streamers.get(cid) is current_job.streamer:

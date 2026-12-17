@@ -88,6 +88,7 @@ class ClientManager:
     work_loads: Dict[int, int] = {}
     client_dc_map: Dict[int, int] = {}
     channel_membership: Dict[int, Dict] = {}
+    failed_workers: Dict[int, str] = {}
 
     BNAME: Optional[str] = None
     ID: Optional[int] = None
@@ -178,6 +179,8 @@ class ClientManager:
         if not tokens:
             return
 
+        cls.failed_workers.clear()
+
         async def _start_one(cid: int, token: str) -> None:
             try:
                 client = cls._make_live_client(f"tgStream-HBot{cid}", token, no_updates=True)
@@ -192,6 +195,7 @@ class ClientManager:
                 LOGGER.debug(f"Worker {cid} started | username={me.username or 'NoUsername'} cid={cid} dc={cls.client_dc_map[cid]}")
 
             except (AccessTokenExpired, SessionRevoked, UserDeactivated, UserDeactivatedBan, AuthKeyUnregistered) as e:
+                cls.failed_workers[cid] = type(e).__name__
                 LOGGER.warning(f"[Worker {cid}] Session/token invalid ({type(e).__name__}) — skipping")
 
             except FloodWait as e:
@@ -200,6 +204,7 @@ class ClientManager:
                 await _start_one(cid, token)
 
             except Exception as e:
+                cls.failed_workers[cid] = type(e).__name__
                 LOGGER.warning(f"[Worker {cid}] Failed to start: {e}")
 
         task = []
@@ -251,6 +256,7 @@ class ClientManager:
             cls.work_loads.clear()
             cls.client_dc_map.clear()
             cls.channel_membership.clear()
+            cls.failed_workers.clear()
 
             LOGGER.info_debug(
                 "All clients stopped",
@@ -412,6 +418,22 @@ class ClientManager:
                     f"Helper={'OK' if helper_res['present'] else 'MISSING'} | "
                     f"Workers {len(ready_workers)}/{len(worker_ids)} | Missing: {', '.join(missing)}"
                 )
+                try:
+                    from tgstream.helpers.alerts import schedule_log_alert
+
+                    schedule_log_alert(
+                        "Channel Access Missing",
+                        [
+                            ("Channel", f"{title or cid} ({cid})"),
+                            ("Workers Ready", f"{len(ready_workers)}/{len(worker_ids)}"),
+                            ("Missing", ", ".join(missing)),
+                        ],
+                        level="WARNING",
+                        key=f"access:{cid}",
+                        cooldown=600.0,
+                    )
+                except Exception:
+                    pass
             else:
                 LOGGER.info(
                     f"[{cid}] Channel access OK — Main ✅ | Helper ✅ | Workers {len(ready_workers)}/{len(worker_ids)} ✅"
