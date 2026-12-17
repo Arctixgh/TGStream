@@ -79,6 +79,41 @@ class TestCheckCommand(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_addchannel_edits_single_status_message_in_place(self):
+        cid = -100555666777
+        ClientManager.channel_membership[cid] = {
+            "cid": cid,
+            "title": "New Stream",
+            "main": {"present": True, "username": "m", "status": "ADMINISTRATOR"},
+            "helper": {"present": True, "username": "h", "status": "MEMBER"},
+            "workers": {},
+            "ready_workers": [1],
+            "total_workers": 1,
+            "missing": [],
+        }
+
+        async def run():
+            sent_msg = SimpleNamespace(id=999)
+            mock_reply = AsyncMock(return_value=sent_msg)
+            mock_edit = AsyncMock()
+            fake_ctrl = SimpleNamespace(
+                playlist_managers={},
+                add_channel=AsyncMock(),
+            )
+            msg = SimpleNamespace(text=f"/addchannel {cid}")
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "reply_rich", mock_reply),
+                patch.object(status_mod, "safe_edit", mock_edit),
+            ):
+                await status_mod.addchannel_cmd.__wrapped__(None, msg)
+                fake_ctrl.add_channel.assert_awaited_once_with(cid, start_now=True)
+                mock_reply.assert_awaited_once()
+                mock_edit.assert_awaited_once()
+                self.assertIs(mock_edit.call_args.args[0], sent_msg)
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

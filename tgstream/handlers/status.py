@@ -2058,7 +2058,7 @@ async def addchannel_cmd(_, message: Message):
     if cid in controller.playlist_managers:
         return await reply_rich(message, MESSAGE(H("ℹ️ Already Added", size=3), P(CONCAT("Channel ", CODE(cid), " is already active."))))
 
-    await reply_rich(
+    status_msg = await reply_rich(
         message,
         MESSAGE(
             H("⏳ Adding Channel", size=2),
@@ -2066,7 +2066,20 @@ async def addchannel_cmd(_, message: Message):
             FOOTER("TG Stream Control"),
         ),
     )
-    await controller.add_channel(cid, start_now=True)
+    try:
+        await controller.add_channel(cid, start_now=True)
+    except Exception as exc:
+        err_rich = MESSAGE(
+            H("❌ Failed to Add Channel", size=2),
+            QUOTE(CONCAT("Could not add ", CODE(cid), ": ", CODE(str(exc)))),
+            FOOTER(f"Channel {cid} • TG Stream Control"),
+        )
+        if status_msg is not None:
+            await safe_edit(status_msg, err_rich)
+        else:
+            await reply_rich(message, err_rich)
+        return
+
     info = ClientManager.channel_membership.get(cid)
     ready_str = f"{len(info['ready_workers'])}/{info['total_workers']} workers ready" if info else "initialized"
     missing = info.get("missing", []) if info else []
@@ -2103,7 +2116,11 @@ async def addchannel_cmd(_, message: Message):
             )
         )
     blocks.append(FOOTER(f"Channel {cid} • TG Stream Control"))
-    await reply_rich(message, MESSAGE(*blocks))
+    final_rich = MESSAGE(*blocks)
+    if status_msg is not None:
+        await safe_edit(status_msg, final_rich)
+    else:
+        await reply_rich(message, final_rich)
 
 
 @new_task
