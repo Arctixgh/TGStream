@@ -1,0 +1,167 @@
+import http.cookiejar
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from logging.handlers import RotatingFileHandler
+
+import uvicorn
+
+from tgstream.config import Telegram
+from tgstream.helpers import admin_web, web_server
+from tgstream.logger import _file_handler
+
+
+class TestWebAndAdmin(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = uvicorn.Config(web_server.app, host="127.0.0.1", port=8895, log_level="warning")
+        cls.srv = web_server._NoSignalServer(cls.cfg)
+        cls.thread = threading.Thread(target=cls.srv.run, daemon=True)
+        cls.thread.start()
+        import time
+
+        for _ in range(100):
+            if cls.srv.started:
+                break
+            time.sleep(0.05)
+        assert cls.srv.started, "Test Uvicorn server failed to start"
+        cls.base = "http://127.0.0.1:8895"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.should_exit = True
+        cls.thread.join(timeout=5)
+
+    def setUp(self):
+        admin_web._login_failures.clear()
+        admin_web._login_locked_until.clear()
+
+    def test_config_and_logger_hardening(self):
+        self.assertGreaterEqual(len(Telegram.ADMIN_SESSION_SECRET), 32)
+        self.assertNotEqual(Telegram.ADMIN_SESSION_SECRET, "tgstream-admin-secret-WU9gRRrh42caUoO1")
+        self.assertIsInstance(_file_handler, RotatingFileHandler)
+
+        cors = [m for m in web_server.app.user_middleware if m.cls.__name__ == "CORSMiddleware"]
+        self.assertTrue(cors)
+        self.assertFalse(cors[0].kwargs.get("allow_credentials", True))
+
+    def test_templates_assets_and_js_syntax(self):
+        node = shutil.which("node") or r"C:\Program Files\nodejs\node.EXE"
+        if not os.path.exists(node):
+            self.skipTest("node executable not available for JS check")
+
+        for url in ("/hls", "/admin", "/assets/theme.css", "/assets/common.js"):
+            with urllib.request.urlopen(self.base + url) as r:
+                self.assertEqual(r.status, 200)
+                body = r.read().decode("utf-8")
+                self.assertNotRegex(body, r"__[A-Z0-9_]+__")
+                if url in ("/hls", "/admin"):
+                    for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", body):
+                        if not js.strip():
+                            continue
+                        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+                            tf.write(js)
+                            path = tf.name
+                        try:
+                            res = subprocess.run([node, "--check", path], capture_output=True, text=True)
+                            self.assertEqual(res.returncode, 0, res.stderr)
+                        finally:
+                            os.unlink(path)
+
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(self.base + "/assets/..%2Fconfig.py")
+        self.assertIn(ctx.exception.code, (400, 404))
+
+    def test_auth_login_rate_limit_and_logout(self):
+        cj = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            opener.open(self.base + "/api/admin/overview")
+        self.assertEqual(ctx.exception.code, 401)
+
+        # Trigger rate-limit after 5 failed attempts
+        for _ in range(5):
+            req = urllib.request.Request(
+                self.base + "/api/admin/login",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+                data=json.dumps({"username": "bad", "password": "bad"}).encode("utf-8"),
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                opener.open(req)
+            self.assertEqual(ctx.exception.code, 401)
+
+        req_locked = urllib.request.Request(
+            self.base + "/api/admin/login",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            data=json.dumps(
+                {"username": Telegram.ADMIN_USERNAME, "password": Telegram.ADMIN_PASSWORD}
+            ).encode("utf-8"),
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            opener.open(req_locked)
+        self.assertEqual(ctx.exception.code, 429)
+        self.assertIn("Retry-After", ctx.exception.headers)
+
+        # Clear lock and perform valid login -> console -> logout
+        admin_web._clear_login_failures("127.0.0.1")
+        req_ok = urllib.request.Request(
+            self.base + "/api/admin/login",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            data=json.dumps(
+                {"username": Telegram.ADMIN_USERNAME, "password": Telegram.ADMIN_PASSWORD}
+            ).encode("utf-8"),
+        )
+        with opener.open(req_ok) as r:
+            self.assertEqual(r.status, 200)
+
+        with opener.open(self.base + "/admin") as r:
+            body = r.read().decode("utf-8")
+            self.assertIn("Admin Console", body)
+            self.assertIn("channels-grid", body)
+
+        with opener.open(self.base + "/api/admin/overview") as r:
+            ov = json.loads(r.read().decode("utf-8"))
+            self.assertIn("system", ov)
+
+        req_logout = urllib.request.Request(self.base + "/api/admin/logout", method="POST", data=b"")
+        with opener.open(req_logout) as r:
+            self.assertEqual(r.status, 200)
+
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            opener.open(self.base + "/api/admin/overview")
+        self.assertEqual(ctx.exception.code, 401)
+
+    def test_log_tailing_truncation_and_filtering(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = os.path.join(tmpdir, "big.log")
+            pad_line = ("[17-Dec-26 07:00:00 PM] [INFO] app:1 - " + ("X" * 180) + "\n").encode("utf-8")
+            with open(log_file, "wb") as f:
+                # Write > 1.2 MB
+                for _ in range(6000):
+                    f.write(pad_line)
+                f.write(b"[17-Dec-26 07:10:00 PM] [WARNING] app:2 - Minor warning\n")
+                f.write(b"[17-Dec-26 07:10:01 PM] [ERROR] app:3 - Fatal test error\n")
+
+            res_all = admin_web._read_log_page(log_file, mode="all", page=0, per_page=20)
+            self.assertTrue(res_all["truncated"])
+            self.assertGreaterEqual(res_all["errors"], 1)
+            self.assertGreaterEqual(res_all["warnings"], 1)
+            self.assertIn("Fatal test error", res_all["lines"][-1])
+
+            res_err = admin_web._read_log_page(log_file, mode="err", page=0, per_page=20)
+            self.assertEqual(len(res_err["lines"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

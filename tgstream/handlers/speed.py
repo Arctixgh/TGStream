@@ -80,11 +80,17 @@ async def speed_test_cmd(_, message: Message):
             )
         ]
         for r in progress_map.values():
+            if r.get("error"):
+                spd_txt = "—"
+                tm_txt = r["error"]
+            else:
+                spd_txt = f"{r.get('speed_mbps') or 0} MB/s"
+                tm_txt = f"{r.get('time_taken_sec') or 0} s"
             rows.append(ROW(
                 CELL(CODE(f"#{r['client_index']}")),
                 CELL(CODE(r["dc_id"])),
-                CELL(CODE(f"{r.get('speed_mbps', 0)} MB/s")),
-                CELL(CODE(f"{r.get('time_taken_sec', 0)} s")),
+                CELL(CODE(spd_txt)),
+                CELL(CODE(tm_txt)),
             ))
 
         try:

@@ -4,6 +4,7 @@ from asyncio import sleep as asleep
 from pyrogram.file_id import FileId
 from traceback import format_exc
 from tgstream.logger import get_logger
+from tgstream.utils.rich_styles import FOOTER, MESSAGE, P, edit_rich
 from pyrogram import Client, enums, raw, filters
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 from pyrogram.errors import MessageIdInvalid
@@ -196,11 +197,14 @@ async def event_handler(
                 else:
                     base_text = existing.rstrip()
 
-                new_text = f"{base_text}\n\n⏳ <b>{remaining}s remaining...</b>"
-
-                await msg.edit_text(
-                    new_text,
-                    reply_markup=msg.reply_markup
+                new_rich = MESSAGE(
+                    P(base_text or "⏳ Waiting…"),
+                    FOOTER(f"⏳ {remaining}s remaining..."),
+                )
+                await edit_rich(
+                    msg,
+                    new_rich,
+                    reply_markup=msg.reply_markup,
                 )
             except (MessageNotModified, MessageIdInvalid):
                 pass

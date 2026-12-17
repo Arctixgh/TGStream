@@ -368,8 +368,15 @@ class PlaylistManager:
                 if not new_ids:
                     return
 
+                cur_id = (
+                    self.playlist[self.current_index]
+                    if 0 <= self.current_index < len(self.playlist)
+                    else None
+                )
                 self.playlist.extend(new_ids)
                 self.playlist = sorted(set(self.playlist))
+                if cur_id is not None and cur_id in self.playlist:
+                    self.current_index = self.playlist.index(cur_id)
                 self.latest_id = local_latest
                 self.save()
                 LOGGER.info_debug(
@@ -382,14 +389,20 @@ class PlaylistManager:
                 self._scanning = False
 
     def save(self):
+        current_id = (
+            self.playlist[self.current_index]
+            if 0 <= self.current_index < len(self.playlist)
+            else None
+        )
         data = {
             "chat_id": self.chat_id,
             "channel_name": self.channel_name,
             "latest_id": self.latest_id,
             "playlist": self.playlist,
             "player": {
-                "current_index": self.current_index
-            }
+                "current_index": self.current_index,
+                "current_id": current_id,
+            },
         }
         try:
             os.makedirs(self.save_dir, exist_ok=True)
@@ -417,11 +430,20 @@ class PlaylistManager:
             self.playlist = sorted(data.get("playlist", []))
             self.latest_id = data.get("latest_id", 0)
             self.channel_name = data.get("channel_name", self.channel_name)
-            self.current_index = data.get("player", {}).get("current_index", 0)
+            player_data = data.get("player", {}) or {}
+            saved_id = player_data.get("current_id")
+            if saved_id is not None and saved_id in self.playlist:
+                self.current_index = self.playlist.index(saved_id)
+            else:
+                raw_idx = int(player_data.get("current_index", 0) or 0)
+                if self.playlist:
+                    self.current_index = max(0, min(raw_idx, len(self.playlist) - 1))
+                else:
+                    self.current_index = 0
             LOGGER.debug(
                 f"[{self.chat_id}] Playlist loaded — {len(self.playlist)} video(s) → {self.save_path}",
             )
             return True
-        except (json.JSONDecodeError, KeyError) as e:
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             LOGGER.error(f"[{self.chat_id}] Failed to load playlist: {e}")
             return False

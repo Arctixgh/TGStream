@@ -1,5 +1,6 @@
 import asyncio
 from collections import deque
+import json
 import os
 import shutil
 import uuid
@@ -155,22 +156,16 @@ class VideoSegmentJob:
             raise item
         return item
 
-    async def _needs_video_transcode(self, input_url: str) -> bool:
-        """Return True when video codec/pixel format needs H.264 8-bit transcoding for browsers."""
-        mode = Telegram.HLS_VIDEO_MODE
-        if mode == "h264":
-            return True
-        if mode == "copy":
-            return False
-
+    async def _probe_media(self, input_url: str) -> tuple[str, str, float]:
+        """Probe video codec, pixel format, and container duration via ffprobe."""
         cmd = [
             "ffprobe",
             "-v", "error",
             "-analyzeduration", "2000000",
             "-probesize", "2000000",
             "-select_streams", "v:0",
-            "-show_entries", "stream=codec_name,pix_fmt",
-            "-of", "csv=p=0",
+            "-show_entries", "format=duration:stream=codec_name,pix_fmt",
+            "-of", "json",
             input_url,
         ]
         try:
@@ -188,16 +183,44 @@ class VideoSegmentJob:
                     await self._probe_proc.wait()
                 except Exception:
                     pass
-            return False
+            return "", "", 0.0
         finally:
             self._probe_proc = None
 
-        info = stdout.decode("utf-8", errors="ignore").strip().splitlines()
-        if not info:
+        try:
+            data = json.loads(stdout.decode("utf-8", errors="ignore") or "{}")
+        except Exception:
+            return "", "", 0.0
+
+        streams = data.get("streams") or []
+        stream0 = streams[0] if streams else {}
+        codec = str(stream0.get("codec_name") or "").strip().lower()
+        pix_fmt = str(stream0.get("pix_fmt") or "").strip().lower()
+        fmt = data.get("format") or {}
+        try:
+            duration = float(fmt.get("duration") or 0.0)
+        except (TypeError, ValueError):
+            duration = 0.0
+        return codec, pix_fmt, max(0.0, duration)
+
+    async def _needs_video_transcode(self, input_url: str) -> bool:
+        """Return True when video codec/pixel format needs H.264 8-bit transcoding for browsers."""
+        mode = Telegram.HLS_VIDEO_MODE
+        if mode != "auto" and self.duration > 0:
+            return mode == "h264"
+
+        codec, pix_fmt, probed_dur = await self._probe_media(input_url)
+        if self.duration <= 0 and probed_dur > 0:
+            self.duration = probed_dur
+            self.streamer._status["duration"] = probed_dur
+
+        if mode == "h264":
+            return True
+        if mode == "copy":
             return False
-        parts = [p.strip().lower() for p in info[0].split(",")]
-        codec = parts[0] if len(parts) > 0 else ""
-        pix_fmt = parts[1] if len(parts) > 1 else ""
+        if not codec:
+            return False
+
         browser_safe = codec == "h264" and pix_fmt in ("yuv420p", "yuvj420p", "nv12", "")
         if not browser_safe:
             LOGGER.info(

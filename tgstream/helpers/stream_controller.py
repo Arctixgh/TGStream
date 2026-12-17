@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from time import time
 from typing import Dict, Iterable, List, Optional, Set
 
 from tgstream.logger import get_logger
@@ -324,10 +325,36 @@ class StreamController:
         return False
 
     def status(self, cid: int):
+        ctrl = self.states.get(cid)
         streamer = self.byte_streamers.get(cid)
+        stream = streamer.get_status() if streamer else {}
+        hls = self.hls_sessions.get(cid)
+
+        duration_sec = float(stream.get("duration") or 0.0)
+        elapsed_sec = float(hls.current_job_published_sec) if (hls and hls.running) else 0.0
+        if duration_sec > 0:
+            elapsed_sec = min(elapsed_sec, duration_sec)
+            remaining_sec: Optional[float] = max(0.0, duration_sec - elapsed_sec)
+        else:
+            remaining_sec = None
+
+        is_running = bool(ctrl and ctrl.get("running"))
+        is_paused = bool(ctrl and ctrl.get("paused"))
+        ends_at_ts = (
+            int(time() + remaining_sec)
+            if (is_running and not is_paused and remaining_sec is not None)
+            else None
+        )
+
         return {
-            "controller": self.states.get(cid),
-            "stream": streamer.get_status() if streamer else {},
+            "controller": ctrl,
+            "stream": stream,
+            "playback": {
+                "duration_sec": round(duration_sec, 1),
+                "elapsed_sec": round(elapsed_sec, 1),
+                "remaining_sec": round(remaining_sec, 1) if remaining_sec is not None else None,
+                "ends_at_ts": ends_at_ts,
+            },
             "playlist": self.playlist_managers[cid].status(),
             "player": self.playlist_players[cid].status(),
         }

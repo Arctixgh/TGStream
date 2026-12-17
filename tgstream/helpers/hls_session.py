@@ -236,6 +236,7 @@ class HLSStreamSession:
         self._job_pts_delta: int = 0
         self._last_end_pts: Optional[int] = None
         self._cc_state: Dict[int, int] = {}
+        self.current_job_published_sec: float = 0.0
 
     @property
     def playlist_path(self) -> str:
@@ -259,6 +260,7 @@ class HLSStreamSession:
         self._job_pts_delta = 0
         self._last_end_pts = None
         self._cc_state.clear()
+        self.current_job_published_sec = 0.0
 
         self.paused = False
         self._resume_event.set()
@@ -420,6 +422,7 @@ class HLSStreamSession:
             self._active_job_id = job_id or "_first"
             self._active_sig = seg_sig
             self._job_pts_delta = 0
+            self.current_job_published_sec = 0.0
         elif is_new_job:
             can_stitch = (
                 seg_sig is not None
@@ -437,6 +440,7 @@ class HLSStreamSession:
                 self._cc_state.clear()
                 emit_disc = len(self.window) > 0
             self._active_job_id = job_id or "_next"
+            self.current_job_published_sec = 0.0
             if seg_sig is not None:
                 self._active_sig = seg_sig
 
@@ -479,6 +483,7 @@ class HLSStreamSession:
 
         playlist_text = self._build_playlist_text()
         await self._write_playlist_atomic(playlist_text)
+        self.current_job_published_sec += float(duration)
         return True
 
     async def stop(self) -> None:
@@ -489,6 +494,7 @@ class HLSStreamSession:
         self._resume_event.set()
         self._interrupt_event.set()
         self.latest_playlist = ""
+        self.current_job_published_sec = 0.0
         LOGGER.info(f"[{self.cid}] Stopping Live HLS session")
         await self.cleanup()
 

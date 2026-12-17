@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <title>__APP_TITLE__ • Studio Live Player</title>
+  <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VER__" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
+  <style>
+    :root { --radius: 16px; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(860px 420px at 95% -5%, var(--bg-glow-1), transparent 60%),
+        radial-gradient(760px 380px at -5% 15%, var(--bg-glow-2), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+      padding-bottom: 56px;
+    }
+
+    .navbar {
+      position: sticky; top: 0; z-index: 40;
+      background: var(--surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      width: 100%; max-width: 1240px; margin: 0 auto;
+      padding: 12px 18px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      min-width: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+      background: linear-gradient(135deg, var(--emerald), var(--cyan));
+      display: grid; place-items: center; font-size: 19px; color: #fff;
+      box-shadow: 0 8px 20px rgba(16, 185, 129, 0.28);
+    }
+    .brand-meta { min-width: 0; }
+    .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    h1 { font-size: 1.12rem; font-weight: 800; letter-spacing: -0.02em; }
+    .ver {
+      font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14); color: var(--emerald);
+      border: 1px solid rgba(16, 185, 129, 0.30);
+    }
+    .sub { font-size: 0.78rem; color: var(--muted); }
+
+    .nav-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+    .telemetry { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 10px; border-radius: 999px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums;
+    }
+    .chip b { color: var(--text); font-weight: 700; }
+    .pulse-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--emerald); box-shadow: 0 0 8px var(--emerald);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+
+    .wrap { width: 100%; max-width: 1240px; margin: 0 auto; padding: 18px 18px 36px; min-width: 0; }
+
+    .lan-banner {
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--emerald);
+      border-radius: 14px; padding: 10px 14px; margin-bottom: 16px;
+      box-shadow: var(--shadow); min-width: 0; max-width: 100%;
+    }
+    .lan-banner.active { display: flex; }
+    .lan-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; flex: 1 1 260px; min-width: 0; max-width: 100%; }
+    .lan-label { font-size: 0.74rem; font-weight: 750; color: var(--emerald); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+    .lan-input {
+      flex: 1 1 180px; width: 0; min-width: 0; max-width: 100%;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem;
+      padding: 7px 10px; border-radius: 9px; outline: none;
+    }
+    .lan-input:focus { border-color: var(--emerald); }
+
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 18px; min-width: 0;
+    }
+    .search-box { position: relative; flex: 1 1 240px; max-width: 400px; min-width: 0; }
+    .search-box input {
+      width: 100%; background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      border-radius: 12px; padding: 10px 14px 10px 36px; font-size: 0.86rem; outline: none;
+    }
+    .search-box input:focus { border-color: var(--emerald); }
+    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 0.85rem; pointer-events: none; }
+
+    .filter-tabs {
+      display: flex; flex-wrap: wrap; gap: 4px; padding: 4px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      max-width: 100%;
+    }
+    .tab {
+      padding: 6px 12px; border-radius: 8px; font-size: 0.78rem; font-weight: 650;
+      background: transparent; border: none; color: var(--muted); cursor: pointer;
+    }
+    .tab.active {
+      background: var(--surface-3); color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--border-hi);
+    }
+
+    .player-panel {
+      display: none; background: var(--surface); border: 1px solid var(--border-hi);
+      border-radius: var(--radius); overflow: hidden; margin-bottom: 20px; box-shadow: var(--shadow);
+    }
+    .player-panel.active { display: block; }
+    .player-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding: 12px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+    }
+    .player-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; flex-wrap: wrap; }
+    .player-title { font-weight: 700; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .player-ends {
+      font-size: 0.74rem; font-weight: 650; color: var(--cyan);
+      font-family: ui-monospace, monospace; white-space: nowrap;
+    }
+    .player-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .audio-select {
+      display: none; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 0.78rem; font-weight: 600; outline: none;
+    }
+    .audio-select.show { display: inline-block; }
+    .player-error {
+      display: none; padding: 10px 16px; font-size: 0.82rem; color: #fda4af;
+      background: rgba(244, 63, 94, 0.14); border-bottom: 1px solid rgba(244, 63, 94, 0.35);
+    }
+    .player-error.show { display: block; }
+    video { width: 100%; max-height: 70vh; background: #000; display: block; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 345px), 1fr));
+      gap: 16px; min-width: 0;
+    }
+    .card {
+      position: relative;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+      min-width: 0; max-width: 100%; overflow: hidden; box-shadow: var(--shadow);
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
+    .ch-ident { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1 1 0%; }
+    .ch-avatar {
+      width: 40px; height: 40px; flex-shrink: 0; border-radius: 11px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(6, 182, 212, 0.22));
+      border: 1px solid var(--border-hi);
+      display: grid; place-items: center; font-weight: 800; font-size: 0.95rem; color: var(--emerald);
+    }
+    .ch-meta { min-width: 0; }
+    .ch-name { font-size: 1rem; font-weight: 750; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ch-id { font-size: 0.74rem; color: var(--muted); font-family: ui-monospace, monospace; margin-top: 2px; }
+
+    .now-playing {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 12px; min-width: 0; max-width: 100%; overflow: hidden;
+    }
+    .np-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .np-label { font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .np-track { font-size: 0.74rem; font-weight: 750; color: var(--cyan); font-family: ui-monospace, monospace; }
+    .np-file {
+      font-size: 0.84rem; font-family: ui-monospace, monospace; margin-top: 5px;
+      color: var(--text); white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+    }
+
+    .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .meta-row {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px;
+      font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums;
+    }
+
+    .url-box {
+      display: flex; align-items: center; gap: 6px;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px;
+      padding: 4px 4px 4px 10px; min-width: 0; max-width: 100%;
+    }
+    .url-input {
+      flex: 1 1 0%; width: 0; min-width: 0; border: none; background: transparent;
+      color: var(--muted); font-family: ui-monospace, monospace; font-size: 0.75rem; outline: none;
+    }
+
+    .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: auto; }
+    .actions-wide { grid-column: span 2; }
+    button, .btn {
+      cursor: pointer; font-family: inherit; font-size: 0.81rem; font-weight: 650;
+      border-radius: 10px; padding: 8px 12px; min-height: 38px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s; user-select: none;
+    }
+    button:active, .btn:active { transform: scale(0.98); }
+    button:hover, .btn:hover { background: var(--surface-3); border-color: var(--border-hi); }
+    .btn-primary {
+      background: linear-gradient(135deg, #059669, #0891b2); border-color: transparent; color: #fff;
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.24);
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-sm { padding: 6px 10px; min-height: 32px; font-size: 0.75rem; border-radius: 8px; }
+    .btn-success { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
+    button:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
+
+    .empty {
+      text-align: center; padding: 54px 20px; color: var(--muted);
+      background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
+    }
+
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 60;
+      background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border-hi);
+      border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow);
+    }
+    .modal h3 { font-size: 1rem; font-weight: 750; }
+    .modal p { font-size: 0.82rem; color: var(--muted); }
+    .modal input {
+      width: 100%; padding: 11px 12px; border-radius: 10px;
+      background: var(--surface-2); border: 1px solid var(--border-hi); color: var(--text);
+      font-family: ui-monospace, monospace; font-size: 14px; outline: none;
+    }
+
+    @media (max-width: 640px) {
+      .nav-inner { padding: 10px 12px; }
+      .wrap { padding: 12px 10px 28px; }
+      h1 { font-size: 1.02rem; }
+      .nav-right { width: 100%; justify-content: space-between; }
+      .lan-info { flex: 1 1 100%; flex-direction: column; align-items: stretch; }
+      .lan-input { width: 100%; flex: none; }
+      .search-box { flex: 1 1 100%; max-width: 100%; }
+      .filter-tabs { width: 100%; }
+      .tab { flex: 1 1 auto; text-align: center; padding: 7px 8px; }
+      .player-title-wrap { flex: 1 1 100%; }
+      .player-actions { width: 100%; }
+      .player-actions button, .player-actions .btn, .player-actions select { flex: 1 1 auto; }
+      .grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .card { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="brand">
+        <div class="logo">📡</div>
+        <div class="brand-meta">
+          <div class="title-row">
+            <h1>__APP_TITLE__</h1>
+            <span class="ver">__APP_VERSION__</span>
+          </div>
+          <div class="sub">Live HLS Studio Player</div>
+        </div>
+      </div>
+      <div class="nav-right">
+        <div class="telemetry">
+          <span class="chip"><span class="pulse-dot"></span>Live 3s</span>
+          <span class="chip">Channels: <b id="stat-channels">0</b></span>
+          <span class="chip">Workers: <b id="stat-workers">0</b></span>
+          <span class="chip">Load: <b id="stat-load">0</b></span>
+        </div>
+        <button class="btn-sm" type="button" id="theme-btn" onclick="TgUI.toggleTheme()" title="Toggle Light/Dark">☀️</button>
+        <button class="btn-sm" type="button" onclick="fetchStreams(true)">🔄</button>
+        <a class="btn btn-sm" href="/admin">🔐 Admin</a>
+        __ADMIN_TG_LINK__
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <section class="lan-banner" id="lan-banner">
+      <div class="lan-info">
+        <span class="lan-label">🌐 Same-Network LAN</span>
+        <input class="lan-input" id="lan-home-input" type="text" readonly onclick="TgUI.selectAllInput(this)" aria-label="Network Dashboard URL" />
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn-primary btn-sm" id="lan-copy-btn" onclick="copyLanHome(this)">📋 Copy LAN Link</button>
+        <a class="btn btn-sm" href="/admin">🔐 Admin Panel</a>
+      </div>
+    </section>
+
+    <section class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input id="search-input" type="search" placeholder="Search channels, ID, or episode..." oninput="applyFilter()" />
+      </div>
+      <div class="filter-tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-state="all" onclick="setFilter('all', this)">All</button>
+        <button type="button" class="tab" data-state="live" onclick="setFilter('live', this)">🟢 Live</button>
+        <button type="button" class="tab" data-state="buffering" onclick="setFilter('buffering', this)">🔵 Buffering</button>
+        <button type="button" class="tab" data-state="paused" onclick="setFilter('paused', this)">🟡 Paused</button>
+      </div>
+    </section>
+
+    <section id="player-panel" class="player-panel">
+      <div class="player-bar">
+        <div class="player-title-wrap">
+          <span class="pulse-dot"></span>
+          <div class="player-title" id="player-title">Live Player</div>
+          <span class="player-ends" id="player-ends"></span>
+        </div>
+        <div class="player-actions">
+          <select id="audio-track-select" class="audio-select" onchange="changeAudioTrack(this.value)" title="Select Audio Track"></select>
+          <button type="button" class="btn-sm" onclick="copyActivePlayerUrl(this)">📋 Copy Stream</button>
+          <a class="btn btn-sm" id="player-raw-link" href="#" target="_blank">📄 .m3u8</a>
+          <button type="button" class="btn-sm" onclick="closePlayer()">✖ Close</button>
+        </div>
+      </div>
+      <div id="player-error" class="player-error"></div>
+      <video id="video" controls autoplay playsinline></video>
+    </section>
+
+    <main id="grid" class="grid"></main>
+  </div>
+
+  <div id="copy-modal" class="modal-backdrop" onclick="if(event.target===this)closeCopyModal()">
+    <div class="modal">
+      <h3>📋 Copy Stream URL</h3>
+      <p>Your browser blocked automatic clipboard access on HTTP. Tap below and copy manually:</p>
+      <input id="copy-modal-input" type="text" readonly onclick="TgUI.selectAllInput(this)" />
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" onclick="TgUI.selectAllInput(document.getElementById('copy-modal-input'))">Select All</button>
+        <button type="button" class="btn-primary" onclick="closeCopyModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Copied</div>
+
+  <script src="/assets/common.js?v=__ASSET_VER__"></script>
+  <script>
+    const { esc, fmtBytes, fmtEndsText, selectAllInput } = window.TgUI;
+    let hlsInstance = null;
+    let lastChannels = [];
+    let networkBase = "";
+    let activeFilter = "all";
+    let activePlayerUrl = "";
+    let activePlayerCid = null;
+    let preferredAudioLang = "";
+    let preferredAudioIndex = 0;
+
+    TgUI.initTheme("theme-btn");
+
+    function openCopyModal(text) {
+      const modal = document.getElementById("copy-modal");
+      const inp = document.getElementById("copy-modal-input");
+      inp.value = text;
+      modal.classList.add("open");
+      setTimeout(() => selectAllInput(inp), 40);
+    }
+
+    function closeCopyModal() {
+      document.getElementById("copy-modal").classList.remove("open");
+    }
+
+    function copyText(text, btn) {
+      TgUI.copyText(text, { btn, label: text, onFallback: openCopyModal });
+    }
+
+    function getChannelUrls(ch) {
+      const currentUrl = location.origin + ch.hls_url;
+      const lanUrl = (networkBase || location.origin) + ch.hls_url;
+      return { currentUrl, lanUrl };
+    }
+
+    function copyLanHome(btn) {
+      copyText((networkBase || location.origin) + "/hls", btn);
+    }
+
+    function copyUrl(cid, useNetwork, btn) {
+      const ch = lastChannels.find(c => String(c.cid) === String(cid));
+      if (!ch) return;
+      const { currentUrl, lanUrl } = getChannelUrls(ch);
+      copyText(useNetwork ? lanUrl : currentUrl, btn);
+    }
+
+    function copyActivePlayerUrl(btn) {
+      if (activePlayerUrl) copyText(activePlayerUrl, btn);
+    }
+
+    function changeAudioTrack(idx) {
+      if (hlsInstance && idx !== "") {
+        const i = Number(idx);
+        preferredAudioIndex = i;
+        const tr = (hlsInstance.audioTracks || [])[i];
+        preferredAudioLang = tr ? (tr.lang || tr.name || "") : "";
+        hlsInstance.audioTrack = i;
+      }
+    }
+
+    function showPlayerError(msg) {
+      const box = document.getElementById("player-error");
+      if (!box) return;
+      box.textContent = msg || "";
+      box.classList.toggle("show", Boolean(msg));
+    }
+
+    function updateActivePlayerEnds() {
+      const el = document.getElementById("player-ends");
+      if (!el || activePlayerCid == null) return;
+      const ch = lastChannels.find(c => String(c.cid) === String(activePlayerCid));
+      if (!ch) { el.textContent = ""; return; }
+      const info = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle");
+      el.textContent = info.full !== "—" ? "🏁 " + info.full : "";
+    }
+
+    function playStream(cid) {
+      const ch = lastChannels.find(c => String(c.cid) === String(cid));
+      if (!ch) return;
+      const name = ch.channel_name;
+      const url = ch.hls_url;
+      const { lanUrl } = getChannelUrls(ch);
+      activePlayerUrl = lanUrl;
+      activePlayerCid = ch.cid;
+      updateActivePlayerEnds();
+
+      const panel = document.getElementById("player-panel");
+      const video = document.getElementById("video");
+      const audioSel = document.getElementById("audio-track-select");
+      audioSel.classList.remove("show");
+      audioSel.innerHTML = "";
+      showPlayerError("");
+
+      document.getElementById("player-title").textContent = name + " • " + url;
+      document.getElementById("player-raw-link").href = url;
+      panel.classList.add("active");
+
+      if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+
+      if (window.Hls && Hls.isSupported()) {
+        let mediaRecoveries = 0;
+        hlsInstance = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 3 });
+        hlsInstance.loadSource(url);
+        hlsInstance.attachMedia(video);
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+          video.play().catch(() => {});
+        });
+        hlsInstance.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_, data) => {
+          const tracks = data.audioTracks || [];
+          if (tracks.length > 0) {
+            let target = hlsInstance.audioTrack;
+            if (preferredAudioLang) {
+              const match = tracks.findIndex(t => (t.lang || t.name || "") === preferredAudioLang);
+              if (match >= 0) target = match;
+            } else if (preferredAudioIndex >= 0 && preferredAudioIndex < tracks.length) {
+              target = preferredAudioIndex;
+            }
+            if (target < 0 || target >= tracks.length) target = 0;
+            if (hlsInstance.audioTrack !== target) {
+              hlsInstance.audioTrack = target;
+            }
+          }
+          if (tracks.length > 1) {
+            audioSel.innerHTML = tracks.map((t, i) =>
+              `<option value="${i}" ${i === hlsInstance.audioTrack ? "selected" : ""}>🔊 ${esc(t.name || t.lang || ("Track " + (i + 1)))}</option>`
+            ).join("");
+            audioSel.classList.add("show");
+          } else {
+            audioSel.classList.remove("show");
+          }
+        });
+        hlsInstance.on(Hls.Events.ERROR, (_, data) => {
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            showPlayerError("⏳ Stream buffering or reconnecting (" + data.details + ")...");
+            hlsInstance.startLoad();
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
+            mediaRecoveries += 1;
+            hlsInstance.recoverMediaError();
+          } else {
+            showPlayerError("⚠️ Browser cannot decode this stream (" + data.details + "). Try VLC / MPV with the Copy Stream link.");
+          }
+        });
+      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        video.src = url;
+        video.onerror = () => showPlayerError("⚠️ Native HLS playback failed. Try copying the stream URL into VLC / MPV.");
+        video.play().catch(() => {});
+      } else {
+        showPlayerError("⚠️ HLS playback is not supported in this browser. Copy the stream URL into VLC or MPV.");
+      }
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function closePlayer() {
+      const panel = document.getElementById("player-panel");
+      const video = document.getElementById("video");
+      const audioSel = document.getElementById("audio-track-select");
+      if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+      audioSel.classList.remove("show");
+      audioSel.innerHTML = "";
+      showPlayerError("");
+      video.onerror = null;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      activePlayerUrl = "";
+      activePlayerCid = null;
+      const endsEl = document.getElementById("player-ends");
+      if (endsEl) endsEl.textContent = "";
+      panel.classList.remove("active");
+    }
+
+    function setFilter(state, btn) {
+      activeFilter = state;
+      document.querySelectorAll("#filter-tabs .tab").forEach(el => el.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      renderGrid();
+    }
+
+    function applyFilter() {
+      renderGrid();
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById("grid");
+      const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
+      const filtered = lastChannels.filter(ch => {
+        if (activeFilter !== "all" && ch.state !== activeFilter) return false;
+        if (q) {
+          const hay = (String(ch.channel_name || "") + " " + String(ch.cid || "") + " " + String(ch.file_name || "")).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        grid.className = "";
+        grid.innerHTML = lastChannels.length
+          ? '<div class="empty">No channels match your current filter.</div>'
+          : '<div class="empty">No active HLS streams right now.</div>';
+        return;
+      }
+      grid.className = "grid";
+
+      grid.innerHTML = filtered.map((ch) => {
+        const trackStr = ch.playlist_size ? `${ch.track_index} / ${ch.playlist_size}` : "—";
+        const pct = Math.max(0, Math.min(100, Number(ch.progress || 0)));
+        const speedStr = ch.speed_bps ? fmtBytes(ch.speed_bps) + "/s" : "—";
+        const sizeStr = ch.file_size ? `${fmtBytes(ch.bytes_sent)} / ${fmtBytes(ch.file_size)}` : "—";
+        const clientStr = ch.client_index != null ? `#${ch.client_index}` : "—";
+        const initial = String(ch.channel_name || "C").trim().charAt(0).toUpperCase() || "C";
+        const { lanUrl } = getChannelUrls(ch);
+        const cidAttr = esc(ch.cid);
+        const endInfo = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle");
+
+        return `
+          <article class="card">
+            <div class="card-top">
+              <div class="ch-ident">
+                <div class="ch-avatar">${esc(initial)}</div>
+                <div class="ch-meta">
+                  <div class="ch-name" title="${esc(ch.channel_name)}">${esc(ch.channel_name)}</div>
+                  <div class="ch-id">${cidAttr} &bull; Worker ${esc(clientStr)}</div>
+                </div>
+              </div>
+              <span class="badge ${esc(ch.state)}"><span class="dot"></span>${esc(ch.state)}</span>
+            </div>
+
+            <div class="now-playing">
+              <div class="np-top">
+                <span class="np-label">Now Playing</span>
+                <span class="np-track">Track ${esc(trackStr)}</span>
+              </div>
+              <div class="np-file" title="${esc(ch.file_name)}">${esc(ch.file_name)}</div>
+            </div>
+
+            <div class="progress-wrap">
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+              <div class="meta-row">
+                <span>${esc(sizeStr)} (${pct.toFixed(1)}%)</span>
+                <span>⚡ ${esc(speedStr)}</span>
+              </div>
+              <div class="meta-row">
+                <span>⏱ ${esc(endInfo.pos)}</span>
+                <span>🏁 ${esc(endInfo.ends)}</span>
+              </div>
+            </div>
+
+            <div class="url-box">
+              <input class="url-input" type="text" readonly value="${esc(lanUrl)}" onclick="TgUI.selectAllInput(this)" aria-label="Stream URL" />
+              <button type="button" class="btn-sm" onclick="copyUrl('${cidAttr}', true, this)">🌐 Copy LAN</button>
+            </div>
+
+            <div class="actions">
+              <button type="button" class="btn-primary actions-wide" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">▶ Watch Live</button>
+              <button type="button" onclick="copyUrl('${cidAttr}', false, this)">📋 Copy URL</button>
+              <a class="btn" href="${esc(ch.hls_url)}" target="_blank">📄 Open .m3u8</a>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function render(data, force = false) {
+      lastChannels = data.channels || [];
+      networkBase = data.network_base || "";
+
+      const banner = document.getElementById("lan-banner");
+      const lanInput = document.getElementById("lan-home-input");
+      const shareBase = networkBase || location.origin;
+      if (shareBase) {
+        const lanUrl = shareBase + "/hls";
+        if (document.activeElement !== lanInput) {
+          lanInput.value = lanUrl;
+        }
+        banner.classList.add("active");
+      } else {
+        banner.classList.remove("active");
+      }
+
+      document.getElementById("stat-channels").textContent = lastChannels.length;
+      document.getElementById("stat-workers").textContent = data.workers;
+      document.getElementById("stat-load").textContent = data.total_load;
+      updateActivePlayerEnds();
+
+      const grid = document.getElementById("grid");
+      const active = document.activeElement;
+      if (!force && active && grid.contains(active) && active.tagName === "INPUT") {
+        return;
+      }
+      renderGrid();
+    }
+
+    async function fetchStreams(force = false) {
+      try {
+        const res = await fetch("/api/streams", { cache: "no-store" });
+        if (res.ok) render(await res.json(), force);
+      } catch (e) {}
+    }
+
+    fetchStreams(true);
+    setInterval(() => fetchStreams(false), 3000);
+  </script>
+</body>
+</html>

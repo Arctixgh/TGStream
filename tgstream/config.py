@@ -1,4 +1,5 @@
 import os
+import secrets
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -42,9 +43,12 @@ class Telegram:
 
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin").strip() or "admin"
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin").strip() or "admin"
+    ADMIN_USING_DEFAULT_CREDS = (
+        ADMIN_USERNAME == "admin" and ADMIN_PASSWORD == "admin"
+    )
     ADMIN_SESSION_SECRET = (
         os.getenv("ADMIN_SESSION_SECRET", "").strip()
-        or "tgstream-admin-secret-WU9gRRrh42caUoO1"
+        or secrets.token_hex(32)
     )
 
     OWNER_ID = int(os.getenv("OWNER_ID", 0))

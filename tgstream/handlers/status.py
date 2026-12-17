@@ -4,7 +4,7 @@ from datetime import datetime
 from pyrogram.enums import ButtonStyle
 from pyrogram.types import Message, CallbackQuery
 
-from tgstream import controller, handler_dict
+from tgstream import controller, handler_dict, timezone
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.tgstream_client import ClientManager
@@ -16,6 +16,7 @@ from tgstream.utils.rich_styles import (
     CELL,
     CODE,
     CONCAT,
+    DETAILS,
     DIVIDER,
     FOOTER,
     H,
@@ -74,6 +75,28 @@ def fmt_duration(seconds) -> str:
     h, rem = divmod(s, 3600)
     m, sec = divmod(rem, 60)
     return f"{h:02}:{m:02}:{sec:02}" if h else f"{m:02}:{sec:02}"
+
+
+def fmt_playback_end(ctrl: dict | None, playback: dict | None) -> tuple[str, str, str]:
+    """Return (position_str, ends_detail_str, compact_ends) for a running stream."""
+    pb = playback or {}
+    dur = float(pb.get("duration_sec") or 0.0)
+    elapsed = float(pb.get("elapsed_sec") or 0.0)
+    rem = pb.get("remaining_sec")
+    ends_ts = pb.get("ends_at_ts")
+
+    pos_str = f"{fmt_duration(elapsed)} / {fmt_duration(dur)}" if dur > 0 else f"{fmt_duration(elapsed)} played"
+    if not ctrl or not ctrl.get("running"):
+        return "—", "—", "—"
+    if ctrl.get("paused"):
+        rem_txt = fmt_duration(rem) if rem is not None else "—"
+        return pos_str, f"⏸ Paused ({rem_txt} left)", "Paused"
+    if rem is not None and ends_ts:
+        clock = datetime.fromtimestamp(ends_ts, timezone).strftime("%I:%M:%S %p")
+        short_clock = datetime.fromtimestamp(ends_ts, timezone).strftime("%I:%M %p")
+        rem_txt = fmt_duration(rem)
+        return pos_str, f"{rem_txt} left ({clock})", f"{rem_txt} ({short_clock})"
+    return pos_str, "Calculating…", "…"
 
 
 def fmt_name(text: str, limit: int = 50) -> str:
@@ -162,11 +185,13 @@ def build_status_text():
             file_name = fmt_name(stream.get("file_name", "?"), 32)
             cur_chunk = stream.get("current_part", 0)
             tot_chunk = stream.get("total_parts", 0)
+            pos_str, ends_str, _ = fmt_playback_end(ctrl, data.get("playback"))
 
             rows = [
                 KV_ROW("Status", CONCAT(icon, " ", B(label), "  ·  🤖 ", CODE(f"#{client_idx}"))),
                 KV_ROW("Track", CONCAT(CODE(track_str), "  ·  🆔 ", CODE(msg_id))),
                 KV_ROW("File", CODE(file_name)),
+                KV_ROW("Playback", CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
                 KV_ROW("Progress", CONCAT(bar, " ", B(f"{pct:.1f}%"))),
                 KV_ROW("Size", CONCAT(CODE(done), " / ", CODE(total_sz))),
                 KV_ROW("Speed", CONCAT("⚡ ", CODE(speed), "  ·  🕒 ", CODE(duration))),
@@ -207,7 +232,12 @@ def build_dashboard() -> tuple[object, object]:
             P(I("No channels available.")),
         )
     else:
-        rows = [ROW(CELL(B("Channel"), header=True), CELL(B("State"), header=True), CELL(B("Track"), header=True))]
+        rows = [ROW(
+            CELL(B("Channel"), header=True),
+            CELL(B("State"), header=True),
+            CELL(B("Track"), header=True),
+            CELL(B("Ends"), header=True),
+        )]
 
         for cid in channels:
             data   = controller.status(cid)
@@ -220,11 +250,13 @@ def build_dashboard() -> tuple[object, object]:
             track       = player.get("current_index", 0) + 1
             total       = player.get("playlist_size", 0)
             ch_name     = fmt_name(plist.get("channel_name") or str(cid), 22)
+            _, _, compact_ends = fmt_playback_end(ctrl, data.get("playback"))
 
             rows.append(ROW(
                 CELL(ch_name),
                 CELL(CONCAT(icon, " ", label)),
                 CELL(CODE(f"{track}/{total}")),
+                CELL(CODE(compact_ends)),
             ))
 
             btn.data_button(
@@ -272,6 +304,7 @@ def build_channel_text(cid: int):
     total_sz = fmt_size(stream.get("file_size", 0))
     msg_id   = stream.get("msg_id", "—")
     fname    = fmt_name(stream.get("file_name", "—"), 36)
+    pos_str, ends_str, _ = fmt_playback_end(ctrl, data.get("playback"))
 
     local_base, network_base = web_server.get_base_urls()
     rows = [
@@ -280,6 +313,7 @@ def build_channel_text(cid: int):
         KV_ROW("Track", CONCAT(CODE(f"{track}/{total}"), "  ·  🔜 Next ", CODE(next_id))),
         KV_ROW("Msg ID", CODE(msg_id)),
         KV_ROW("File", CODE(fname)),
+        KV_ROW("Ends", CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
         KV_ROW("Metrics", CONCAT("🕒 ", CODE(duration), "  ·  ⚡ ", CODE(speed))),
         KV_ROW("Progress", CONCAT(bar, " ", B(f"{pct:.1f}%"))),
         KV_ROW("Size", CONCAT(CODE(done), " / ", CODE(total_sz))),
@@ -542,14 +576,18 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
 
         ok = controller.play_now(cid, target)
         reply = (
-            MESSAGE(
-                H("✅ Jumping Track", size=3),
-                P(CONCAT("Now jumping to ", CODE(target))),
+            _build_playback_action_rich(
+                "Jumped to Track",
+                "🎯",
+                cid,
+                f"Switched playback to msg_id {target}",
+                target_msg_id=target,
             )
             if ok
             else MESSAGE(
-                H("❌ Not Found", size=3),
-                P(CONCAT("Message ", CODE(target), " was not found in the playlist.")),
+                H("❌ Track Not Found", size=2),
+                QUOTE(CONCAT("Message ", CODE(target), " was not found in the playlist for ", CODE(cid), ".")),
+                FOOTER(f"Channel {cid} • TG Stream Control"),
             )
         )
         await reply_rich(msg, reply)
@@ -713,6 +751,75 @@ async def streams_cmd(_, message: Message):
     )
 
 
+def _build_playback_action_rich(
+    title: str,
+    icon: str,
+    cid: int,
+    detail: str,
+    target_msg_id: int | None = None,
+):
+    data = controller.status(cid)
+    ctrl = data["controller"]
+    stream = data["stream"]
+    player = data["player"]
+    plist = data["playlist"]
+
+    state_ic, state_lbl = state_icon(ctrl, stream)
+    client_idx = controller.last_client.get(cid, "—")
+    ch_name = fmt_name(plist.get("channel_name") or str(cid), 30)
+    total = player.get("playlist_size", 0)
+    track = (player.get("current_index", 0) + 1) if total else 0
+    cur_msg_id = (
+        target_msg_id
+        if target_msg_id is not None
+        else (player.get("current_id") or stream.get("msg_id") or "—")
+    )
+    next_id = player.get("next_id") or "—"
+    pos_str, ends_str, _ = fmt_playback_end(ctrl, data.get("playback"))
+
+    pct = stream.get("progress", 0)
+    bar = progress_bar(pct, 10)
+    speed = fmt_speed(stream.get("speed", 0))
+    duration = fmt_duration(stream.get("duration", 0))
+    done = fmt_size(stream.get("bytes_sent", 0))
+    total_sz = fmt_size(stream.get("file_size", 0))
+    fname = fmt_name(stream.get("file_name", "—"), 38)
+    scan_in = plist.get("next_scan_in")
+    scan_str = f"{plist.get('state', 'stopped')} ({scan_in}s)" if scan_in is not None else str(plist.get("state", "stopped"))
+
+    local_base, network_base = web_server.get_base_urls()
+    hls_url = f"{network_base or local_base}/hls/{cid}/index.m3u8"
+    hls_cell = URL(hls_url, hls_url) if network_base else CODE(hls_url)
+
+    summary_rows = [
+        KV_ROW("Channel", CONCAT(B(ch_name), "  (", CODE(cid), ")")),
+        KV_ROW("Action", B(detail)),
+        KV_ROW("Track", CONCAT(CODE(f"{track}/{total}"), "  ·  Msg ", CODE(cur_msg_id))),
+        KV_ROW("Ends", CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
+    ]
+
+    detail_rows = [
+        KV_ROW("State", CONCAT(state_ic, " ", B(state_lbl), "  ·  🤖 ", CODE(f"#{client_idx}"))),
+        KV_ROW("File", CODE(fname)),
+        KV_ROW("Next Up", CODE(next_id)),
+        KV_ROW("Progress", CONCAT(bar, " ", B(f"{pct:.1f}%"), "  (", CODE(f"{done} / {total_sz}"), ")")),
+        KV_ROW("Metrics", CONCAT("⚡ ", CODE(speed), "  ·  🕒 ", CODE(duration))),
+        KV_ROW("Playlist", CODE(scan_str)),
+        KV_ROW("HLS URL", hls_cell),
+    ]
+
+    return MESSAGE(
+        H(f"{icon} {title}", size=2),
+        TABLE("Playback Control", summary_rows, bordered=True, striped=True, compact=True),
+        DETAILS(
+            "📂 Show More Details",
+            [TABLE("Stream & Channel Info", detail_rows, bordered=True, striped=True, compact=True)],
+            is_open=False,
+        ),
+        FOOTER(f"Channel {cid} • TG Stream Control"),
+    )
+
+
 @new_task
 async def pause_cmd(_, message: Message):
     args = (message.text or "").split()
@@ -720,7 +827,10 @@ async def pause_cmd(_, message: Message):
     if cid is None:
         return
     controller.pause(cid)
-    await reply_rich(message, MESSAGE(H("⏸ Paused", size=3), P(CONCAT("Channel ", CODE(cid), " paused."))))
+    await reply_rich(
+        message,
+        _build_playback_action_rich("Stream Paused", "⏸", cid, "Live playback paused"),
+    )
 
 
 @new_task
@@ -730,7 +840,10 @@ async def resume_cmd(_, message: Message):
     if cid is None:
         return
     controller.resume(cid)
-    await reply_rich(message, MESSAGE(H("▶️ Resumed", size=3), P(CONCAT("Channel ", CODE(cid), " resumed."))))
+    await reply_rich(
+        message,
+        _build_playback_action_rich("Stream Resumed", "▶️", cid, "Live playback resumed"),
+    )
 
 
 @new_task
@@ -741,7 +854,16 @@ async def next_cmd(_, message: Message):
         return
     controller.next_video(cid)
     nxt = controller.playlist_players[cid].get_current()
-    await reply_rich(message, MESSAGE(H("⏭ Skipped to Next", size=3), P(CONCAT("Channel ", CODE(cid), " → msg_id ", CODE(nxt)))))
+    await reply_rich(
+        message,
+        _build_playback_action_rich(
+            "Skipped to Next",
+            "⏭",
+            cid,
+            f"Advanced to msg_id {nxt}",
+            target_msg_id=nxt,
+        ),
+    )
 
 
 @new_task
@@ -752,7 +874,16 @@ async def prev_cmd(_, message: Message):
         return
     controller.previous_video(cid)
     prv = controller.playlist_players[cid].get_current()
-    await reply_rich(message, MESSAGE(H("⏮ Jumped to Previous", size=3), P(CONCAT("Channel ", CODE(cid), " → msg_id ", CODE(prv)))))
+    await reply_rich(
+        message,
+        _build_playback_action_rich(
+            "Jumped to Previous",
+            "⏮",
+            cid,
+            f"Rewound to msg_id {prv}",
+            target_msg_id=prv,
+        ),
+    )
 
 
 @new_task
@@ -762,7 +893,10 @@ async def skip_cmd(_, message: Message):
     if cid is None:
         return
     controller.skip(cid)
-    await reply_rich(message, MESSAGE(H("⏭ Skip Requested", size=3), P(CONCAT("Skipping current video on ", CODE(cid)))))
+    await reply_rich(
+        message,
+        _build_playback_action_rich("Skip Requested", "⏭", cid, "Skipping current video"),
+    )
 
 
 @new_task
@@ -777,7 +911,11 @@ async def jump_cmd(_, message: Message):
     else:
         return await reply_rich(
             message,
-            MESSAGE(H("❌ Invalid Usage", size=3), PRE("/jump <msg_id>  or  /jump <channel_id> <msg_id>", language="text")),
+            MESSAGE(
+                H("❌ Invalid Usage", size=2),
+                PRE("/jump <msg_id>  or  /jump <channel_id> <msg_id>", language="text"),
+                FOOTER("TG Stream Control"),
+            ),
         )
 
     if cid is None:
@@ -786,13 +924,36 @@ async def jump_cmd(_, message: Message):
     try:
         target = int(raw_mid)
     except ValueError:
-        return await reply_rich(message, MESSAGE(H("❌ Invalid Message ID", size=3), P("Message ID must be a number.")))
+        return await reply_rich(
+            message,
+            MESSAGE(
+                H("❌ Invalid Message ID", size=2),
+                QUOTE("Message ID must be a number."),
+                FOOTER("TG Stream Control"),
+            ),
+        )
 
     ok = controller.play_now(cid, target)
     if ok:
-        await reply_rich(message, MESSAGE(H("🎯 Jumping Track", size=3), P(CONCAT("Channel ", CODE(cid), " → ", CODE(target)))))
+        await reply_rich(
+            message,
+            _build_playback_action_rich(
+                "Jumping Track",
+                "🎯",
+                cid,
+                f"Switched playback to msg_id {target}",
+                target_msg_id=target,
+            ),
+        )
     else:
-        await reply_rich(message, MESSAGE(H("❌ Not Found", size=3), P(CONCAT("Message ", CODE(target), " not found in playlist."))))
+        await reply_rich(
+            message,
+            MESSAGE(
+                H("❌ Track Not Found", size=2),
+                QUOTE(CONCAT("Message ", CODE(target), " was not found in the playlist for ", CODE(cid), ".")),
+                FOOTER(f"Channel {cid} • TG Stream Control"),
+            ),
+        )
 
 
 _LOG_LINE_RE = re.compile(
@@ -849,8 +1010,15 @@ def _build_log_rich(mode: str = "all", page: int = 0, auto: bool = False):
         )
 
     size_bytes = os.path.getsize(log_path)
+    tail_bytes = 512 * 1024
+    offset = max(0, size_bytes - tail_bytes)
     with open(log_path, "rb") as f:
-        raw_text = f.read().replace(b"\x00", b"").decode("utf-8", errors="replace")
+        if offset > 0:
+            f.seek(offset)
+        raw_bytes = f.read()
+    if offset > 0:
+        _, _, raw_bytes = raw_bytes.partition(b"\n")
+    raw_text = raw_bytes.replace(b"\x00", b"").decode("utf-8", errors="replace")
 
     all_lines = [ln for ln in raw_text.splitlines() if ln.strip()]
     err_count = sum(1 for ln in all_lines if "[ERROR]" in ln or "[CRITICAL]" in ln)
@@ -1146,12 +1314,16 @@ async def control_callback(client, query: CallbackQuery):
 #  Channel bot & worker membership check (/check)
 # ──────────────────────────────────────────
 
-def _build_check_rich():
-    channels = list(controller.playlist_managers.keys())
+def _build_check_rich(target_cids: list[int] | None = None):
+    channels = (
+        list(dict.fromkeys(target_cids))
+        if target_cids is not None
+        else list(controller.playlist_managers.keys())
+    )
     if not channels:
         return MESSAGE(
             H("🔎 Channel Access Inspector", size=2),
-            QUOTE("No channels registered."),
+            QUOTE("No channels registered. Pass a channel ID like /check -1001234567890."),
         )
 
     blocks = [H("🔎 Channel Access Inspector", size=2)]
@@ -1202,16 +1374,22 @@ def _build_check_rich():
             )
         )
 
+    refresh_cb = "check_cb:refresh"
+    if target_cids is not None:
+        cand = f"check_cb:refresh:{','.join(str(c) for c in channels)}"
+        if len(cand.encode("utf-8")) <= 64:
+            refresh_cb = cand
+
     blocks.append(
         RICH_BUTTONS(
-            RICH_BUTTON("🔄 Re-check", style=RichButtonStyle.PRIMARY, callback_data="check_cb:refresh"),
+            RICH_BUTTON("🔄 Re-check", style=RichButtonStyle.PRIMARY, callback_data=refresh_cb),
             RICH_BUTTON("✖ Close", style=RichButtonStyle.DANGER, callback_data="check_cb:close"),
             align=BlockAlignment.CENTER,
         )
     )
     blocks.append(
         FOOTER(
-            "✅ All bots & workers are inside every channel."
+            "✅ All bots & workers are inside every checked channel."
             if all_ok
             else "⚠️ Some bots/workers are missing — add them to the channel & Re-check."
         )
@@ -1235,11 +1413,52 @@ async def addchannel_cmd(_, message: Message):
     if cid in controller.playlist_managers:
         return await reply_rich(message, MESSAGE(H("ℹ️ Already Added", size=3), P(CONCAT("Channel ", CODE(cid), " is already active."))))
 
-    await reply_rich(message, MESSAGE(H("⏳ Adding Channel", size=3), P(CONCAT("Initializing & checking access for ", CODE(cid), "…"))))
+    await reply_rich(
+        message,
+        MESSAGE(
+            H("⏳ Adding Channel", size=2),
+            QUOTE(CONCAT("Initializing & checking access for ", CODE(cid), "…")),
+            FOOTER("TG Stream Control"),
+        ),
+    )
     await controller.add_channel(cid, start_now=True)
     info = ClientManager.channel_membership.get(cid)
     ready_str = f"{len(info['ready_workers'])}/{info['total_workers']} workers ready" if info else "initialized"
-    await reply_rich(message, MESSAGE(H("✅ Channel Added", size=3), P(CONCAT(CODE(cid), " started and saved (", CODE(ready_str), ")."))))
+    missing = info.get("missing", []) if info else []
+    rows = [
+        KV_ROW("Channel ID", CODE(cid)),
+        KV_ROW("Workers", CODE(ready_str)),
+        KV_ROW("Status", CONCAT("🟢 ", B("Started & Saved"))),
+    ]
+    if missing:
+        rows.append(KV_ROW("⚠️ Missing", CODE(", ".join(missing))))
+
+    blocks = [
+        H("✅ Channel Added", size=2),
+        TABLE("Channel Setup", rows, bordered=True, striped=True, compact=True),
+    ]
+    if info:
+        def _acc_row(label, entry):
+            ic = "✅" if entry["present"] else "❌"
+            uname = f"@{entry['username']}" if entry.get("username") else "—"
+            return ROW(CELL(label), CELL(CODE(uname)), CELL(CONCAT(ic, " ", CODE(entry["status"]))))
+
+        m_rows = [
+            ROW(CELL(B("Client"), header=True), CELL(B("Bot"), header=True), CELL(B("Access"), header=True)),
+            _acc_row("Main Bot", info["main"]),
+            _acc_row("Helper Bot", info["helper"]),
+        ]
+        for wid in sorted(info.get("workers", {}).keys()):
+            m_rows.append(_acc_row(f"Worker #{wid}", info["workers"][wid]))
+        blocks.append(
+            DETAILS(
+                "🔎 Show Worker Access",
+                [TABLE("Bot & Worker Access", m_rows, bordered=True, striped=True, compact=True)],
+                is_open=False,
+            )
+        )
+    blocks.append(FOOTER(f"Channel {cid} • TG Stream Control"))
+    await reply_rich(message, MESSAGE(*blocks))
 
 
 @new_task
@@ -1258,15 +1477,47 @@ async def removechannel_cmd(_, message: Message):
     if not await controller.remove_channel(cid):
         return await reply_rich(message, MESSAGE(H("❌ Not Found", size=3), P(CONCAT("Channel ", CODE(cid), " is not registered."))))
 
-    await reply_rich(message, MESSAGE(H("🗑 Channel Removed", size=3), P(CONCAT("Stopped and removed ", CODE(cid), " from active channels."))))
+    await reply_rich(
+        message,
+        MESSAGE(
+            H("🗑 Channel Removed", size=2),
+            TABLE(
+                "Channel Removed",
+                [
+                    KV_ROW("Channel ID", CODE(cid)),
+                    KV_ROW("Status", CONCAT("🛑 ", B("Stopped & Removed"))),
+                ],
+                bordered=True,
+                compact=True,
+            ),
+            FOOTER(f"Channel {cid} • TG Stream Control"),
+        ),
+    )
 
 
 @new_task
 async def check_cmd(_, message: Message):
-    channels = list(controller.playlist_managers.keys())
-    if channels:
-        await ClientManager.check_channels_membership(channels)
-    await reply_rich(message, _build_check_rich())
+    args = (message.text or "").split()[1:]
+    target_cids: list[int] | None = None
+    if args:
+        try:
+            target_cids = list(dict.fromkeys(int(a) for a in args))
+        except ValueError:
+            return await reply_rich(
+                message,
+                MESSAGE(
+                    H("❌ Invalid Channel ID", size=3),
+                    P("Pass a numeric channel ID, or run /check alone for all active channels:"),
+                    PRE("/check\n/check -1001234567890", language="text"),
+                ),
+            )
+        await ClientManager.check_channels_membership(target_cids)
+    else:
+        channels = list(controller.playlist_managers.keys())
+        if channels:
+            await ClientManager.check_channels_membership(channels)
+
+    await reply_rich(message, _build_check_rich(target_cids))
 
 
 @new_task
@@ -1274,11 +1525,19 @@ async def check_callback(_, query: CallbackQuery):
     if query.data == "check_cb:close":
         await query.answer("Closed.")
         return await query.message.delete()
-    if query.data == "check_cb:refresh":
+    if query.data == "check_cb:refresh" or query.data.startswith("check_cb:refresh:"):
         await query.answer("🔄 Checking channel membership…")
-        channels = list(controller.playlist_managers.keys())
+        target_cids: list[int] | None = None
+        if query.data.startswith("check_cb:refresh:"):
+            raw = query.data.split(":", 2)[2]
+            try:
+                target_cids = [int(x) for x in raw.split(",") if x.strip()]
+            except ValueError:
+                target_cids = None
+
+        channels = target_cids if target_cids is not None else list(controller.playlist_managers.keys())
         if channels:
             await ClientManager.check_channels_membership(channels)
-        await safe_edit(query.message, _build_check_rich(), reply_markup=None)
+        await safe_edit(query.message, _build_check_rich(target_cids), reply_markup=None)
         return
     await query.answer()

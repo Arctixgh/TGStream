@@ -133,13 +133,13 @@ async def load_handler(_: Client, message: Message):
 @new_task
 async def refresh_handler(_: Client, query: CallbackQuery):
     key = (query.message.chat.id, query.message.id)
-    try:
-        is_auto = key in dashboard_intervals
-        await query.message.edit_text(
-            rich_text=build_dashboard_text(),
-            reply_markup=get_keyboard(auto=is_auto)
-        )
-    except MessageNotModified:
+    is_auto = key in dashboard_intervals
+    edited = await edit_rich(
+        query.message,
+        build_dashboard_text(),
+        reply_markup=get_keyboard(auto=is_auto),
+    )
+    if edited is None:
         await query.answer("Already updated ✅")
         return
 
