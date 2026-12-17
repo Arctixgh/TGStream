@@ -383,7 +383,7 @@
     }
 
     function copyLanHome(btn) {
-      copyText((networkBase || location.origin) + "/hls", btn);
+      copyText((networkBase || location.origin) + "/", btn);
     }
 
     function copyUrl(cid, useNetwork, btn) {
@@ -618,7 +618,7 @@
       const lanInput = document.getElementById("lan-home-input");
       const shareBase = networkBase || location.origin;
       if (shareBase) {
-        const lanUrl = shareBase + "/hls";
+        const lanUrl = shareBase + "/";
         if (document.activeElement !== lanInput) {
           lanInput.value = lanUrl;
         }

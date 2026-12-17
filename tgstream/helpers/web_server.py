@@ -297,6 +297,7 @@ async def api_streams():
     return JSONResponse(_collect_streams_payload())
 
 
+@app.get("/")
 @app.get("/hls")
 async def hls_root():
     if Telegram.OWNER_ID:
@@ -369,11 +370,6 @@ async def hls_files(cid: str, file_name: str):
     return Response(content=data, media_type="application/octet-stream")
 
 
-@app.get("/")
-async def root():
-    return {"status": "running", "service": "tgstream"}
-
-
 @app.get("/health")
 async def health():
     from tgstream import controller
@@ -424,10 +420,10 @@ async def start_web_server():
             local_base, network_base = get_base_urls()
             if network_base:
                 LOGGER.info(
-                    f"Starting web server on port {port} | Local: {local_base}/hls | Network: {network_base}/hls"
+                    f"Starting web server on port {port} | Local: {local_base}/ | Network: {network_base}/"
                 )
             else:
-                LOGGER.info(f"Starting web server on port {port} | Local: {local_base}/hls")
+                LOGGER.info(f"Starting web server on port {port} | Local: {local_base}/")
             config = uvicorn.Config(
                 app,
                 host="0.0.0.0",

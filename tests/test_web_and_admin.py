@@ -57,12 +57,14 @@ class TestWebAndAdmin(unittest.TestCase):
         if not os.path.exists(node):
             self.skipTest("node executable not available for JS check")
 
-        for url in ("/hls", "/admin", "/assets/theme.css", "/assets/common.js"):
+        for url in ("/", "/hls", "/admin", "/assets/theme.css", "/assets/common.js"):
             with urllib.request.urlopen(self.base + url) as r:
                 self.assertEqual(r.status, 200)
                 body = r.read().decode("utf-8")
                 self.assertNotRegex(body, r"__[A-Z0-9_]+__")
-                if url in ("/hls", "/admin"):
+                if url in ("/", "/hls"):
+                    self.assertIn("Live HLS Studio Player", body)
+                if url in ("/", "/hls", "/admin"):
                     for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", body):
                         if not js.strip():
                             continue

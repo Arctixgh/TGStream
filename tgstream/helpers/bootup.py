@@ -36,10 +36,10 @@ def build_bootup_message():
         KV_ROW("Helper Bot", MENTION(ClientManager.HNAME or "Helper", ClientManager.HNAME or "")),
         KV_ROW("Workers", CODE(len(ClientManager.multi_clients))),
         KV_ROW("Channels", CODE(len(controller.playlist_managers) or len(Telegram.CHANNELS))),
-        KV_ROW("Local Web UI", CODE(f"{local_base}/hls")),
+        KV_ROW("Local Web UI", CODE(f"{local_base}/")),
     ]
     if network_base:
-        rows.append(KV_ROW("Network Web UI", URL(f"{network_base}/hls", f"{network_base}/hls")))
+        rows.append(KV_ROW("Network Web UI", URL(f"{network_base}/", f"{network_base}/")))
         rows.append(KV_ROW("Admin Console", URL(f"{network_base}/admin", f"{network_base}/admin")))
     else:
         rows.append(KV_ROW("Admin Console", CODE(f"{local_base}/admin")))
@@ -74,7 +74,7 @@ def build_bootup_buttons():
     builder = ButtonBuilder()
     if network_base:
         builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
-        builder.url_button("📡 Live Streams", f"{network_base}/hls")
+        builder.url_button("📡 Live Streams", f"{network_base}/")
     if Telegram.OWNER_ID:
         builder.user_button("👤 Admin", Telegram.OWNER_ID)
     return builder.build_menu(b_cols=2) if (network_base or Telegram.OWNER_ID) else None

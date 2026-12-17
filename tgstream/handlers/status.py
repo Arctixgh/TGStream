@@ -722,9 +722,9 @@ async def streams_cmd(_, message: Message):
             url_cell,
         ))
 
-    dash_rows = [KV_ROW("🏠 Local Web UI", CODE(f"{local_base}/hls"))]
+    dash_rows = [KV_ROW("🏠 Local Web UI", CODE(f"{local_base}/"))]
     if network_base:
-        dash_rows.append(KV_ROW("🌐 Network (LAN)", URL(f"{network_base}/hls", f"{network_base}/hls")))
+        dash_rows.append(KV_ROW("🌐 Network (LAN)", URL(f"{network_base}/", f"{network_base}/")))
         dash_rows.append(KV_ROW("🔐 Admin Console", URL(f"{network_base}/admin", f"{network_base}/admin")))
     else:
         dash_rows.append(KV_ROW("🔐 Admin Console", CODE(f"{local_base}/admin")))
@@ -733,7 +733,7 @@ async def streams_cmd(_, message: Message):
 
     btn = ButtonBuilder()
     if network_base:
-        btn.url_button("📡 Open Live UI", f"{network_base}/hls")
+        btn.url_button("📡 Open Live UI", f"{network_base}/")
         btn.url_button("🔐 Admin Panel", f"{network_base}/admin")
     if Telegram.OWNER_ID:
         btn.user_button("👤 Admin", Telegram.OWNER_ID)
@@ -745,7 +745,7 @@ async def streams_cmd(_, message: Message):
             H("📡 Live HLS Streams", size=2),
             TABLE("Web Dashboards", dash_rows, bordered=True, compact=True),
             TABLE("Active Feeds", rows, bordered=True, striped=True, compact=True),
-            FOOTER(f"Same-network users can open {network_base or local_base}/hls"),
+            FOOTER(f"Same-network users can open {network_base or local_base}/"),
         ),
         reply_markup=markup,
     )

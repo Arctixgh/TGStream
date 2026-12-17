@@ -616,7 +616,7 @@
         </div>
       </div>
       <div class="top-actions">
-        <a class="btn" href="/hls">📡 Live Viewer</a>
+        <a class="btn" href="/">📡 Live Viewer</a>
         __OWNER_CONSOLE_BTN__
         <button type="button" id="theme-btn" onclick="TgUI.toggleTheme('theme-btn')" title="Toggle Dark/Light Theme">☀️</button>
         <button type="button" onclick="refreshAll(true)">🔄 Refresh</button>
@@ -1035,7 +1035,7 @@
       document.getElementById("st-main").textContent = "@" + sys.main_bot;
       document.getElementById("st-helper").textContent = "@" + sys.helper_bot;
       document.getElementById("st-workers").textContent = `${sys.worker_count} workers / ${sys.total_load} active`;
-      document.getElementById("st-net").textContent = (sys.network_base || sys.local_base) + "/hls";
+      document.getElementById("st-net").textContent = (sys.network_base || sys.local_base) + "/";
 
       renderChannels(overviewData.channels || []);
       renderPlaylistSelector(overviewData.channels || []);

@@ -121,7 +121,7 @@ def _build_help_main_rich():
                 KV_ROW("/panel", "Playlist manager (/p) — Start, Stop, Scan, Clear"),
                 KV_ROW("/status", "Live stream monitor (/s) with auto-refresh"),
                 KV_ROW("/control", "Remote stream control (/c)"),
-                KV_ROW("/streams", "Show live HLS .m3u8 URLs (/hls)"),
+                KV_ROW("/streams", "Show live HLS .m3u8 URLs (/)"),
                 KV_ROW("/pause", "Pause playback [channel_id]"),
                 KV_ROW("/resume", "Resume playback [channel_id]"),
                 KV_ROW("/next", "Skip to next video [channel_id]"),
