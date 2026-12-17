@@ -70,6 +70,7 @@ def _build_start_helper_buttons():
         builder.user_button("👤 Admin", Telegram.OWNER_ID)
     if network_base:
         builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
+    builder.url_button("📦 Source", "https://github.com/Arctixgh/TGStream")
     builder.data_button("❓ Help", "help")
     return builder.build_menu(b_cols=2)
 
@@ -106,7 +107,7 @@ def _build_start_main_buttons():
         builder.user_button("👤 Admin", Telegram.OWNER_ID)
     if network_base:
         builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
-    builder.url_button("📦 Source", "https://github.com/ArcTix")
+    builder.url_button("📦 Source", "https://github.com/Arctixgh/TGStream")
     builder.data_button("❓ Help", "help")
     return builder.build_menu(b_cols=2)
 

@@ -8,6 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&logo=fastapi&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](tgstream/__init__.py)
+[![GitHub](https://img.shields.io/badge/GitHub-Arctixgh%2FTGStream-181717?style=for-the-badge&logo=github)](https://github.com/Arctixgh/TGStream)
 
 *Stream Telegram channel video playlists continuously as live HLS feeds with zero gap between tracks, multi-worker round-robin downloading, dual Telegram bot management, and an authenticated Web Admin Console.*
 
@@ -60,8 +61,8 @@ flowchart LR
 ### 1. Clone & Create Virtual Environment
 
 ```bash
-git clone <your-repo-url>
-cd TgStream3.0Code
+git clone https://github.com/Arctixgh/TGStream.git
+cd TGStream
 python -m venv myenv
 ```
 
