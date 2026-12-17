@@ -45,6 +45,36 @@ def _is_rate_limited(key: Optional[str], cooldown: float) -> bool:
     return False
 
 
+def _resolve_channel_name(cid: int) -> str:
+    try:
+        from tgstream import controller
+
+        pm = controller.playlist_managers.get(cid)
+        name = getattr(pm, "channel_name", None)
+        if name and str(name).strip() and str(name).strip() != str(cid):
+            return str(name).strip()
+    except Exception:
+        pass
+
+    meta = ClientManager.channel_membership.get(cid) or {}
+    title = meta.get("title")
+    if title and str(title).strip() and str(title).strip() != str(cid):
+        return str(title).strip()
+    return ""
+
+
+def _enrich_alert_detail(label: str, val: object) -> Tuple[str, object]:
+    if not hasattr(val, "write") and str(label).strip().lower() in ("channel", "channel id"):
+        raw = str(val).strip()
+        if raw and raw.lstrip("-").isdigit():
+            cid = int(raw)
+            name = _resolve_channel_name(cid)
+            if name:
+                return ("Channel", f"{name} ({cid})")
+            return ("Channel", cid)
+    return (label, val)
+
+
 def build_alert_rich(
     title: str,
     details: Sequence[Tuple[str, object]],
@@ -58,7 +88,8 @@ def build_alert_rich(
         KV_ROW("Time", CODE(ts)),
     ]
     for label, val in details:
-        rows.append(KV_ROW(label, CODE(val) if not hasattr(val, "write") else val))
+        disp_label, disp_val = _enrich_alert_detail(label, val)
+        rows.append(KV_ROW(disp_label, CODE(disp_val) if not hasattr(disp_val, "write") else disp_val))
 
     return MESSAGE(
         H(f"{icon} {title}", size=2),

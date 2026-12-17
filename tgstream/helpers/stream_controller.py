@@ -145,6 +145,9 @@ class StreamController:
         if cid not in self.playlist_managers:
             return False
 
+        pm = self.playlist_managers.get(cid)
+        ch_name = getattr(pm, "channel_name", None) or (ClientManager.channel_membership.get(cid) or {}).get("title") or ""
+
         await self.stop(cid)
 
         self.playlist_managers.pop(cid, None)
@@ -162,9 +165,10 @@ class StreamController:
             self._removed_env.add(cid)
         self._save_channels()
         LOGGER.info(f"[{cid}] 🗑 Channel removed and persisted")
+        ch_disp = f"{ch_name} ({cid})" if ch_name and str(ch_name) != str(cid) else cid
         schedule_log_alert(
             "Channel Removed",
-            [("Channel ID", cid)],
+            [("Channel", ch_disp)],
             level="INFO",
             key=f"remove:{cid}",
             cooldown=10.0,

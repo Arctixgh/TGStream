@@ -28,13 +28,26 @@ class TestRemoteAlerts(unittest.TestCase):
         Telegram.OWNER_ID = self._orig_owner
 
     def test_build_alert_rich_serializes(self):
-        rich = alerts.build_alert_rich(
-            "Segment Stall (>60s)",
-            [("Channel", -100123), ("Msg ID", 45)],
-            level="ERROR",
-        )
-        self.assertIsInstance(rich, types.InputRichMessage)
-        self.assertTrue(rich.write())
+        from tgstream import controller
+
+        orig_pm = controller.playlist_managers.get(-100123)
+        controller.playlist_managers[-100123] = SimpleNamespace(channel_name="Anime Stream")
+        try:
+            rich = alerts.build_alert_rich(
+                "Segment Stall (>60s)",
+                [("Channel", -100123), ("Msg ID", 45)],
+                level="ERROR",
+            )
+            self.assertIsInstance(rich, types.InputRichMessage)
+            self.assertTrue(rich.write())
+            tables = [b for b in rich.blocks if isinstance(b, types.InputRichBlockTable)]
+            rendered_cells = str([c.text for r in tables[0].rows for c in r])
+            self.assertIn("Anime Stream (-100123)", rendered_cells)
+        finally:
+            if orig_pm is None:
+                controller.playlist_managers.pop(-100123, None)
+            else:
+                controller.playlist_managers[-100123] = orig_pm
 
     def test_send_log_alert_targets_log_channel_and_respects_cooldown(self):
         Telegram.LOG_CHANNEL = -100999888

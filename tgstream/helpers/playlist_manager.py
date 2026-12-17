@@ -304,7 +304,7 @@ class PlaylistManager:
                     schedule_log_alert(
                         "Telegram FloodWait",
                         [
-                            ("Channel", self.channel_name or self.chat_id),
+                            ("Channel", f"{self.channel_name} ({self.chat_id})" if self.channel_name else self.chat_id),
                             ("Client", f"#{cid}"),
                             ("Wait", f"{e.value}s"),
                         ],
