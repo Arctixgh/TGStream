@@ -596,6 +596,126 @@
       .jump-row .jump-input { flex: 1 1 100%; width: 100%; }
       .jump-row button { flex: 1 1 0%; }
       .card { padding: 14px 12px; }
+      .modal-backdrop { align-items: flex-end; padding: 0; }
+      .modal-card {
+        max-width: 100%; max-height: 92vh; border-radius: 22px 22px 0 0;
+        border-left: none; border-right: none; border-bottom: none;
+        padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+      }
+      .modal-sheet-grab { display: block; }
+      #jm-search { font-size: 16px; min-height: 44px; }
+      .preview-split { grid-template-columns: minmax(0, 1fr); }
+      .modal-actions { flex-direction: column-reverse; }
+      .modal-actions > * { width: 100%; }
+      .modal-actions button { width: 100%; min-height: 44px; }
+      .id-pick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 120;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+      background: rgba(3, 7, 16, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto;
+      background: var(--surface-solid); border: 1px solid var(--border-hi);
+      border-radius: 20px; padding: 18px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 14px; min-width: 0;
+    }
+    .modal-sheet-grab {
+      display: none; width: 42px; height: 4px; border-radius: 999px;
+      background: var(--border-hi); margin: 0 auto 2px;
+    }
+    .jm-toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      padding: 10px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .jm-quick-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .id-pick-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
+      gap: 8px; max-height: 330px; overflow-y: auto; padding-right: 2px;
+    }
+    .id-pick-btn {
+      position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 4px;
+      padding: 9px 10px; min-height: 56px; border-radius: 12px; text-align: left;
+      background: var(--surface-2); border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .id-pick-btn:hover { border-color: var(--cyan); background: var(--surface-3); transform: translateY(-1px); }
+    .id-pick-btn.is-current {
+      border-color: var(--emerald);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(6, 182, 212, 0.12));
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
+    }
+    .id-pick-btn.is-next {
+      border-color: rgba(6, 182, 212, 0.55);
+      background: rgba(6, 182, 212, 0.10);
+    }
+    .id-pick-top {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      font-size: 0.65rem; color: var(--muted); font-weight: 700;
+    }
+    .id-pick-num { font-size: 0.88rem; font-weight: 800; color: var(--text); }
+    .id-pick-pill {
+      padding: 1px 6px; border-radius: 999px; font-size: 0.6rem; font-weight: 800;
+      background: rgba(16, 185, 129, 0.2); color: var(--emerald);
+    }
+    .id-pick-btn.is-next .id-pick-pill {
+      background: rgba(6, 182, 212, 0.2); color: var(--cyan);
+    }
+
+    .preview-split {
+      display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 14px; align-items: start;
+    }
+    .preview-cover-wrap {
+      width: 100%; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden;
+      background: radial-gradient(circle at center, rgba(6, 182, 212, 0.12), #070b14);
+      border: 1px solid var(--border-hi);
+      display: grid; place-items: center; position: relative;
+    }
+    .preview-cover-wrap img {
+      width: 100%; height: 100%; object-fit: contain; display: block; background: #060a12;
+    }
+    .cover-pill {
+      position: absolute; padding: 3px 8px; border-radius: 999px; font-size: 0.69rem; font-weight: 750;
+      background: rgba(7, 11, 22, 0.82); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(6px); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .cover-pill.tl { top: 8px; left: 8px; }
+    .cover-pill.bl { bottom: 8px; left: 8px; }
+    .cover-pill.br { bottom: 8px; right: 8px; color: var(--emerald); }
+    .preview-info-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .preview-filename {
+      font-size: 0.9rem; font-weight: 750; line-height: 1.35; color: var(--text);
+      overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border);
+      padding: 10px 12px; border-radius: 12px;
+    }
+    .preview-stats-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    }
+    .preview-stat {
+      padding: 9px 10px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .preview-stat-lbl {
+      font-size: 0.67rem; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--muted); font-weight: 700;
+    }
+    .preview-stat-val {
+      font-size: 0.83rem; font-weight: 750; margin-top: 3px; color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .preview-caption-box {
+      padding: 10px 12px; border-radius: 12px; background: var(--surface-2);
+      border-left: 3px solid var(--cyan); font-size: 0.78rem; color: var(--text-soft);
+      line-height: 1.42; overflow-wrap: anywhere;
+    }
+    .modal-actions {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding-top: 10px; border-top: 1px solid var(--border);
     }
   </style>
 </head>
@@ -971,6 +1091,60 @@
     </main>
   </div>
 
+  <div id="jump-modal" class="modal-backdrop" onclick="if (event.target === this) closeJumpModal()">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="jm-title">
+      <div class="modal-sheet-grab" aria-hidden="true"></div>
+      <div class="card-head" style="align-items:center">
+        <div style="min-width:0;flex:1 1 0%">
+          <div class="ch-title" id="jm-title">🎯 Select Video to Jump</div>
+          <div class="ch-sub" id="jm-sub">—</div>
+        </div>
+        <button type="button" class="mini-copy" onclick="closeJumpModal()" title="Close (Esc)">✖ Close</button>
+      </div>
+
+      <div id="jm-picker-view" style="display:none;flex-direction:column;gap:10px">
+        <div class="jm-toolbar">
+          <input id="jm-search" type="search" placeholder="Search Message ID..." oninput="loadJumpPage(0)" style="flex:1 1 170px" />
+          <div class="jm-quick-row">
+            <button type="button" class="chip-btn" id="jm-jump-cur-btn" style="display:none" onclick="previewQuickTrack('cur')">▶ Now</button>
+            <button type="button" class="chip-btn" id="jm-jump-next-btn" style="display:none" onclick="previewQuickTrack('next')">⏭ Next</button>
+            <span class="badge idle" id="jm-page-badge">Page 1/1</span>
+          </div>
+        </div>
+        <div id="jm-grid" class="id-pick-grid"></div>
+        <div class="modal-actions">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" id="jm-first-btn" onclick="loadJumpPage(0)" title="First Page">⏮</button>
+            <button type="button" id="jm-prev-btn" onclick="loadJumpPage(Math.max(0, jmOffset - 24))">⬅️ Prev</button>
+            <button type="button" id="jm-next-btn" onclick="loadJumpPage(jmOffset + 24)">➡️ Next</button>
+            <button type="button" id="jm-last-btn" onclick="loadJumpPage(Math.max(0, Math.floor((Math.max(1, jmTotal) - 1) / 24) * 24))" title="Last Page">⏭</button>
+          </div>
+          <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
+        </div>
+      </div>
+
+      <div id="jm-preview-view" style="display:none;flex-direction:column;gap:12px">
+        <div class="preview-split">
+          <div class="preview-cover-wrap" id="jm-cover-box">
+            <span class="ch-sub">Loading video cover…</span>
+          </div>
+          <div class="preview-info-col">
+            <div class="preview-filename" id="jm-file-name">—</div>
+            <div class="preview-stats-grid" id="jm-stats-grid"></div>
+          </div>
+        </div>
+        <div id="jm-caption" class="preview-caption-box" style="display:none"></div>
+        <div class="modal-actions">
+          <button type="button" id="jm-back-btn" onclick="backToJumpPicker()">⬅️ Back to IDs</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
+            <button type="button" class="btn-primary" id="jm-play-btn" onclick="playJumpPreview()">▶ Play It</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script src="/assets/common.js?v=__ASSET_VER__"></script>
@@ -1109,6 +1283,7 @@
             <div class="jump-row">
               <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID..." />
               <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">🎯 Jump</button>
+              <button type="button" onclick="openJumpBrowser(${ch.cid})" title="Browse Message IDs & Cover Preview">🎞 Browse</button>
               <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true)">💥 Reset</button>
               <button type="button" class="btn-danger" onclick="removeChannel(${ch.cid})">🗑 Remove</button>
             </div>
@@ -1248,8 +1423,205 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
-    async function jumpTo(cid, explicitId = null) {
+    let jmCid = null;
+    let jmOffset = 0;
+    let jmTotal = 0;
+    let jmSelectedMsgId = null;
+    let jmCurMsgId = null;
+    let jmNextMsgId = null;
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") closeJumpModal();
+    });
+
+    function fmtDurSec(sec) {
+      const s = Math.max(0, Math.floor(Number(sec || 0)));
+      if (!s) return "—";
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      const pad = n => String(n).padStart(2, "0");
+      return h ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+    }
+
+    function closeJumpModal() {
+      const modal = document.getElementById("jump-modal");
+      if (modal) modal.classList.remove("open");
+      jmSelectedMsgId = null;
+    }
+
+    function previewQuickTrack(which) {
+      const target = which === "next" ? jmNextMsgId : jmCurMsgId;
+      if (jmCid && target) previewJumpTrack(jmCid, target);
+    }
+
+    async function openJumpBrowser(cid) {
+      jmCid = cid;
+      jmOffset = 0;
+      jmSelectedMsgId = null;
+      const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
+      jmCurMsgId = chObj && chObj.player ? chObj.player.current_id : null;
+      jmNextMsgId = chObj && chObj.player ? chObj.player.next_id : null;
+
+      const curBtn = document.getElementById("jm-jump-cur-btn");
+      const nxtBtn = document.getElementById("jm-jump-next-btn");
+      if (curBtn) {
+        curBtn.style.display = jmCurMsgId ? "inline-flex" : "none";
+        if (jmCurMsgId) curBtn.textContent = `▶ Now (${jmCurMsgId})`;
+      }
+      if (nxtBtn) {
+        nxtBtn.style.display = jmNextMsgId ? "inline-flex" : "none";
+        if (jmNextMsgId) nxtBtn.textContent = `⏭ Next (${jmNextMsgId})`;
+      }
+
+      document.getElementById("jm-search").value = "";
+      document.getElementById("jm-picker-view").style.display = "flex";
+      document.getElementById("jm-preview-view").style.display = "none";
+      document.getElementById("jm-title").textContent = "🎯 Choose Message ID";
+      document.getElementById("jm-sub").textContent = `Channel ${cid} • Loading tracks…`;
+      document.getElementById("jump-modal").classList.add("open");
+
+      try {
+        const probe = await api(`/api/admin/channel/${cid}/playlist/items?offset=0&limit=1`);
+        const curIdx = Number(probe.current_index || 0);
+        const startOffset = Math.floor(curIdx / 24) * 24;
+        await loadJumpPage(startOffset);
+      } catch (e) {
+        await loadJumpPage(0);
+      }
+    }
+
+    async function loadJumpPage(offset = 0) {
+      if (!jmCid) return;
+      jmOffset = Math.max(0, offset);
+      const q = (document.getElementById("jm-search").value || "").trim();
+      const grid = document.getElementById("jm-grid");
+      grid.innerHTML = '<div class="ch-sub" style="grid-column:1/-1;padding:12px">Loading Message IDs…</div>';
+      try {
+        const data = await api(`/api/admin/channel/${jmCid}/playlist/items?offset=${jmOffset}&limit=24&q=${encodeURIComponent(q)}`);
+        jmTotal = Number(data.total || 0);
+        const totalPages = Math.max(1, Math.ceil(jmTotal / 24));
+        const curPage = Math.min(totalPages, Math.floor(jmOffset / 24) + 1);
+        document.getElementById("jm-title").textContent = "🎯 Choose Message ID";
+        document.getElementById("jm-sub").textContent = `${data.channel_name || jmCid} (${jmCid}) • ${jmTotal} track(s)`;
+        document.getElementById("jm-page-badge").textContent = `Page ${curPage}/${totalPages}`;
+        document.getElementById("jm-first-btn").disabled = jmOffset <= 0;
+        document.getElementById("jm-prev-btn").disabled = jmOffset <= 0;
+        document.getElementById("jm-next-btn").disabled = (jmOffset + 24) >= jmTotal;
+        document.getElementById("jm-last-btn").disabled = (jmOffset + 24) >= jmTotal;
+
+        if (!(data.items || []).length) {
+          grid.innerHTML = '<div class="ch-sub" style="grid-column:1/-1;padding:14px;text-align:center">No matching tracks found.</div>';
+          return;
+        }
+        grid.innerHTML = data.items.map(it => {
+          const cls = it.is_current ? "is-current" : (it.is_next ? "is-next" : "");
+          const pill = it.is_current ? '<span class="id-pick-pill">NOW</span>' : (it.is_next ? '<span class="id-pick-pill">NEXT</span>' : "");
+          return `
+            <button type="button" class="id-pick-btn ${cls}" onclick="previewJumpTrack(${jmCid}, ${it.msg_id})">
+              <div class="id-pick-top"><span>#${it.index}</span>${pill}</div>
+              <span class="id-pick-num">${it.is_current ? "▶ " : ""}${it.msg_id}</span>
+            </button>
+          `;
+        }).join("");
+      } catch (e) {
+        grid.innerHTML = `<div class="ch-sub" style="grid-column:1/-1;color:var(--rose)">❌ ${esc(e.message)}</div>`;
+      }
+    }
+
+    function backToJumpPicker() {
+      if (!jmCid) return closeJumpModal();
+      document.getElementById("jm-picker-view").style.display = "flex";
+      document.getElementById("jm-preview-view").style.display = "none";
+      loadJumpPage(jmOffset);
+    }
+
+    async function previewJumpTrack(cid, msgId) {
+      jmCid = cid;
+      jmSelectedMsgId = msgId;
+      document.getElementById("jump-modal").classList.add("open");
+      document.getElementById("jm-picker-view").style.display = "none";
+      document.getElementById("jm-preview-view").style.display = "flex";
+      document.getElementById("jm-title").textContent = `🎬 Track Preview • Msg ${msgId}`;
+      document.getElementById("jm-sub").textContent = `Channel ${cid} • Loading cover & metadata…`;
+
+      const coverBox = document.getElementById("jm-cover-box");
+      const nameBox = document.getElementById("jm-file-name");
+      const statsGrid = document.getElementById("jm-stats-grid");
+      const capBox = document.getElementById("jm-caption");
+      const playBtn = document.getElementById("jm-play-btn");
+      coverBox.innerHTML = '<span class="spinner" style="width:26px;height:26px;border-width:3px"></span>';
+      nameBox.textContent = `Loading Msg ${msgId}…`;
+      statsGrid.innerHTML = "";
+      capBox.style.display = "none";
+      playBtn.disabled = true;
+
+      try {
+        const res = await api(`/api/admin/channel/${cid}/message/${msgId}/preview`);
+        if (jmSelectedMsgId !== msgId) return;
+
+        const posTxt = res.index ? `Track #${res.index} / ${res.total}` : "Not in playlist";
+        document.getElementById("jm-sub").textContent = `${res.channel_name || cid} (${cid}) • ${posTxt}`;
+
+        const resStr = (res.width && res.height) ? `${res.width}×${res.height}` : "—";
+        const durStr = fmtDurSec(res.duration);
+        const sizeStr = res.file_size ? fmtBytes(res.file_size) : "Unknown";
+
+        if (res.has_thumb && res.thumb_url) {
+          coverBox.innerHTML = `
+            <img src="${esc(res.thumb_url)}" alt="Cover for ${msgId}" onerror="this.remove()" />
+            <span class="cover-pill tl">#${esc(msgId)}</span>
+            ${resStr !== "—" ? `<span class="cover-pill bl">${esc(resStr)}</span>` : ""}
+            ${durStr !== "—" ? `<span class="cover-pill br">⏱ ${esc(durStr)}</span>` : ""}
+          `;
+        } else {
+          coverBox.innerHTML = `
+            <span class="ch-sub">🎞 No cover / thumbnail available</span>
+            <span class="cover-pill tl">#${esc(msgId)}</span>
+            ${durStr !== "—" ? `<span class="cover-pill br">⏱ ${esc(durStr)}</span>` : ""}
+          `;
+        }
+
+        nameBox.textContent = res.file_name || `Message #${msgId}`;
+        statsGrid.innerHTML = `
+          <div class="preview-stat"><div class="preview-stat-lbl">File Size</div><div class="preview-stat-val">${esc(sizeStr)}</div></div>
+          <div class="preview-stat"><div class="preview-stat-lbl">Duration</div><div class="preview-stat-val">${esc(durStr)}</div></div>
+          <div class="preview-stat"><div class="preview-stat-lbl">Resolution</div><div class="preview-stat-val">${esc(resStr)}</div></div>
+          <div class="preview-stat"><div class="preview-stat-lbl">MIME Type</div><div class="preview-stat-val" title="${esc(res.mime_type || "—")}">${esc(res.mime_type || "—")}</div></div>
+        `;
+        if (res.caption) {
+          capBox.style.display = "block";
+          capBox.innerHTML = `<b style="color:var(--text)">Caption:</b> ${esc(res.caption)}`;
+        }
+        playBtn.disabled = !res.in_playlist;
+        playBtn.innerHTML = res.in_playlist ? "▶ Play It" : "⚠️ Not in Playlist";
+      } catch (e) {
+        coverBox.innerHTML = `<span class="ch-sub" style="color:var(--rose)">❌ ${esc(e.message)}</span>`;
+        nameBox.textContent = "Failed loading video details";
+      }
+    }
+
+    async function playJumpPreview() {
+      if (!jmCid || !jmSelectedMsgId) return;
+      const btn = document.getElementById("jm-play-btn");
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Switching…';
+      try {
+        await jumpTo(jmCid, jmSelectedMsgId, true);
+        closeJumpModal();
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = "▶ Play It";
+      }
+    }
+
+    async function jumpTo(cid, explicitId = null, skipPreview = false) {
       const inp = document.getElementById(`jump-${cid}`);
+      if (explicitId === null && !skipPreview) {
+        const typed = Number(inp ? inp.value : 0);
+        if (!typed) return openJumpBrowser(cid);
+        return previewJumpTrack(cid, typed);
+      }
       const msgId = explicitId !== null ? explicitId : Number(inp ? inp.value : 0);
       if (!msgId) return showToast("⚠️ Enter a valid message ID");
       try {
@@ -1294,7 +1666,8 @@
                   ${it.is_next ? '<span class="badge buffering">NEXT</span>' : ''}
                 </span>
                 <span style="display:flex;gap:6px">
-                  <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id})">▶ Play</button>
+                  <button type="button" onclick="previewJumpTrack(${cid}, ${it.msg_id})" title="Preview Cover & Details">👁 Details</button>
+                  <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id}, true)">▶ Play</button>
                   <button type="button" class="btn-danger" onclick="removePlaylistItem(${cid}, ${it.msg_id})">🗑</button>
                 </span>
               </div>

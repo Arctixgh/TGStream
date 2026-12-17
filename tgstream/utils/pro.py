@@ -20,6 +20,37 @@ def is_media(message):
     return next((getattr(message, attr) for attr in ["document", "photo", "video", "audio", "voice", "video_note", "sticker", "animation"] if getattr(message, attr)), None)
 
 
+def get_video_cover(message):
+    media = getattr(message, "video", None) or getattr(message, "document", None)
+    if not media:
+        return None
+    return (
+        getattr(media, "cover", None)
+        or getattr(media, "video_cover", None)
+        or getattr(message, "video_cover", None)
+    )
+
+
+def message_has_thumb(message) -> bool:
+    media = getattr(message, "video", None) or getattr(message, "document", None)
+    if not media:
+        return False
+    if get_video_cover(message):
+        return True
+    return bool(getattr(media, "thumbs", None))
+
+
+def get_thumb_download_target(message):
+    cover = get_video_cover(message)
+    if cover is not None:
+        return cover
+    media = getattr(message, "video", None) or getattr(message, "document", None)
+    thumbs = getattr(media, "thumbs", None) if media else None
+    if thumbs:
+        return thumbs[-1]
+    return None
+
+
 async def get_file_ids(client: Client, chat_id: int, message_id: int) -> Optional[FileId]:
     try:
         message = await client.get_messages(chat_id, message_id)

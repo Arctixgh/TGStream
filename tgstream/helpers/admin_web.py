@@ -5,7 +5,7 @@ from time import monotonic, time
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from tgstream import StartTime, __author__, __title__, __version__
@@ -14,6 +14,7 @@ from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
+from tgstream.utils.pro import get_thumb_download_target, is_media
 from tgstream.web import load_template
 
 LOGGER = get_logger("tgstream.admin_web")
@@ -424,12 +425,124 @@ async def admin_playlist_items(
         if not q.strip() or q.strip() in str(mid)
     ]
     total = len(items)
+    cur_idx = int(getattr(pm, "current_index", 0) or 0)
     return JSONResponse({
         "cid": cid,
+        "channel_name": getattr(pm, "channel_name", None) or str(cid),
+        "current_index": cur_idx,
         "total": total,
         "offset": offset,
         "items": items[offset : offset + limit],
     })
+
+
+async def _fetch_admin_channel_message(cid: int, msg_id: int):
+    candidates = []
+    for c in (ClientManager.bot, ClientManager.helper, *ClientManager.multi_clients.values()):
+        if c is not None and c not in candidates:
+            candidates.append(c)
+
+    for c in candidates:
+        try:
+            fetched = await c.get_messages(int(cid), int(msg_id))
+            if fetched and not getattr(fetched, "empty", False):
+                return fetched, c
+        except Exception:
+            continue
+    return None, None
+
+
+@admin_router.get("/api/admin/channel/{cid}/message/{msg_id}/preview")
+async def admin_channel_message_preview(
+    cid: int,
+    msg_id: int,
+    _: str = Depends(require_admin),
+):
+    pm = _get_pm(cid)
+    playlist = list(getattr(pm, "playlist", []) or [])
+    pos = (playlist.index(msg_id) + 1) if msg_id in playlist else 0
+    total = len(playlist)
+
+    msg, _ = await _fetch_admin_channel_message(cid, msg_id)
+    out = {
+        "ok": True,
+        "cid": cid,
+        "msg_id": msg_id,
+        "channel_name": getattr(pm, "channel_name", None) or str(cid),
+        "index": pos,
+        "total": total,
+        "in_playlist": msg_id in playlist,
+        "found": msg is not None,
+        "file_name": f"Message #{msg_id}",
+        "file_size": 0,
+        "duration": 0,
+        "width": 0,
+        "height": 0,
+        "mime_type": "",
+        "caption": "",
+        "has_thumb": False,
+        "thumb_url": "",
+    }
+    if msg is None:
+        return JSONResponse(out)
+
+    media = is_media(msg)
+    if media:
+        out["file_name"] = getattr(media, "file_name", None) or f"video_{cid}_{msg_id}.mp4"
+        out["file_size"] = int(getattr(media, "file_size", 0) or 0)
+        out["duration"] = int(getattr(media, "duration", 0) or 0)
+        out["width"] = int(getattr(media, "width", 0) or 0)
+        out["height"] = int(getattr(media, "height", 0) or 0)
+        out["mime_type"] = getattr(media, "mime_type", None) or "video/*"
+        target_obj = get_thumb_download_target(msg) or getattr(msg, "photo", None)
+        if target_obj is not None:
+            out["has_thumb"] = True
+            out["thumb_url"] = f"/api/admin/channel/{cid}/message/{msg_id}/thumb"
+
+    cap = getattr(msg, "caption", None) or ""
+    if cap:
+        cap = " ".join(str(cap).split())
+        out["caption"] = cap if len(cap) <= 300 else cap[:297] + "…"
+
+    return JSONResponse(out)
+
+
+@admin_router.get("/api/admin/channel/{cid}/message/{msg_id}/thumb")
+async def admin_channel_message_thumb(
+    cid: int,
+    msg_id: int,
+    _: str = Depends(require_admin),
+):
+    _get_pm(cid)
+    msg, dl_client = await _fetch_admin_channel_message(cid, msg_id)
+    if msg is None or dl_client is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    target_obj = get_thumb_download_target(msg) or getattr(msg, "photo", None)
+    thumb_id = getattr(target_obj, "file_id", None) if target_obj is not None else None
+    if not thumb_id and isinstance(target_obj, str):
+        thumb_id = target_obj
+    if not thumb_id or not hasattr(dl_client, "download_media"):
+        raise HTTPException(status_code=404, detail="Cover thumbnail unavailable")
+
+    try:
+        buf = await dl_client.download_media(thumb_id, in_memory=True)
+        if buf is None:
+            raise HTTPException(status_code=404, detail="Thumbnail empty")
+        raw_bytes = buf.getvalue() if hasattr(buf, "getvalue") else bytes(buf)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Thumbnail fetch failed: {e}")
+
+    if not raw_bytes:
+        raise HTTPException(status_code=404, detail="Thumbnail empty")
+
+    return Response(
+        content=raw_bytes,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
 
 
 @admin_router.delete("/api/admin/channel/{cid}/playlist/{msg_id}")

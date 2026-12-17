@@ -1,7 +1,12 @@
+import asyncio
 import os
 import re
+import tempfile
 from datetime import datetime
+from time import monotonic
+from pyrogram import filters
 from pyrogram.enums import ButtonStyle
+from pyrogram.handlers import MessageHandler
 from pyrogram.types import Message, CallbackQuery
 
 from tgstream import controller, handler_dict, timezone
@@ -9,7 +14,7 @@ from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button_build import ButtonBuilder
-from tgstream.utils.pro import new_task, SetInterval, event_handler
+from tgstream.utils.pro import new_task, SetInterval, event_handler, get_thumb_download_target, is_media
 from tgstream.utils.rich_styles import (
     B,
     BlockAlignment,
@@ -24,6 +29,7 @@ from tgstream.utils.rich_styles import (
     KV_ROW,
     MESSAGE,
     P,
+    PHOTO,
     PRE,
     QUOTE,
     RICH_BUTTON,
@@ -47,6 +53,10 @@ remote_intervals: dict = {}   # (chat_id, msg_id) → SetInterval  (per-channel 
 log_intervals: dict    = {}   # (chat_id, msg_id) → SetInterval  (live log viewer)
 log_states: dict       = {}   # (chat_id, msg_id) → (mode, page)
 confirm_locks: set     = set()   # (chat_id, msg_id) blocked during confirm dialogs
+jump_sessions: dict    = {}   # (chat_id, msg_id) → interactive jump state
+
+JUMP_TIMEOUT = 120
+JUMP_PER_PAGE = 12
 
 
 # ──────────────────────────────────────────
@@ -126,7 +136,7 @@ def state_icon(ctrl: dict, stream: dict) -> tuple[str, str]:
 # ──────────────────────────────────────────
 
 async def safe_edit(message, content, reply_markup=object):
-    await edit_rich(message, content, reply_markup=reply_markup)
+    return await edit_rich(message, content, reply_markup=reply_markup)
 
 
 # ──────────────────────────────────────────
@@ -459,6 +469,7 @@ def _cleanup_message(chat_id: int, msg_id: int):
     _cancel_interval(log_intervals, key)
     log_states.pop(key, None)
     confirm_locks.discard(key)
+    _cleanup_jump_session(key)
 
 
 # ──────────────────────────────────────────
@@ -538,92 +549,559 @@ async def confirm_action(client, query: CallbackQuery, action: str, cid: int) ->
 
 
 # ──────────────────────────────────────────
-#  Jump-to dialog
+#  Interactive Jump-to Picker & Preview
 # ──────────────────────────────────────────
 
-def _build_jump_rich(remaining: int):
-    return MESSAGE(
-        H("🎯 Jump To Message", size=2),
-        P(CONCAT("Send the ", B("Telegram Message ID"), " to jump to.")),
-        FOOTER(f"⏳ Timeout: {remaining}s"),
+def _unlink_quiet(path: str | None) -> None:
+    if path and os.path.exists(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _extract_uploaded_photo_file_id(edited_msg) -> str | None:
+    rt = getattr(edited_msg, "rich_text", None)
+    for blk in (getattr(rt, "blocks", None) or []):
+        photo = getattr(blk, "photo", None)
+        fid = getattr(photo, "file_id", None) if photo is not None else None
+        if fid:
+            return fid
+    return None
+
+
+def _cleanup_jump_session(key: tuple[int, int]) -> dict | None:
+    sess = jump_sessions.pop(key, None)
+    if not sess:
+        return None
+    _unlink_quiet(sess.get("thumb_path"))
+    handler = sess.get("msg_handler")
+    client = sess.get("client")
+    if handler and client:
+        try:
+            client.remove_handler(handler, group=-1)
+        except Exception:
+            pass
+    task = sess.get("watch_task")
+    cur_task = None
+    try:
+        cur_task = asyncio.current_task()
+    except RuntimeError:
+        pass
+    if task and not task.done() and task is not cur_task:
+        task.cancel()
+    return sess
+
+
+def _jump_remaining(sess: dict) -> int:
+    return max(0, int(sess["expires_at"] - monotonic()))
+
+
+def _build_jump_picker(cid: int, page: int, remaining: int):
+    pm = controller.playlist_managers.get(cid)
+    pl_player = controller.playlist_players.get(cid)
+    playlist = list(getattr(pm, "playlist", []) or [])
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 32)
+    cur_id = pl_player.get_current() if pl_player else None
+    cur_zero = int(pl_player.status().get("current_index", 0) or 0) if pl_player else int(getattr(pm, "current_index", 0) or 0)
+    cur_idx = (cur_zero + 1) if playlist else 0
+
+    total = len(playlist)
+    total_pages = max(1, (total + JUMP_PER_PAGE - 1) // JUMP_PER_PAGE)
+    page = max(0, min(page, total_pages - 1))
+    start = page * JUMP_PER_PAGE
+    slice_ids = playlist[start:start + JUMP_PER_PAGE]
+
+    rows = [
+        KV_ROW("Channel", CONCAT(B(ch_name), " ", CODE(cid))),
+        KV_ROW("Current", CODE(f"{cur_idx}/{total} (Msg {cur_id})" if cur_id else "None")),
+        KV_ROW("Browse", CODE(f"Page {page + 1}/{total_pages} • {total} track(s)")),
+    ]
+
+    if not slice_ids:
+        rich = MESSAGE(
+            H("🎯 Jump To Track", size=2),
+            TABLE("Playlist", rows, bordered=True, compact=True),
+            QUOTE("No videos found in this channel's playlist yet."),
+            FOOTER(f"⏳ Timeout: {remaining}s"),
+        )
+        btn = ButtonBuilder()
+        btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+        return rich, btn.build_menu(1)
+
+    rich = MESSAGE(
+        H("🎯 Choose Message ID", size=2),
+        TABLE("Playlist Overview", rows, bordered=True, striped=True, compact=True),
+        P("Tap a Message ID below to inspect its cover & video details (or type an ID directly):"),
+        FOOTER(f"⏳ Total timeout: {remaining}s"),
     )
+
+    btn = ButtonBuilder()
+    for mid in slice_ids:
+        is_cur = cur_id is not None and int(mid) == int(cur_id)
+        btn.data_button(
+            f"▶ {mid}" if is_cur else f"🎞 {mid}",
+            f"remote_jump_sel:{cid}:{mid}:{page}",
+            style=ButtonStyle.SUCCESS if is_cur else ButtonStyle.DEFAULT,
+        )
+
+    if page > 0:
+        btn.data_button("⬅️ Prev", f"remote_jump_page:{cid}:{page - 1}", "footer", style=ButtonStyle.PRIMARY)
+    if total_pages > 1:
+        btn.data_button(f"📄 {page + 1}/{total_pages}", f"remote_jump_noop:{cid}", "footer")
+    if page + 1 < total_pages:
+        btn.data_button("➡️ Next", f"remote_jump_page:{cid}:{page + 1}", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+
+    return rich, btn.build_menu(b_cols=3, f_cols=4)
+
+
+async def _fetch_video_preview(client, cid: int, target_id: int) -> dict:
+    """Fetch message metadata and cover thumbnail for a target playlist message."""
+    pm = controller.playlist_managers.get(cid)
+    playlist = list(getattr(pm, "playlist", []) or [])
+    pos = (playlist.index(target_id) + 1) if target_id in playlist else 0
+    total = len(playlist)
+
+    meta = {
+        "msg_id": target_id,
+        "pos_str": f"#{pos}/{total}" if pos else f"?/{total}",
+        "file_name": f"Message #{target_id}",
+        "file_size": "Unknown",
+        "duration": "—",
+        "resolution": "—",
+        "mime_type": "—",
+        "caption": "",
+        "thumb_path": None,
+        "found": False,
+    }
+
+    candidates = []
+    for c in (client, ClientManager.bot, ClientManager.helper, *ClientManager.multi_clients.values()):
+        if c is not None and c not in candidates:
+            candidates.append(c)
+
+    msg = None
+    dl_client = client
+    for c in candidates:
+        try:
+            fetched = await c.get_messages(int(cid), int(target_id))
+            if fetched and not getattr(fetched, "empty", False):
+                msg = fetched
+                dl_client = c
+                break
+        except Exception:
+            continue
+
+    if msg is None:
+        return meta
+
+    meta["found"] = True
+    media = is_media(msg)
+    if media:
+        meta["file_name"] = getattr(media, "file_name", None) or f"video_{cid}_{target_id}.mp4"
+        size_val = getattr(media, "file_size", 0) or 0
+        meta["file_size"] = fmt_size(size_val) if size_val else "Unknown"
+        dur_val = getattr(media, "duration", 0) or 0
+        meta["duration"] = fmt_duration(dur_val) if dur_val else "—"
+        w = getattr(media, "width", 0) or 0
+        h = getattr(media, "height", 0) or 0
+        if w and h:
+            meta["resolution"] = f"{w}×{h}"
+        meta["mime_type"] = getattr(media, "mime_type", None) or "video/*"
+
+        target_obj = get_thumb_download_target(msg) or getattr(msg, "photo", None)
+        thumb_id = getattr(target_obj, "file_id", None) if target_obj is not None else None
+        if not thumb_id and isinstance(target_obj, str):
+            thumb_id = target_obj
+        if thumb_id and hasattr(dl_client, "download_media"):
+            tmp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(prefix="tg_cover_", suffix=".jpg", delete=False) as tf:
+                    tmp_path = tf.name
+                saved = await dl_client.download_media(thumb_id, file_name=tmp_path)
+                if saved and os.path.isfile(saved) and os.path.getsize(saved) > 0:
+                    meta["thumb_path"] = saved
+                elif tmp_path and os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
+            except Exception:
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+
+    cap = getattr(msg, "caption", None) or ""
+    if cap:
+        cap = " ".join(str(cap).split())
+        meta["caption"] = cap if len(cap) <= 180 else cap[:177] + "…"
+
+    return meta
+
+
+def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaining: int, include_photo: bool = True):
+    pm = controller.playlist_managers.get(cid)
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
+
+    blocks = []
+    cover_ref = meta.get("cover_photo_ref") or meta.get("thumb_path")
+    if include_photo and cover_ref:
+        blocks.append(PHOTO(cover_ref, caption=fmt_name(meta["file_name"], 64)))
+
+    rows = [
+        KV_ROW("Channel", ch_name),
+        KV_ROW("Message ID", CODE(f"{target_id} ({meta['pos_str']})")),
+        KV_ROW("File Name", CODE(fmt_name(meta["file_name"], 56))),
+        KV_ROW("File Size", CODE(meta["file_size"])),
+        KV_ROW("Duration", CODE(meta["duration"])),
+        KV_ROW("Resolution", CODE(meta["resolution"])),
+        KV_ROW("MIME Type", CODE(meta["mime_type"])),
+    ]
+
+    blocks.append(H(f"🎬 Video Details • Msg {target_id}", size=2))
+    blocks.append(TABLE("Selected Track", rows, bordered=True, striped=True, compact=True))
+    if meta.get("caption"):
+        blocks.append(QUOTE(meta["caption"], credit=f"Caption • Msg {target_id}"))
+    if not meta.get("found"):
+        blocks.append(P(I("⚠️ Metadata/cover unavailable from Telegram; you can still attempt to play it.")))
+    blocks.append(FOOTER(f"Tap ▶ Play It to switch immediately • Timeout: {remaining}s"))
+
+    btn = ButtonBuilder()
+    btn.data_button("▶ Play It", f"remote_jump_play:{cid}:{target_id}", style=ButtonStyle.SUCCESS)
+    btn.data_button("⬅️ Back to IDs", f"remote_jump_page:{cid}:{page}", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+    return MESSAGE(*blocks), btn.build_menu(b_cols=1, f_cols=2)
+
+
+async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, target_id: int, page: int) -> None:
+    sess = jump_sessions.get(key)
+    if not sess:
+        return
+    remaining = _jump_remaining(sess)
+    if remaining <= 0:
+        return
+
+    sess["version"] += 1
+    my_ver = sess["version"]
+    sess["loading"] = True
+    sess["last_tick"] = monotonic()
+    _unlink_quiet(sess.pop("thumb_path", None))
+    sess["preview_meta"] = None
+    sess["preview_has_photo"] = False
+    sess["selected_id"] = target_id
+    sess["page"] = page
+
+    async with sess["edit_lock"]:
+        if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
+            return
+        await safe_edit(
+            message,
+            MESSAGE(
+                H(f"⏳ Loading Msg {target_id}…", size=2),
+                P("Fetching cover thumbnail and video details…"),
+            ),
+            reply_markup=None,
+        )
+
+    meta = await _fetch_video_preview(client, cid, target_id)
+    if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
+        _unlink_quiet(meta.get("thumb_path"))
+        return
+
+    async with sess["edit_lock"]:
+        if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
+            _unlink_quiet(meta.get("thumb_path"))
+            return
+        remaining = _jump_remaining(sess)
+        if remaining <= 0:
+            _unlink_quiet(meta.get("thumb_path"))
+            return
+
+        used_photo = bool(meta.get("thumb_path"))
+        edited_msg = None
+        rich, markup = _build_jump_preview(cid, target_id, page, meta, remaining, include_photo=used_photo)
+        try:
+            edited_msg = await safe_edit(message, rich, reply_markup=markup)
+        except Exception:
+            if used_photo:
+                used_photo = False
+                rich_no_photo, markup = _build_jump_preview(cid, target_id, page, meta, remaining, include_photo=False)
+                edited_msg = await safe_edit(message, rich_no_photo, reply_markup=markup)
+
+        uploaded_fid = _extract_uploaded_photo_file_id(edited_msg) if used_photo else None
+        if uploaded_fid:
+            meta["cover_photo_ref"] = uploaded_fid
+            _unlink_quiet(meta.get("thumb_path"))
+            meta["thumb_path"] = None
+        elif used_photo and meta.get("thumb_path"):
+            sess["thumb_path"] = meta["thumb_path"]
+        else:
+            _unlink_quiet(meta.get("thumb_path"))
+            meta["thumb_path"] = None
+
+        sess["preview_meta"] = meta
+        sess["preview_has_photo"] = used_photo
+        sess["loading"] = False
+        sess["last_tick"] = monotonic()
+
+
+async def _jump_watcher(key: tuple[int, int]) -> None:
+    try:
+        while True:
+            await asyncio.sleep(1.0)
+            sess = jump_sessions.get(key)
+            if not sess:
+                return
+            now = monotonic()
+            rem = int(sess["expires_at"] - now)
+            if rem <= 0:
+                break
+            if sess.get("loading") or (now - sess.get("last_tick", 0.0)) < 5.0:
+                continue
+
+            snap_ver = sess["version"]
+            async with sess["edit_lock"]:
+                if jump_sessions.get(key) is not sess or sess["version"] != snap_ver or sess.get("loading"):
+                    continue
+                rem_now = _jump_remaining(sess)
+                if rem_now <= 0:
+                    break
+                try:
+                    sel_id = sess.get("selected_id")
+                    p_meta = sess.get("preview_meta")
+                    if sel_id is not None and p_meta:
+                        rich, markup = _build_jump_preview(
+                            sess["cid"],
+                            sel_id,
+                            sess["page"],
+                            p_meta,
+                            rem_now,
+                            include_photo=bool(sess.get("preview_has_photo")),
+                        )
+                    else:
+                        rich, markup = _build_jump_picker(sess["cid"], sess["page"], rem_now)
+                    await safe_edit(sess["message"], rich, reply_markup=markup)
+                except Exception:
+                    pass
+                sess["last_tick"] = monotonic()
+
+        sess = _cleanup_jump_session(key)
+        if not sess:
+            return
+        sess["version"] += 1
+        cid = sess["cid"]
+        was_auto = sess["was_auto"]
+        chat_id, msg_id = key
+        async with sess["edit_lock"]:
+            if was_auto and cid in controller.playlist_managers:
+                remote_intervals[key] = SetInterval(
+                    3, auto_update_remote,
+                    sess["client"], chat_id, msg_id, cid,
+                )
+            if cid in controller.playlist_managers:
+                auto = key in remote_intervals
+                text, markup = build_channel_page(cid, auto)
+                await safe_edit(sess["message"], text, reply_markup=markup)
+            else:
+                text, markup = build_dashboard()
+                await safe_edit(sess["message"], text, reply_markup=markup)
+    except asyncio.CancelledError:
+        return
+    except Exception:
+        _cleanup_jump_session(key)
 
 
 async def handle_jump(client, query: CallbackQuery, cid: int):
     chat_id  = query.message.chat.id
     msg_id   = query.message.id
     key      = (chat_id, msg_id)
-    was_auto = key in remote_intervals
+    prev     = _cleanup_jump_session(key)
+    was_auto = prev["was_auto"] if prev else (key in remote_intervals)
 
-    if was_auto:
+    if key in remote_intervals:
         _cancel_interval(remote_intervals, key)
 
-    await safe_edit(query.message, _build_jump_rich(30), reply_markup=None)
+    pl_player = controller.playlist_players.get(cid)
+    pm = controller.playlist_managers.get(cid)
+    playlist = list(getattr(pm, "playlist", []) or [])
+    cur_idx = int(pl_player.status().get("current_index", 0) or 0) if pl_player else int(getattr(pm, "current_index", 0) or 0)
+    initial_page = (cur_idx // JUMP_PER_PAGE) if playlist else 0
+    user_id = query.from_user.id if (query.from_user and not query.from_user.is_bot) else None
 
-    async def on_input(_, msg: Message):
+    async def on_typed_id(c, msg: Message):
+        active = jump_sessions.get(key)
+        if not active:
+            return
         try:
-            target = int(msg.text.strip())
+            target = int((msg.text or "").strip())
         except (ValueError, AttributeError):
             await reply_rich(
                 msg,
                 MESSAGE(
                     H("❌ Invalid ID", size=3),
-                    P("Please send a numeric message ID."),
+                    P("Please send a numeric message ID or tap a button above."),
                 ),
             )
-            handler_dict[msg.chat.id] = False
+            msg.stop_propagation()
             return
 
-        ok = controller.play_now(cid, target)
-        reply = (
-            _build_playback_action_rich(
-                "Jumped to Track",
-                "🎯",
-                cid,
-                f"Switched playback to msg_id {target}",
-                target_msg_id=target,
+        cur_pm = controller.playlist_managers.get(cid)
+        cur_pl = list(getattr(cur_pm, "playlist", []) or [])
+        if target not in cur_pl:
+            await reply_rich(
+                msg,
+                MESSAGE(
+                    H("❌ Track Not Found", size=2),
+                    QUOTE(CONCAT("Message ", CODE(target), " was not found in the playlist for ", CODE(cid), ".")),
+                ),
             )
-            if ok
-            else MESSAGE(
-                H("❌ Track Not Found", size=2),
-                QUOTE(CONCAT("Message ", CODE(target), " was not found in the playlist for ", CODE(cid), ".")),
-                FOOTER(f"Channel {cid} • TG Stream Control"),
+            msg.stop_propagation()
+            return
+
+        target_page = cur_pl.index(target) // JUMP_PER_PAGE
+        await _show_jump_preview(c, active["message"], key, cid, target, target_page)
+        msg.stop_propagation()
+
+    async def typed_filter(_, __, event):
+        if not jump_sessions.get(key):
+            return False
+        if not getattr(event, "text", None) or event.chat.id != chat_id:
+            return False
+        sender = event.from_user or event.sender_chat
+        if user_id and (not sender or sender.id != user_id):
+            return False
+        return True
+
+    msg_handler = None
+    if hasattr(client, "add_handler"):
+        msg_handler = MessageHandler(on_typed_id, filters=filters.create(typed_filter))
+        client.add_handler(msg_handler, group=-1)
+
+    sess = {
+        "cid": cid,
+        "page": initial_page,
+        "selected_id": None,
+        "preview_meta": None,
+        "preview_has_photo": False,
+        "loading": False,
+        "version": 0,
+        "last_tick": monotonic(),
+        "edit_lock": asyncio.Lock(),
+        "expires_at": monotonic() + JUMP_TIMEOUT,
+        "was_auto": was_auto,
+        "user_id": user_id,
+        "client": client,
+        "message": query.message,
+        "msg_handler": msg_handler,
+        "watch_task": None,
+    }
+    jump_sessions[key] = sess
+
+    async with sess["edit_lock"]:
+        rich, markup = _build_jump_picker(cid, initial_page, JUMP_TIMEOUT)
+        await safe_edit(query.message, rich, reply_markup=markup)
+        sess["last_tick"] = monotonic()
+
+    sess["watch_task"] = asyncio.create_task(_jump_watcher(key))
+
+
+async def handle_jump_page(client, query: CallbackQuery, cid: int, page: int):
+    chat_id = query.message.chat.id
+    msg_id = query.message.id
+    key = (chat_id, msg_id)
+    sess = jump_sessions.get(key)
+    if not sess:
+        return await handle_jump(client, query, cid)
+
+    rem = _jump_remaining(sess)
+    if rem <= 0:
+        return await handle_jump_cancel(client, query, cid)
+
+    sess["version"] += 1
+    my_ver = sess["version"]
+    sess["loading"] = False
+    _unlink_quiet(sess.pop("thumb_path", None))
+    sess["preview_meta"] = None
+    sess["preview_has_photo"] = False
+    sess["selected_id"] = None
+    sess["page"] = max(0, page)
+    sess["last_tick"] = monotonic()
+
+    async with sess["edit_lock"]:
+        if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
+            return
+        rem_now = _jump_remaining(sess)
+        if rem_now <= 0:
+            return await handle_jump_cancel(client, query, cid)
+        rich, markup = _build_jump_picker(cid, sess["page"], rem_now)
+        await safe_edit(query.message, rich, reply_markup=markup)
+        sess["last_tick"] = monotonic()
+
+
+async def handle_jump_select(client, query: CallbackQuery, cid: int, target_id: int, page: int):
+    chat_id = query.message.chat.id
+    msg_id = query.message.id
+    key = (chat_id, msg_id)
+    if key not in jump_sessions:
+        await handle_jump(client, query, cid)
+    await _show_jump_preview(client, query.message, key, cid, target_id, page)
+
+
+async def handle_jump_play(client, query: CallbackQuery, cid: int, target_id: int):
+    chat_id = query.message.chat.id
+    msg_id = query.message.id
+    key = (chat_id, msg_id)
+    sess = _cleanup_jump_session(key)
+    if sess:
+        sess["version"] += 1
+    was_auto = sess["was_auto"] if sess else (key in remote_intervals)
+
+    ok = controller.play_now(cid, target_id)
+    lock = sess["edit_lock"] if sess else asyncio.Lock()
+    async with lock:
+        if not ok:
+            await safe_edit(
+                query.message,
+                MESSAGE(
+                    H("❌ Track Not Found", size=2),
+                    QUOTE(CONCAT("Message ", CODE(target_id), " was not found in the playlist for ", CODE(cid), ".")),
+                    FOOTER(f"Channel {cid} • TG Stream Control"),
+                ),
+                reply_markup=None,
             )
-        )
-        await reply_rich(msg, reply)
-        handler_dict[msg.chat.id] = False
+            return
 
-    async def on_timer(remaining: int):
-        await safe_edit(query.message, _build_jump_rich(remaining), reply_markup=None)
+        if was_auto:
+            remote_intervals[key] = SetInterval(
+                3, auto_update_remote,
+                client, chat_id, msg_id, cid,
+            )
 
-    async def on_timeout():
-        try:
-            auto = was_auto
-            text, markup = build_channel_page(cid, auto)
-            await safe_edit(query.message, text, reply_markup=markup)
-        except Exception:
-            pass
+        auto = key in remote_intervals
+        text, markup = build_channel_page(cid, auto)
+        await safe_edit(query.message, text, reply_markup=markup)
 
-    await event_handler(
-        client=client,
-        query=query,
-        pfunc=on_input,
-        rfunc=on_timeout,
-        text=True,
-        allow_callback=False,
-        timeout=30,
-        timer_callback=on_timer,
-    )
 
-    if was_auto:
-        remote_intervals[key] = SetInterval(
-            3, auto_update_remote,
-            client, chat_id, msg_id, cid,
-        )
+async def handle_jump_cancel(client, query: CallbackQuery, cid: int):
+    chat_id = query.message.chat.id
+    msg_id = query.message.id
+    key = (chat_id, msg_id)
+    sess = _cleanup_jump_session(key)
+    if sess:
+        sess["version"] += 1
+    was_auto = sess["was_auto"] if sess else (key in remote_intervals)
 
-    auto = key in remote_intervals
-    text, markup = build_channel_page(cid, auto)
-    await safe_edit(query.message, text, reply_markup=markup)
+    lock = sess["edit_lock"] if sess else asyncio.Lock()
+    async with lock:
+        if was_auto:
+            remote_intervals[key] = SetInterval(
+                3, auto_update_remote,
+                client, chat_id, msg_id, cid,
+            )
+
+        auto = key in remote_intervals
+        text, markup = build_channel_page(cid, auto)
+        await safe_edit(query.message, text, reply_markup=markup)
 
 
 # ──────────────────────────────────────────
@@ -1296,10 +1774,29 @@ async def control_callback(client, query: CallbackQuery):
         elif action == "reset":
             await controller.reset(cid)
 
-    # ── jump-to dialog ──────────────────────
+    # ── jump-to picker & preview ────────────
     elif data.startswith("remote_jump:"):
         cid = int(data.split(":")[1])
         return await handle_jump(client, query, cid)
+
+    elif data.startswith("remote_jump_page:"):
+        _, raw_cid, raw_page = data.split(":")
+        return await handle_jump_page(client, query, int(raw_cid), int(raw_page))
+
+    elif data.startswith("remote_jump_sel:"):
+        _, raw_cid, raw_mid, raw_page = data.split(":")
+        return await handle_jump_select(client, query, int(raw_cid), int(raw_mid), int(raw_page))
+
+    elif data.startswith("remote_jump_play:"):
+        _, raw_cid, raw_mid = data.split(":")
+        return await handle_jump_play(client, query, int(raw_cid), int(raw_mid))
+
+    elif data.startswith("remote_jump_cancel:"):
+        cid = int(data.split(":")[1])
+        return await handle_jump_cancel(client, query, cid)
+
+    elif data.startswith("remote_jump_noop:"):
+        return
 
     else:
         return

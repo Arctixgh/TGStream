@@ -77,6 +77,34 @@ class TestWebAndAdmin(unittest.TestCase):
                         finally:
                             os.unlink(path)
 
+        # Also validate authenticated Admin Console HTML & inline JS syntax
+        cj = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        login_req = urllib.request.Request(
+            self.base + "/api/admin/login",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            data=json.dumps({"username": Telegram.ADMIN_USERNAME, "password": Telegram.ADMIN_PASSWORD}).encode(),
+        )
+        with opener.open(login_req) as r:
+            self.assertEqual(r.status, 200)
+        with opener.open(self.base + "/admin") as r:
+            self.assertEqual(r.status, 200)
+            console_html = r.read().decode("utf-8")
+            self.assertIn("Admin Console", console_html)
+            self.assertNotRegex(console_html, r"__[A-Z0-9_]+__")
+            for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", console_html):
+                if not js.strip():
+                    continue
+                with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+                    tf.write(js)
+                    path = tf.name
+                try:
+                    res = subprocess.run([node, "--check", path], capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                finally:
+                    os.unlink(path)
+
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(self.base + "/assets/..%2Fconfig.py")
         self.assertIn(ctx.exception.code, (400, 404))

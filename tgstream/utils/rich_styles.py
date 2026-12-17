@@ -207,6 +207,22 @@ def PRE(text, language="text"):
     return types.InputRichBlockPreformatted(text=_BLOCK_TEXT(text), language=language)
 
 
+def PHOTO(photo, caption=None, has_spoiler=None, url=None):
+    if isinstance(photo, int):
+        return types.InputRichBlockPhoto(
+            photo_id=photo,
+            caption=_BLOCK_TEXT(caption) if caption is not None else None,
+            has_spoiler=has_spoiler,
+            url=url,
+        )
+    return types.InputRichBlockPhoto(
+        photo=photo,
+        caption=_BLOCK_TEXT(caption) if caption is not None else None,
+        has_spoiler=has_spoiler,
+        url=url,
+    )
+
+
 def DIVIDER():
     return types.InputRichBlockDivider()
 
