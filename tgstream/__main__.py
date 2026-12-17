@@ -16,7 +16,7 @@ from . import (
     controller,
 )
 
-from tgstream.logger import banner_bar, get_logger
+from tgstream.logger import banner_bar, get_logger, reset_log_file
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.helpers.web_server import start_web_server, stop_web_server
@@ -32,6 +32,7 @@ LOGGER = get_logger("tgstream.main")
 
 
 async def start_services() -> None:
+    reset_log_file()
     bar = banner_bar()
     LOGGER.info(bar)
     LOGGER.info(f"{__title__} {__version__}")

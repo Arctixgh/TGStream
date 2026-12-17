@@ -1,4 +1,5 @@
 import logging
+import os
 import shutil
 import sys
 from datetime import datetime
@@ -116,9 +117,9 @@ _console_formatter = ConsoleAdaptiveFormatter()
 
 _file_handler = RotatingFileHandler(
     "log.txt",
-    mode="w",
+    mode="a",
     maxBytes=5 * 1024 * 1024,
-    backupCount=2,
+    backupCount=1,
     encoding="utf-8",
 )
 _file_handler.setFormatter(_formatter)
@@ -140,6 +141,28 @@ getLogger("asyncio").setLevel(ERROR)
 getLogger("uvicorn").setLevel(ERROR)
 getLogger("uvicorn.error").setLevel(ERROR)
 getLogger("uvicorn.access").setLevel(ERROR)
+
+
+def reset_log_file(handler: RotatingFileHandler | None = None) -> None:
+    """Truncate the log file and remove stale backups for a fresh run."""
+    target = handler or _file_handler
+    target.acquire()
+    try:
+        if target.stream is not None:
+            target.stream.close()
+            target.stream = None
+        with open(target.baseFilename, "w", encoding=target.encoding or "utf-8"):
+            pass
+        for i in range(1, max(1, target.backupCount) + 1):
+            backup = f"{target.baseFilename}.{i}"
+            if os.path.exists(backup):
+                try:
+                    os.remove(backup)
+                except OSError:
+                    pass
+        target.stream = target._open()
+    finally:
+        target.release()
 
 
 def get_logger(name: str) -> Logger:
