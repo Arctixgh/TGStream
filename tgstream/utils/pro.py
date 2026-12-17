@@ -1,0 +1,267 @@
+import asyncio
+from time import time
+from asyncio import sleep as asleep
+from pyrogram.file_id import FileId
+from traceback import format_exc
+from tgstream.logger import get_logger
+from pyrogram import Client, enums, raw, filters
+from pyrogram.handlers import MessageHandler, CallbackQueryHandler
+from pyrogram.errors import MessageIdInvalid
+from pyrogram.errors import MessageNotModified
+from tgstream.helpers.tgstream_client import ClientManager
+from typing import Optional
+from functools import wraps
+
+
+LOGGER = get_logger("tgstream.utils.pro")
+
+def is_media(message):
+    return next((getattr(message, attr) for attr in ["document", "photo", "video", "audio", "voice", "video_note", "sticker", "animation"] if getattr(message, attr)), None)
+
+
+async def get_file_ids(client: Client, chat_id: int, message_id: int) -> Optional[FileId]:
+    try:
+        message = await client.get_messages(chat_id, message_id)
+        if message.empty:
+            raise FIleNotFound("Message not found or empty")
+        
+        if media := is_media(message):
+            file_id_obj = FileId.decode(media.file_id)
+            file_unique_id = media.file_unique_id
+            
+            setattr(file_id_obj, 'file_name', getattr(media, 'file_name', ''))
+            setattr(file_id_obj, 'file_size', getattr(media, 'file_size', 0))
+            setattr(file_id_obj, 'mime_type', getattr(media, 'mime_type', ''))
+            setattr(file_id_obj, 'unique_id', file_unique_id)
+            
+            return file_id_obj
+        else:
+            raise FIleNotFound("No supported media found in message")
+    except Exception as e:
+        LOGGER.error(f"Error getting file IDs: {e}")
+        raise
+    
+
+
+    
+class InvalidHash(Exception):
+    message = 'Invalid hash!'
+
+
+class FIleNotFound(Exception):
+    message = 'File not found!'
+    
+    
+def new_task(func):
+    @wraps(func)
+    async def wrapper(*args, **kwargs):
+        from tgstream import loop
+        loop.create_task(func(*args, **kwargs))
+    return wrapper
+
+
+
+async def event_handler(
+    client,
+    query,
+    pfunc,
+    rfunc,
+    *,
+    text=True,
+    photo=False,
+    video=False,
+    document=False,
+    media=False,
+    allow_callback=True,
+    timeout=60,
+    timer_callback=None,
+    user_id=None,
+):
+    chat_id = query.message.chat.id if hasattr(query, "message") else query.chat.id
+
+    if user_id is None:
+        if hasattr(query, "from_user") and query.from_user and not query.from_user.is_bot:
+            user_id = query.from_user.id
+        elif hasattr(query, "message") and query.message.from_user and not query.message.from_user.is_bot:
+            user_id = query.message.from_user.id
+
+    from tgstream import handler_dict
+    state_key = (id(client), chat_id)
+    handler_dict[state_key] = True
+    # Keep chat_id key synced for legacy callbacks that set handler_dict[chat_id] = False
+    handler_dict[chat_id] = True
+    start_time = update_time = time()
+    handlers = []
+
+    async def message_filter(_, __, event):
+        user = event.from_user or event.sender_chat
+
+        if not user or event.chat.id != chat_id:
+            return False
+
+        if user_id and user.id != user_id:
+            return False
+
+        if text and event.text:
+            return True
+        if media and is_media(event):
+            return True
+        if photo and event.photo:
+            return True
+        if video and event.video:
+            return True
+        if document and event.document:
+            return True
+
+        return False
+
+    async def message_wrapper(c, m):
+        try:
+            await pfunc(c, m)
+        finally:
+            if not handler_dict.get(chat_id):
+                handler_dict[state_key] = False
+        m.stop_propagation()
+
+    handlers.append(
+        client.add_handler(
+            MessageHandler(message_wrapper, filters=filters.create(message_filter)),
+            group=-1,
+        )
+    )
+
+    if allow_callback:
+        async def callback_filter(_, __, cb):
+            if cb.message.chat.id != chat_id:
+                return False
+            if user_id and cb.from_user.id != user_id:
+                return False
+            return True
+
+        async def callback_wrapper(c, cb):
+            try:
+                await cb.answer()
+            except Exception:
+                pass
+            try:
+                await pfunc(c, cb)
+            finally:
+                if not handler_dict.get(chat_id):
+                    handler_dict[state_key] = False
+            cb.stop_propagation()
+
+        handlers.append(
+            client.add_handler(
+                CallbackQueryHandler(
+                    callback_wrapper,
+                    filters=filters.create(callback_filter)
+                ),
+                group=-1,
+            )
+        )
+
+    while handler_dict.get(state_key) and handler_dict.get(chat_id):
+        await asleep(0.5)
+
+        if time() - start_time > timeout:
+            handler_dict[state_key] = False
+            handler_dict[chat_id] = False
+            await rfunc()
+            break
+        elif time() - update_time > 8 and handler_dict.get(state_key) and handler_dict.get(chat_id):
+            update_time = time()
+            try:
+                remaining = int(timeout - (time() - start_time))
+                if remaining < 0:
+                    remaining = 0
+
+                if timer_callback is not None:
+                    await timer_callback(remaining)
+                    continue
+
+                if hasattr(query, "message"):
+                    chat_id = query.message.chat.id
+                    msg_id = query.message.id
+                else:
+                    chat_id = query.chat.id
+                    msg_id = query.id
+
+                msg = await client.get_messages(chat_id, msg_id)
+                if getattr(msg, "rich_message", None):
+                    continue
+
+                existing = msg.text or ""
+                if "⏳" in existing:
+                    base_text = existing.rsplit("⏳", 1)[0].rstrip()
+                else:
+                    base_text = existing.rstrip()
+
+                new_text = f"{base_text}\n\n⏳ <b>{remaining}s remaining...</b>"
+
+                await msg.edit_text(
+                    new_text,
+                    reply_markup=msg.reply_markup
+                )
+            except (MessageNotModified, MessageIdInvalid):
+                pass
+            except Exception as e:
+                LOGGER.error(f"Timer update error: {e}")
+
+    for h in handlers:
+        try:
+            client.remove_handler(*h)
+        except Exception:
+            pass
+    
+
+
+class SetInterval:
+    """
+    A class to mimic JavaScript's setInterval functionality, running a
+    specified action at regular intervals.
+    """
+
+    _instances: set = set()
+
+    def __init__(self, interval, action, *args, **kwargs):
+        """
+        Initializes the SetInterval timer.
+
+        Args:
+            interval: The time interval in seconds between executions.
+            action: The awaitable function to execute.
+            *args: Arguments to pass to the action.
+            **kwargs: Keyword arguments to pass to the action.
+        """
+        self.interval = interval
+        self.action = action
+        from tgstream import loop
+        SetInterval._instances.add(self)
+        self.task = loop.create_task(self._set_interval(*args, **kwargs))
+
+    async def _set_interval(self, *args, **kwargs):
+        """The internal coroutine that runs the action periodically."""
+        try:
+            while True:
+                await asleep(self.interval)
+                try:
+                    await self.action(*args, **kwargs)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    LOGGER.debug(f"SetInterval action error: {exc}")
+        finally:
+            SetInterval._instances.discard(self)
+
+    def cancel(self):
+        """Cancels the scheduled execution of the action."""
+        SetInterval._instances.discard(self)
+        if self.task and not self.task.done():
+            self.task.cancel()
+
+    @classmethod
+    def cancel_all(cls):
+        """Cancel all active SetInterval timers across the application."""
+        for inst in list(cls._instances):
+            inst.cancel()
+        cls._instances.clear()

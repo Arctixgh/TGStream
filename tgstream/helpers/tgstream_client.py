@@ -1,0 +1,310 @@
+from __future__ import annotations
+
+import asyncio
+from asyncio import gather, sleep
+from typing import AsyncGenerator, Dict, Optional, Union
+
+from pyrogram import Client, enums, types
+from pyrogram.errors import (
+    AccessTokenExpired,
+    AuthKeyUnregistered,
+    FloodWait,
+    SessionRevoked,
+    UserDeactivated,
+    UserDeactivatedBan,
+)
+
+from tgstream.config import Telegram
+from tgstream.logger import get_logger
+
+LOGGER = get_logger("tgstream.client")
+
+
+_BASE_KWARGS: Dict = dict(
+    parse_mode=enums.ParseMode.HTML,
+    workers=Telegram.WORKERS,
+    sleep_threshold=Telegram.SLEEP_THRESHOLD,
+    max_concurrent_transmissions=Telegram.MAX_CONCURRENT_TRANSMISSIONS,
+)
+
+
+class LiveTgClient(Client):
+    async def iter_messages(
+        self,
+        chat_id: Union[int, str],
+        limit: int,
+        offset: int = 0,
+        stop_on_empty_batch: bool = False,
+    ) -> AsyncGenerator[types.Message, None]:
+        current = offset
+        saw_any = False
+        while current < limit:
+            chunk = min(200, limit - current)
+            ids = list(range(current, current + chunk))
+            messages = await self.get_messages(chat_id, ids, replies=0)
+
+            non_empty = 0
+            for msg in messages:
+                if msg:
+                    if not getattr(msg, "empty", False):
+                        non_empty += 1
+                        saw_any = True
+                    yield msg
+
+            if stop_on_empty_batch and saw_any and non_empty == 0:
+                break
+
+            current += chunk
+
+
+class TokenParser:
+    @staticmethod
+    def parse_from_config() -> Dict[int, str]:
+        tokens: Dict[int, str] = {}
+
+        for key, value in vars(Telegram).items():
+            if key.startswith("MULTI_TOKEN") and value:
+                try:
+                    index = int(key.removeprefix("MULTI_TOKEN"))
+                    tokens[index] = value
+                except ValueError:
+                    LOGGER.info_debug("Skipping invalid token key", key=key)
+
+        return dict(sorted(tokens.items()))
+
+
+class ClientManager:
+    bot: Optional[Client] = None
+    user: Optional[Client] = None
+    helper: Optional[LiveTgClient] = None
+
+    multi_clients: Dict[int, LiveTgClient] = {}
+    work_loads: Dict[int, int] = {}
+    client_dc_map: Dict[int, int] = {}
+
+    BNAME: Optional[str] = None
+    ID: Optional[int] = None
+    HNAME: Optional[str] = None
+
+    _lock: asyncio.Lock = asyncio.Lock()
+
+    @classmethod
+    def _make_live_client(cls, name: str, bot_token: str, **extra) -> LiveTgClient:
+        return LiveTgClient(
+            f"session/{name}",
+            api_id=Telegram.API_ID,
+            api_hash=Telegram.API_HASH,
+            bot_token=bot_token,
+            **_BASE_KWARGS,
+            **extra,
+        )
+
+    @classmethod
+    async def start(cls) -> None:
+        async with cls._lock:
+            if cls.bot:
+                return
+
+            cls.bot = Client(
+                "session/tgStream-Main",
+                api_id=Telegram.API_ID,
+                api_hash=Telegram.API_HASH,
+                bot_token=Telegram.BOT_TOKEN,
+                skip_updates=False,
+                **_BASE_KWARGS,
+            )
+
+            await cls.bot.start()
+            cls.BNAME = cls.bot.me.username
+            cls.ID = int(Telegram.BOT_TOKEN.split(":", 1)[0])
+
+            LOGGER.info_debug(
+                f"tgStream Bot started as @{cls.BNAME}",
+                username=cls.BNAME,
+                bot_id=cls.ID,
+            )
+
+            cls.helper = cls._make_live_client(
+                "tgStream-Helper",
+                Telegram.HELPER_BOT_TOKEN,
+            )
+
+            await cls.helper.start()
+            cls.HNAME = cls.helper.me.username if cls.helper.me else "Unknown"
+
+            LOGGER.info_debug(
+                f"tgStream Helper started as @{cls.HNAME}",
+                username=cls.HNAME,
+            )
+
+    @classmethod
+    def get_admin_link(cls) -> tuple[str, str]:
+        """Return (display_label, ID-based tg:// URL) for the bot admin/owner."""
+        if Telegram.OWNER_ID:
+            return str(Telegram.OWNER_ID), f"tg://openmessage?user_id={Telegram.OWNER_ID}"
+        return "Admin", "tg://resolve"
+
+    @classmethod
+    async def start_user(cls) -> None:
+        async with cls._lock:
+            if cls.user or not Telegram.USER_SESSION:
+                return
+
+            cls.user = Client(
+                "session/tgStream-User",
+                api_id=Telegram.API_ID,
+                api_hash=Telegram.API_HASH,
+                session_string=Telegram.USER_SESSION,
+                **_BASE_KWARGS,
+            )
+
+            await cls.user.start()
+
+            LOGGER.info_debug(
+                "User client started",
+                session_active=True,
+            )
+
+    @classmethod
+    async def start_multi_clients(cls) -> None:
+        tokens = TokenParser.parse_from_config()
+        if not tokens:
+            return
+
+        async def _start_one(cid: int, token: str) -> None:
+            try:
+                client = cls._make_live_client(f"tgStream-HBot{cid}", token, no_updates=True)
+                await client.start()
+                me = client.me
+
+                async with cls._lock:
+                    cls.multi_clients[cid] = client
+                    cls.work_loads[cid] = 0
+                    cls.client_dc_map[cid] = await client.storage.dc_id()
+
+                LOGGER.debug(f"Worker {cid} started | username={me.username or 'NoUsername'} cid={cid} dc={cls.client_dc_map[cid]}")
+
+            except (AccessTokenExpired, SessionRevoked, UserDeactivated, UserDeactivatedBan, AuthKeyUnregistered) as e:
+                LOGGER.warning(f"[Worker {cid}] Session/token invalid ({type(e).__name__}) — skipping")
+
+            except FloodWait as e:
+                LOGGER.warning(f"[Worker {cid}] FloodWait {e.value}s — retrying once")
+                await sleep(e.value)
+                await _start_one(cid, token)
+
+            except Exception as e:
+                LOGGER.warning(f"[Worker {cid}] Failed to start: {e}")
+
+        task = []
+
+        for cid, tok in tokens.items():
+            task.append(_start_one(cid, tok))
+            await sleep(0.5)
+
+        await gather(*task)
+
+        LOGGER.info_debug(
+            f"{len(cls.multi_clients)} Worker clients ready",
+            workers=sorted(cls.multi_clients.keys()),
+            total=len(cls.multi_clients),
+        )
+
+    @classmethod
+    async def stop(cls) -> None:
+        async with cls._lock:
+            stops = []
+
+            if cls.bot:
+                stops.append(cls.bot.stop())
+
+            if cls.helper:
+                stops.append(cls.helper.stop())
+
+            if cls.user:
+                stops.append(cls.user.stop())
+
+            for c in cls.multi_clients.values():
+                for dc, session in list(getattr(c, "media_sessions", {}).items()):
+                    stops.append(session.stop())
+                stops.append(c.stop())
+
+            if stops:
+                try:
+                    await asyncio.wait_for(
+                        gather(*stops, return_exceptions=True),
+                        timeout=8,
+                    )
+                except asyncio.TimeoutError:
+                    LOGGER.warning("Timed out waiting for some clients to stop")
+
+            total = len(cls.multi_clients)
+
+            cls.bot = cls.user = cls.helper = None
+            cls.multi_clients.clear()
+            cls.work_loads.clear()
+            cls.client_dc_map.clear()
+
+            LOGGER.info_debug(
+                "All clients stopped",
+                total_clients=total,
+            )
+
+    @classmethod
+    async def reload(cls) -> None:
+        async with cls._lock:
+            restarts = []
+
+            if cls.bot:
+                restarts.append(cls.bot.restart())
+
+            if cls.user:
+                restarts.append(cls.user.restart())
+
+            restarts.extend(c.restart() for c in cls.multi_clients.values())
+
+            if restarts:
+                await gather(*restarts, return_exceptions=True)
+
+            LOGGER.info_debug(
+                "All clients restarted",
+                total_clients=len(cls.multi_clients),
+            )
+
+    @classmethod
+    def get_least_loaded(cls) -> tuple[int, LiveTgClient]:
+        if not cls.multi_clients:
+            raise RuntimeError("No tgStream multi-clients available")
+
+        cid = min(cls.work_loads, key=cls.work_loads.__getitem__)
+        return cid, cls.multi_clients[cid]
+
+    @classmethod
+    def get_client_for_dc(cls, dc_id: int) -> tuple[int, LiveTgClient]:
+        for cid, client_dc in cls.client_dc_map.items():
+            if client_dc == dc_id and cid in cls.multi_clients:
+                return cid, cls.multi_clients[cid]
+
+        LOGGER.info_debug(
+            "No matching DC client found",
+            requested_dc=dc_id,
+        )
+
+        return cls.get_least_loaded()
+
+    @classmethod
+    def add_load(cls, cid: int):
+        cls.work_loads[cid] = cls.work_loads.get(cid, 0) + 1
+
+        LOGGER.debug(
+            f"Load added to client {cid} | "
+            f"load={cls.work_loads[cid]} total_load={sum(cls.work_loads.values())}"
+        )
+
+    @classmethod
+    def remove_load(cls, cid: int):
+        cls.work_loads[cid] = max(0, cls.work_loads.get(cid, 0) - 1)
+
+        LOGGER.debug(
+            f"Load removed from client {cid} | "
+            f"load={cls.work_loads[cid]} total_load={sum(cls.work_loads.values())}"
+        )

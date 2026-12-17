@@ -1,0 +1,40 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Virtual Environments
+myenv/
+venv/
+.venv/
+env/
+
+# Telegram Sessions & Runtime Data
+session/
+*.session
+*.session-journal
+playlist/
+hls/
+
+# Logs
+log.txt
+*.log
+*.log.*
+
+# Python Bytecode & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# IDE & OS Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

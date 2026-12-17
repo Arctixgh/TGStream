@@ -1,0 +1,319 @@
+from pyrogram import Client
+from pyrogram.enums import ButtonStyle
+from pyrogram.types import (
+    CallbackQuery,
+    InlineKeyboardMarkup,
+    Message,
+)
+from tgstream.utils.button import Button
+from tgstream.utils.pro import new_task
+from tgstream.utils.rich_styles import (
+    B,
+    CELL,
+    CODE,
+    CONCAT,
+    FOOTER,
+    H,
+    I,
+    KV_ROW,
+    MESSAGE,
+    P,
+    QUOTE,
+    ROW,
+    TABLE,
+    edit_rich,
+    reply_rich,
+)
+
+
+def _pm(channel_id: int):
+    from tgstream import controller
+    return controller.playlist_managers.get(channel_id)
+
+
+def _state_icon(state: str) -> str:
+    return {"scanning": "🔄", "idle": "🟢", "paused": "🟡", "stopped": "🔴"}.get(
+        state, "⚪"
+    )
+
+
+async def _safe_edit(msg, content, reply_markup=object) -> None:
+    await edit_rich(msg, content, reply_markup=reply_markup)
+
+
+def _panel_text(channel_id: int, pm):
+    s = pm.status()
+    icon = _state_icon(s["state"])
+    rows = [
+        KV_ROW("Channel ID", CODE(channel_id)),
+        KV_ROW("Name", CODE(s["channel_name"] or "Unknown")),
+        KV_ROW("State", CONCAT(icon, " ", B(s["state"]))),
+        KV_ROW("Videos", CODE(s["playlist_size"])),
+        KV_ROW("Latest ID", CODE(s["latest_id"])),
+        KV_ROW("Interval", CODE(f"{s['check_interval']}s")),
+    ]
+    if s.get("next_scan_in") is not None:
+        rows.append(KV_ROW("Next Scan", CODE(f"{s['next_scan_in']}s")))
+    rows.append(KV_ROW("Batch Size", CODE(s["batch_size"])))
+
+    return MESSAGE(
+        H(f"{icon} Playlist Control Panel", size=2),
+        TABLE("Playlist Details", rows, bordered=True, striped=True, compact=True),
+        FOOTER(f"Channel {channel_id} • Playlist Manager"),
+    )
+
+
+def _list_text():
+    from tgstream import controller
+    if not controller.playlist_managers:
+        return MESSAGE(
+            H("❌ No Channels Configured", size=2),
+            P(CONCAT("Add entries to ", CODE("CHANNELS"), " in ", CODE(".env"), " first.")),
+        )
+
+    rows = [ROW(CELL(B("Channel"), header=True), CELL(B("State"), header=True), CELL(B("Videos"), header=True))]
+    for cid, pm in controller.playlist_managers.items():
+        s = pm.status()
+        icon = _state_icon(s["state"])
+        ch_name = s.get("channel_name") or str(cid)
+        rows.append(ROW(
+            CELL(ch_name),
+            CELL(CONCAT(icon, " ", s["state"])),
+            CELL(CODE(s["playlist_size"])),
+        ))
+
+    return MESSAGE(
+        H("📡 Playlist Manager", size=2),
+        P("Select a channel below to manage its playlist:"),
+        TABLE("Configured Channels", rows, bordered=True, striped=True, compact=True),
+    )
+
+
+def _channel_list_keyboard() -> InlineKeyboardMarkup:
+    from tgstream import controller
+    buttons = []
+    for cid, pm in controller.playlist_managers.items():
+        s = pm.status()
+        icon = _state_icon(s["state"])
+        ch_name = s.get("channel_name") or str(cid)
+        label = f"{icon}  {ch_name}  ({s['state']} · {s['playlist_size']} vids)"
+        buttons.append([Button(label, callback_data=f"ppl|open|{cid}")])
+    buttons.append([Button("❌ Close", callback_data="ppl|close|0")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def _panel_keyboard(channel_id: int, pm) -> InlineKeyboardMarkup:
+    cid     = str(channel_id)
+    running = pm.running
+    paused  = pm._paused
+
+    start_lbl  = "▶️ Start ✓"  if running and not paused else "▶️ Start"
+    stop_lbl   = "🛑 Stop ✓"   if not running            else "🛑 Stop"
+    pause_lbl  = "⏸ Pause ✓"  if paused                 else "⏸ Pause"
+    resume_lbl = "▶ Resume"
+
+    return InlineKeyboardMarkup([
+        [
+            Button(start_lbl,    callback_data=f"ppl|start|{cid}", style=ButtonStyle.SUCCESS),
+            Button(stop_lbl,     callback_data=f"ppl|stop|{cid}", style=ButtonStyle.DANGER),
+            Button("🔄 Restart", callback_data=f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY),
+        ],
+        [
+            Button(pause_lbl,    callback_data=f"ppl|pause|{cid}", style=ButtonStyle.PRIMARY),
+            Button(resume_lbl,   callback_data=f"ppl|resume|{cid}", style=ButtonStyle.SUCCESS),
+            Button("🔍 Scan",    callback_data=f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY),
+        ],
+        [
+            Button("📊 Status",  callback_data=f"ppl|status|{cid}", style=ButtonStyle.PRIMARY),
+            Button("🧹 Clear",   callback_data=f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER),
+        ],
+        [
+            Button("⬅️ Back",    callback_data=f"ppl|back|{cid}", style=ButtonStyle.DANGER),
+            Button("❌ Close",   callback_data=f"ppl|close|{cid}", style=ButtonStyle.DANGER),
+        ],
+    ])
+
+
+def _confirm_keyboard(action: str, channel_id: int) -> InlineKeyboardMarkup:
+    cid = str(channel_id)
+    return InlineKeyboardMarkup([[
+        Button("✅ Yes, confirm", callback_data=f"ppl|{action}_yes|{cid}", style=ButtonStyle.SUCCESS),
+        Button("❌ Cancel",       callback_data=f"ppl|open|{cid}", style=ButtonStyle.DANGER),
+    ]])
+
+
+@new_task
+async def cmd_playlist_panel(_client: Client, message: Message):
+    await reply_rich(message, _list_text(), reply_markup=_channel_list_keyboard())
+
+
+@new_task
+async def playlist_panel_callback(_client: Client, cq: CallbackQuery):
+    parts = cq.data.split("|", 2)
+    if len(parts) != 3:
+        await cq.answer("⚠️ Malformed callback.", show_alert=True)
+        return
+
+    _, action, raw_cid = parts
+
+    try:
+        channel_id = int(raw_cid)
+    except ValueError:
+        await cq.answer("⚠️ Bad channel ID.", show_alert=True)
+        return
+
+    async def refresh_panel(toast: str = "", answered: bool = False) -> None:
+        pm = _pm(channel_id)
+        if pm is None:
+            if not answered:
+                await cq.answer("❌ Manager disappeared.", show_alert=True)
+            await _safe_edit(
+                cq.message,
+                MESSAGE(
+                    H("❌ Manager Not Found", size=3),
+                    P("Was the bot restarted?"),
+                ),
+                reply_markup=_channel_list_keyboard(),
+            )
+            return
+
+        if not answered:
+            await cq.answer(toast) if toast else await cq.answer()
+        await _safe_edit(
+            cq.message,
+            _panel_text(channel_id, pm),
+            reply_markup=_panel_keyboard(channel_id, pm),
+        )
+
+    def require_pm():
+        return _pm(channel_id)
+
+    if action == "open":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        await cq.answer()
+        await _safe_edit(
+            cq.message,
+            _panel_text(channel_id, pm),
+            reply_markup=_panel_keyboard(channel_id, pm),
+        )
+
+    elif action == "back":
+        await cq.answer()
+        await _safe_edit(
+            cq.message, _list_text(), reply_markup=_channel_list_keyboard()
+        )
+
+    elif action == "close":
+        await cq.answer("Panel closed.")
+        await cq.message.delete()
+
+    elif action == "start":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        if pm._paused:
+            await cq.answer("⏸ Manager is paused. Use Resume.", show_alert=True)
+            return
+        if pm.running:
+            await cq.answer("⚠️ Already running.", show_alert=False)
+            return
+        await cq.answer("⏳ Starting…")
+        await pm.start()
+        await refresh_panel(answered=True)
+
+    elif action == "stop":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        if not pm.running:
+            await cq.answer("⚠️ Already stopped.", show_alert=False)
+            return
+        await cq.answer("🛑 Stopping…")
+        await pm.stop()
+        await refresh_panel(answered=True)
+
+    elif action == "restart":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        await cq.answer("🔄 Restarting…")
+        await pm.restart()
+        await refresh_panel(answered=True)
+
+    elif action == "pause":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        if not pm.running:
+            await cq.answer("⚠️ Not running.", show_alert=False)
+            return
+        if pm._paused:
+            await cq.answer("⚠️ Already paused.", show_alert=False)
+            return
+        pm.pause()
+        await refresh_panel("⏸ Paused.")
+
+    elif action == "resume":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        if not pm._paused:
+            await cq.answer("⚠️ Not paused.", show_alert=False)
+            return
+        pm.resume()
+        await refresh_panel("▶ Resumed.")
+
+    elif action == "scan":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        if not pm.running:
+            await cq.answer("⚠️ Manager is stopped. Start it first.", show_alert=True)
+            return
+        if pm._paused:
+            await cq.answer("⏸ Manager is paused. Resume first.", show_alert=True)
+            return
+        pm.force_update()
+        await refresh_panel("🔍 Scan triggered.")
+
+    elif action == "status":
+        await refresh_panel()
+
+    elif action == "clear_ask":
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        count = len(pm.playlist)
+        await cq.answer()
+        await _safe_edit(
+            cq.message,
+            MESSAGE(
+                H("⚠️ Clear Playlist?", size=2),
+                QUOTE(CONCAT("Remove ", B(count), " video(s) from ", CODE(channel_id), "?")),
+            ),
+            reply_markup=_confirm_keyboard("clear", channel_id),
+        )
+
+    elif action == "clear_yes":
+        from tgstream import controller
+
+        pm = require_pm()
+        if pm is None:
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        pm.clear()
+        controller.skip(channel_id)
+        await refresh_panel("🧹 Cleared.")
+
+    else:
+        await cq.answer("❓ Unknown action.", show_alert=True)

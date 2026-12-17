@@ -1,0 +1,139 @@
+import asyncio
+import signal
+import pyrogram.utils
+from traceback import format_exc
+
+from pyrogram import idle
+
+from . import (
+    __version__,
+    __title__,
+    __author__,
+    __license__,
+    __copyright__,
+    # db,
+    loop,
+    controller,
+)
+
+from tgstream.logger import get_logger
+from tgstream.config import Telegram
+from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.helpers.web_server import start_web_server, stop_web_server
+from tgstream.helpers.command_handlers import add_handlers, register_bot_commands
+from tgstream.helpers.bootup import send_bootup_notification
+from tgstream.utils.pro import SetInterval
+
+
+pyrogram.utils.MIN_CHANNEL_ID = -1009147483647
+LOGGER = get_logger("tgstream.main")
+
+
+async def start_services() -> None:
+    LOGGER.info(f"{'=' * 52}")
+    LOGGER.info(f"{__title__} {__version__}")
+    LOGGER.info(f"Author: {__author__} | License: {__license__}")
+    LOGGER.info(f"{__copyright__}")
+    LOGGER.info(f"{'=' * 52}")
+
+    try:
+        await asyncio.sleep(1.2)
+
+        # 🔹 Start clients
+        await ClientManager.start()
+        await ClientManager.start_multi_clients()
+
+        # 🔹 Web server
+        loop.create_task(start_web_server())
+        await asyncio.sleep(1.2)
+        
+        add_handlers()
+        await register_bot_commands()
+
+        LOGGER.info_debug(
+            "All services started",
+            workers=len(ClientManager.multi_clients),
+            loads=ClientManager.work_loads,
+            dc_map=ClientManager.client_dc_map,
+        )
+        
+        
+        await controller.init_channels(Telegram.CHANNELS)
+
+        await controller.start()
+        await send_bootup_notification()
+
+        await idle()
+
+    except Exception:
+        LOGGER.error(f"Startup failed:\n{format_exc()}")
+
+
+async def stop_services() -> None:
+    # Prevent a second Ctrl+C from aborting cleanup mid-teardown
+    try:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except Exception:
+        pass
+
+    LOGGER.info_debug(
+        "Shutting down tgStream",
+        active_tasks=len(asyncio.all_tasks()),
+    )
+
+    try:
+        SetInterval.cancel_all()
+
+        if controller:
+            try:
+                await asyncio.wait_for(controller.stop(), timeout=10)
+            except asyncio.TimeoutError:
+                LOGGER.warning("Timed out stopping controller")
+
+        try:
+            await asyncio.wait_for(stop_web_server(), timeout=4)
+        except asyncio.TimeoutError:
+            LOGGER.warning("Timed out stopping web server")
+
+        try:
+            await asyncio.wait_for(ClientManager.stop(), timeout=10)
+        except asyncio.TimeoutError:
+            LOGGER.warning("Timed out stopping Telegram clients")
+
+        await asyncio.sleep(0.1)
+
+        pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        for task in pending:
+            task.cancel()
+
+        if pending:
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(*pending, return_exceptions=True),
+                    timeout=3,
+                )
+            except asyncio.TimeoutError:
+                LOGGER.warning("Some background tasks did not cancel in time")
+
+        LOGGER.info_debug(
+            "tgStream stopped cleanly.",
+            pending_tasks=len(asyncio.all_tasks()),
+        )
+
+    except Exception:
+        LOGGER.error(f"Shutdown error:\n{format_exc()}")
+        
+        
+if __name__ == "__main__":
+    try:
+        loop.run_until_complete(start_services())
+
+    except KeyboardInterrupt:
+        LOGGER.info("KeyboardInterrupt received.")
+
+    except Exception:
+        LOGGER.error(f"Unhandled exception:\n{format_exc()}")
+
+    finally:
+        loop.run_until_complete(stop_services())
+        loop.close()

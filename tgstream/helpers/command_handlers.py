@@ -1,0 +1,187 @@
+from pyrogram import filters, types
+from pyrogram.handlers import MessageHandler, CallbackQueryHandler
+
+from tgstream.handlers.start import (
+    start_handler_main,
+    start_handler_helper,
+    help_handler_main,
+    help_handler_helper,
+    help_callback,
+)
+
+from tgstream.handlers.speed import speed_test_cmd
+
+from tgstream.handlers.playlist import (
+    cmd_playlist_panel,
+    playlist_panel_callback,
+)
+
+from tgstream.handlers.ask import (
+    name_handler,
+    upload_handler,
+    confirm_handler,
+)
+
+from tgstream.handlers.status import (
+    status_cmd,
+    control_cmd,
+    streams_cmd,
+    pause_cmd,
+    resume_cmd,
+    next_cmd,
+    prev_cmd,
+    skip_cmd,
+    jump_cmd,
+    log_cmd,
+    log_callback,
+    status_callback,
+    control_callback,
+)
+
+from tgstream.handlers.load import (
+    load_handler,
+    refresh_handler,
+    toggle_auto_update,
+    close_load_handler,
+)
+
+from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.logger import get_logger
+from tgstream.utils.filter_code import CustomFilters
+
+LOGGER = get_logger("tgstream.commands")
+
+
+class BotCommands:
+    StartCommand = "start"
+    HelpCommand = "help"
+    PanelCommand = ["panel", "p"]
+    StatusCommand = ["status", "s"]
+    ControlCommand = ["control", "c"]
+    StreamsCommand = ["streams", "hls"]
+    PauseCommand = "pause"
+    ResumeCommand = "resume"
+    NextCommand = "next"
+    PrevCommand = "prev"
+    SkipCommand = "skip"
+    JumpCommand = "jump"
+    SpeedCommand = "speed"
+    LoadCommand = "load"
+    LogCommand = "log"
+    AskCommand = "ask"
+    UploadCommand = "upload"
+    ConfirmCommand = "confirm"
+
+
+def add_handlers():
+    main = ClientManager.bot
+    helper = ClientManager.helper
+
+    if not main or not helper:
+        raise RuntimeError("Clients not initialized yet")
+
+    command_handlers = {
+        # ── Main Bot (Playlist & Playback Control) ──
+        "start_main": (main, start_handler_main, BotCommands.StartCommand, filters.private),
+        "help_main": (main, help_handler_main, BotCommands.HelpCommand, filters.private),
+        "playlist_panel": (main, cmd_playlist_panel, BotCommands.PanelCommand, CustomFilters.authorized),
+        "status_main": (main, status_cmd, BotCommands.StatusCommand, CustomFilters.authorized),
+        "control_main": (main, control_cmd, BotCommands.ControlCommand, CustomFilters.authorized),
+        "streams_main": (main, streams_cmd, BotCommands.StreamsCommand, CustomFilters.authorized),
+        "pause_main": (main, pause_cmd, BotCommands.PauseCommand, CustomFilters.authorized),
+        "resume_main": (main, resume_cmd, BotCommands.ResumeCommand, CustomFilters.authorized),
+        "next_main": (main, next_cmd, BotCommands.NextCommand, CustomFilters.authorized),
+        "prev_main": (main, prev_cmd, BotCommands.PrevCommand, CustomFilters.authorized),
+        "skip_main": (main, skip_cmd, BotCommands.SkipCommand, CustomFilters.authorized),
+        "jump_main": (main, jump_cmd, BotCommands.JumpCommand, CustomFilters.authorized),
+
+        # ── Helper Bot (Worker & System Diagnostics) ─
+        "start_helper": (helper, start_handler_helper, BotCommands.StartCommand, filters.private),
+        "help_helper": (helper, help_handler_helper, BotCommands.HelpCommand, filters.private),
+        "load": (helper, load_handler, BotCommands.LoadCommand, CustomFilters.owner),
+        "speed": (helper, speed_test_cmd, BotCommands.SpeedCommand, CustomFilters.owner),
+        "log": (helper, log_cmd, BotCommands.LogCommand, CustomFilters.owner),
+        "ask": (helper, name_handler, BotCommands.AskCommand, CustomFilters.authorized),
+        "upload": (helper, upload_handler, BotCommands.UploadCommand, CustomFilters.authorized),
+        "confirm": (helper, confirm_handler, BotCommands.ConfirmCommand, CustomFilters.authorized),
+    }
+
+    for client, handler_func, command_name, custom_filter in command_handlers.values():
+        flt = filters.command(command_name, case_sensitive=False)
+        if custom_filter:
+            flt &= custom_filter
+
+        client.add_handler(
+            MessageHandler(
+                handler_func,
+                filters=flt,
+            )
+        )
+
+    callback_handlers = {
+        # ── Main Bot Callbacks ───────────────────
+        "help_main_cb": (main, r"^(help|help_back)$", help_callback, None),
+        "playlist_cb": (main, r"^ppl\|", playlist_panel_callback, CustomFilters.authorized),
+        "status_main_cb": (main, r"^status_", status_callback, CustomFilters.authorized),
+        "control_main_cb": (main, r"^remote_|^confirm_", control_callback, CustomFilters.authorized),
+
+        # ── Helper Bot Callbacks ─────────────────
+        "help_helper_cb": (helper, r"^(help|help_back)$", help_callback, None),
+        "refresh_cb": (helper, r"^refresh_load$", refresh_handler, CustomFilters.owner),
+        "auto_update_cb": (helper, r"^toggle_auto_update$", toggle_auto_update, CustomFilters.owner),
+        "close_load_cb": (helper, r"^close_load$", close_load_handler, CustomFilters.owner),
+        "log_cb": (helper, r"^log_cb:", log_callback, CustomFilters.owner),
+    }
+
+    for client, pattern, handler_func, custom_filter in callback_handlers.values():
+        flt = filters.regex(pattern)
+        if custom_filter:
+            flt &= custom_filter
+
+        client.add_handler(
+            CallbackQueryHandler(
+                handler_func,
+                filters=flt,
+            )
+        )
+
+
+async def register_bot_commands() -> None:
+    """Publish Telegram '/' command menus on both Main and Helper bots."""
+    main = ClientManager.bot
+    helper = ClientManager.helper
+
+    main_menu = [
+        types.BotCommand("start", "Bot overview & quick links"),
+        types.BotCommand("help", "List Main Bot commands"),
+        types.BotCommand("panel", "Playlist manager panel"),
+        types.BotCommand("status", "Live stream monitor"),
+        types.BotCommand("control", "Stream remote control"),
+        types.BotCommand("streams", "Active HLS stream URLs"),
+        types.BotCommand("pause", "Pause live stream"),
+        types.BotCommand("resume", "Resume live stream"),
+        types.BotCommand("next", "Skip to next video"),
+        types.BotCommand("prev", "Jump to previous video"),
+        types.BotCommand("skip", "Skip current video"),
+        types.BotCommand("jump", "Jump to message ID"),
+    ]
+
+    helper_menu = [
+        types.BotCommand("start", "Helper bot overview"),
+        types.BotCommand("help", "List Helper Bot commands"),
+        types.BotCommand("load", "Worker client load dashboard"),
+        types.BotCommand("speed", "Benchmark worker download speed"),
+        types.BotCommand("log", "Inspect runtime logs"),
+        types.BotCommand("ask", "Name prompt utility"),
+        types.BotCommand("upload", "Upload file or media"),
+        types.BotCommand("confirm", "Confirmation dialog utility"),
+    ]
+
+    try:
+        if main:
+            await main.set_bot_commands(main_menu)
+        if helper:
+            await helper.set_bot_commands(helper_menu)
+        LOGGER.info("Registered Telegram command menus for Main & Helper bots")
+    except Exception as e:
+        LOGGER.warning(f"Failed to register bot command menus: {e}")

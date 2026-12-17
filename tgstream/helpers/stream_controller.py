@@ -1,0 +1,479 @@
+import asyncio
+from typing import Dict, Optional
+
+from tgstream.logger import get_logger
+from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.helpers.byteStreamer import ByteStreamer
+from tgstream.helpers.playlist_manager import PlaylistManager
+from tgstream.helpers.playlist_player import PlaylistPlayer
+from tgstream.helpers.hls_session import HLSStreamSession
+from tgstream.helpers.hls_cleaner import VideoSegmentJob
+
+LOGGER = get_logger("tgstream.controller")
+
+
+class StreamController:
+
+    def __init__(self, loop):
+        self.loop = loop
+
+        self.playlist_managers: Dict[int, PlaylistManager] = {}
+        self.playlist_players: Dict[int, PlaylistPlayer] = {}
+        self.byte_streamers: Dict[int, ByteStreamer] = {}
+        self.hls_sessions: Dict[int, HLSStreamSession] = {}
+
+        self.active_jobs: Dict[int, VideoSegmentJob] = {}
+        self.prebuffer_jobs: Dict[int, VideoSegmentJob] = {}
+        self.runners: Dict[int, asyncio.Task] = {}
+        self.states: Dict[int, Dict] = {}
+
+        # client rotation
+        self.last_client: Dict[int, int] = {}
+        self._rr_index = -1
+
+        # control flags
+        self.skip_flags: Dict[int, bool] = {}
+        self.manual_jump: Dict[int, bool] = {}
+        self._interrupt_events: Dict[int, asyncio.Event] = {}
+
+    async def init_channels(self, channels):
+        for cid in channels:
+            manager = PlaylistManager(
+                chat_id=cid,
+                check_interval=3600,
+                limit=5000,
+            )
+
+            player = PlaylistPlayer(manager)
+
+            self.playlist_managers[cid] = manager
+            self.playlist_players[cid] = player
+
+            self.states[cid] = {
+                "running": False,
+                "paused": False,
+            }
+
+            self.skip_flags[cid] = False
+            self.manual_jump[cid] = False
+            self._interrupt_events[cid] = asyncio.Event()
+
+    def _get_next_client(self, cid: int):
+        worker_ids = list(ClientManager.multi_clients.keys())
+
+        if not worker_ids:
+            raise RuntimeError("No worker clients available")
+
+        self._rr_index = (self._rr_index + 1) % len(worker_ids)
+        chosen = worker_ids[self._rr_index]
+
+        if cid in self.last_client and len(worker_ids) > 1:
+            if chosen == self.last_client[cid]:
+                self._rr_index = (self._rr_index + 1) % len(worker_ids)
+                chosen = worker_ids[self._rr_index]
+
+        self.last_client[cid] = chosen
+        return (chosen, ClientManager.multi_clients[chosen])
+
+    async def init_hls(self, cid: int):
+        if cid not in self.hls_sessions:
+            self.hls_sessions[cid] = HLSStreamSession(cid)
+
+    async def start(self, cid: Optional[int] = None):
+        targets = [cid] if cid is not None else list(self.playlist_managers.keys())
+
+        for target_cid in targets:
+            if target_cid not in self.states:
+                LOGGER.warning(f"[{target_cid}] Unknown channel")
+                continue
+            if self.states[target_cid]["running"]:
+                continue
+
+            await self.init_hls(target_cid)
+            await self.playlist_managers[target_cid].start()
+
+            self.skip_flags[target_cid] = False
+            self.manual_jump[target_cid] = False
+            self._interrupt_events[target_cid].clear()
+
+            self.states[target_cid] = {
+                "running": True,
+                "paused": False,
+            }
+            running_loop = asyncio.get_running_loop()
+            self.runners[target_cid] = running_loop.create_task(self._runner(target_cid))
+
+            LOGGER.info(f"[{target_cid}] Controller started")
+
+    async def _stop_channel(self, target_cid: int) -> None:
+        if target_cid in self.states:
+            self.states[target_cid]["running"] = False
+            self.states[target_cid]["paused"] = False
+
+        self._trigger_skip(target_cid)
+
+        runner = self.runners.pop(target_cid, None)
+        if runner:
+            if not runner.done():
+                runner.cancel()
+            try:
+                await runner
+            except asyncio.CancelledError:
+                pass
+        else:
+            await self._cleanup_jobs(target_cid)
+            hls = self.hls_sessions.get(target_cid)
+            if hls and hls.running:
+                try:
+                    await hls.stop()
+                except Exception as e:
+                    LOGGER.warning(f"[{target_cid}] Failed stopping HLS: {e}")
+
+        if target_cid in self.playlist_managers:
+            await self.playlist_managers[target_cid].stop()
+
+        LOGGER.info(f"[{target_cid}] ⏹ Stopped")
+
+    async def stop(self, cid: Optional[int] = None):
+        if cid is not None:
+            targets = [cid]
+        else:
+            seen: dict[int, None] = {}
+            for mapping in (
+                self.runners,
+                self.playlist_managers,
+                self.hls_sessions,
+                self.active_jobs,
+                self.prebuffer_jobs,
+            ):
+                for key in mapping:
+                    seen[key] = None
+            targets = list(seen.keys())
+
+        if not targets:
+            return
+        if len(targets) == 1:
+            await self._stop_channel(targets[0])
+        else:
+            await asyncio.gather(
+                *(self._stop_channel(c) for c in targets),
+                return_exceptions=True,
+            )
+
+    def pause(self, cid: int):
+        if cid in self.states:
+            self.states[cid]["paused"] = True
+        hls = self.hls_sessions.get(cid)
+        if hls:
+            hls.pause()
+        LOGGER.info(f"[{cid}] ⏸ Paused")
+
+    def resume(self, cid: int):
+        if cid in self.states:
+            self.states[cid]["paused"] = False
+        hls = self.hls_sessions.get(cid)
+        if hls:
+            hls.resume()
+        LOGGER.info(f"[{cid}] Resumed")
+
+    async def restart(self, cid: int):
+        await self.stop(cid)
+        await self.start(cid)
+        LOGGER.info(f"[{cid}] Restarted")
+
+    async def reset(self, cid: int):
+        LOGGER.info(f"[{cid}] Performing hard reset")
+        await self.stop(cid)
+        await self.playlist_managers[cid].restart()
+        await self.start(cid)
+        LOGGER.info(f"[{cid}] Hard restarted")
+
+    def _trigger_skip(self, cid: int):
+        self.skip_flags[cid] = True
+        ev = self._interrupt_events.get(cid)
+        if ev:
+            ev.set()
+        hls = self.hls_sessions.get(cid)
+        if hls:
+            hls.interrupt_wait()
+
+    def skip(self, cid: int):
+        self._trigger_skip(cid)
+        LOGGER.info(f"[{cid}] ⏭ Skip requested")
+
+    def next_video(self, cid: int):
+        self.playlist_players[cid].next()
+        self.manual_jump[cid] = True
+        self.skip(cid)
+
+    def previous_video(self, cid: int):
+        self.playlist_players[cid].previous()
+        self.manual_jump[cid] = True
+        self.skip(cid)
+
+    def push(self, cid: int, msg_id: int):
+        return self.playlist_players[cid].set_current_by_id(msg_id)
+
+    def play_now(self, cid: int, msg_id: int):
+        if self.push(cid, msg_id):
+            self.manual_jump[cid] = True
+            self.skip(cid)
+            LOGGER.info(f"[{cid}] Jumped to {msg_id}")
+            return True
+
+        LOGGER.warning(f"[{cid}] msg_id {msg_id} not found")
+        return False
+
+    def status(self, cid: int):
+        streamer = self.byte_streamers.get(cid)
+        return {
+            "controller": self.states.get(cid),
+            "stream": streamer.get_status() if streamer else {},
+            "playlist": self.playlist_managers[cid].status(),
+            "player": self.playlist_players[cid].status(),
+        }
+
+    async def start_hls(self, cid: int):
+        await self.init_hls(cid)
+        await self.hls_sessions[cid].start()
+
+    async def stop_hls(self, cid: int):
+        hls = self.hls_sessions.get(cid)
+        if hls:
+            await hls.stop()
+
+    async def restart_hls(self, cid: int):
+        hls = self.hls_sessions.get(cid)
+        if hls:
+            await hls.stop()
+            await asyncio.sleep(1)
+            await hls.start()
+
+    async def refresh_hls(self, cid: int):
+        await self.restart_hls(cid)
+
+    def hls_status(self, cid: int):
+        hls = self.hls_sessions.get(cid)
+        if not hls:
+            return {}
+        return {
+            "running": hls.running,
+            "playlist": hls.playlist_path,
+            "output_dir": hls.output_dir,
+        }
+
+    async def _cleanup_jobs(self, cid: int):
+        self.byte_streamers.pop(cid, None)
+
+        active = self.active_jobs.pop(cid, None)
+        if active:
+            try:
+                await active.stop()
+            except Exception as e:
+                LOGGER.warning(f"[{cid}] Active job stop error: {e}")
+
+        pre = self.prebuffer_jobs.pop(cid, None)
+        if pre:
+            try:
+                await pre.stop()
+            except Exception as e:
+                LOGGER.warning(f"[{cid}] Prebuffer job stop error: {e}")
+
+    async def _prepare_job(self, cid: int, msg_id: int) -> VideoSegmentJob:
+        client_index, client = self._get_next_client(cid)
+        job = VideoSegmentJob(
+            cid=cid,
+            msg_id=msg_id,
+            client=client,
+            client_index=client_index,
+        )
+        try:
+            await job.prepare()
+            return job
+        except Exception:
+            await job.stop()
+            raise
+
+    async def _runner(self, cid: int):
+        await asyncio.sleep(1.0)
+        player = self.playlist_players[cid]
+        hls = self.hls_sessions[cid]
+        await hls.start()
+
+        prebuffer_task: Optional[asyncio.Task] = None
+        first_video_of_session = True
+
+        async def _cancel_prebuffer_task():
+            nonlocal prebuffer_task
+            if prebuffer_task:
+                if not prebuffer_task.done():
+                    prebuffer_task.cancel()
+                try:
+                    await prebuffer_task
+                except BaseException:
+                    pass
+                prebuffer_task = None
+
+        async def _start_prebuffer(next_msg_id: int):
+            try:
+                job = await self._prepare_job(cid, next_msg_id)
+                self.prebuffer_jobs[cid] = job
+                LOGGER.debug(f"[{cid}] Pre-buffering next msg_id={next_msg_id}")
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                LOGGER.warning(f"[{cid}] Pre-buffer failed for msg_id={next_msg_id}: {e}")
+
+        try:
+            while self.states[cid]["running"]:
+                if self.states[cid]["paused"]:
+                    await asyncio.sleep(0.3)
+                    continue
+
+                msg_id = player.get_current()
+                if not msg_id:
+                    await asyncio.sleep(2)
+                    continue
+
+                self.skip_flags[cid] = False
+                self._interrupt_events[cid].clear()
+
+                # Wait for any in-flight pre-buffer task to finish preparing metadata
+                if prebuffer_task:
+                    try:
+                        await prebuffer_task
+                    except BaseException:
+                        pass
+                    prebuffer_task = None
+
+                current_job = self.prebuffer_jobs.pop(cid, None)
+                if current_job and (current_job.msg_id != msg_id or current_job.stopped):
+                    await current_job.stop()
+                    current_job = None
+
+                if current_job is None:
+                    try:
+                        current_job = await self._prepare_job(cid, msg_id)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:
+                        LOGGER.warning(f"[{cid}] Invalid/unreadable message {msg_id}: {e}")
+                        player.next()
+                        await asyncio.sleep(1.0)
+                        continue
+                else:
+                    current_job.reset_stats_clock()
+
+                self.active_jobs[cid] = current_job
+                self.byte_streamers[cid] = current_job.streamer
+                self.last_client[cid] = current_job.client_index
+
+                # Immediately begin pre-buffering the next video in background
+                next_msg_id = player.peek_next()
+                if next_msg_id:
+                    prebuffer_task = asyncio.create_task(_start_prebuffer(next_msg_id))
+
+                LOGGER.info_debug(
+                    f"[{cid}] Streaming msg_id={msg_id}: {current_job.file_name} via client {current_job.client_index}"
+                )
+
+                is_first_segment_of_video = True
+                skipped = False
+
+                try:
+                    while self.states[cid]["running"]:
+                        if self.skip_flags[cid] or self._interrupt_events[cid].is_set():
+                            skipped = True
+                            break
+
+                        seg_task = asyncio.create_task(current_job.next_segment())
+                        intr_task = asyncio.create_task(self._interrupt_events[cid].wait())
+
+                        done = set()
+                        pending = set()
+                        stalled = False
+                        while self.states[cid]["running"]:
+                            done, pending = await asyncio.wait(
+                                [seg_task, intr_task],
+                                timeout=60.0,
+                                return_when=asyncio.FIRST_COMPLETED,
+                            )
+                            if done:
+                                break
+                            if self.states[cid]["paused"]:
+                                continue
+                            LOGGER.warning(
+                                f"[{cid}] Segment stall (>60s) on msg_id={msg_id} "
+                                f"(bytes_fed={current_job._bytes_fed}, stderr={current_job.last_stderr() or 'none'}); advancing"
+                            )
+                            stalled = True
+                            break
+
+                        for p in (pending if done else (seg_task, intr_task)):
+                            if not p.done():
+                                p.cancel()
+                            try:
+                                await p
+                            except BaseException:
+                                pass
+
+                        if stalled:
+                            break
+
+                        if (
+                            self._interrupt_events[cid].is_set()
+                            or self.skip_flags[cid]
+                            or not self.states[cid]["running"]
+                        ):
+                            skipped = True
+                            break
+
+                        seg = seg_task.result()
+                        if seg is None:
+                            # End of current video -> seamless transition to pre-buffered next video
+                            break
+
+                        discontinuity = is_first_segment_of_video and not first_video_of_session
+                        published = await hls.publish_segment(
+                            src_path=seg.path,
+                            duration=seg.duration,
+                            discontinuity=discontinuity,
+                            job_id=seg.job_id,
+                        )
+                        if not published:
+                            skipped = True
+                            break
+
+                        is_first_segment_of_video = False
+                        first_video_of_session = False
+
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    LOGGER.error(f"[{cid}] ❌ Stream error on msg_id={msg_id}: {e}")
+                finally:
+                    self.active_jobs.pop(cid, None)
+                    if self.byte_streamers.get(cid) is current_job.streamer:
+                        self.byte_streamers.pop(cid, None)
+                    await current_job.stop()
+
+                if skipped:
+                    LOGGER.info(f"[{cid}] ⏭ Video interrupted/skipped")
+                    self.skip_flags[cid] = False
+                    self._interrupt_events[cid].clear()
+                    hls.prepare_after_skip()
+
+                if not self.states[cid]["running"]:
+                    break
+
+                if self.manual_jump[cid]:
+                    self.manual_jump[cid] = False
+                else:
+                    player.next()
+
+        except asyncio.CancelledError:
+            raise
+        finally:
+            await _cancel_prebuffer_task()
+            await self._cleanup_jobs(cid)
+            await hls.stop()

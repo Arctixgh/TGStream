@@ -1,0 +1,173 @@
+from pyrogram import Client
+from pyrogram.enums import ButtonStyle
+from pyrogram.types import (
+    Message,
+    CallbackQuery
+)
+from pyrogram.errors import MessageNotModified
+
+from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.utils.button_build import ButtonBuilder
+from tgstream.utils.pro import new_task, SetInterval
+from tgstream.utils.rich_styles import (
+    B,
+    CELL,
+    CODE,
+    CONCAT,
+    FOOTER,
+    H,
+    I,
+    KV_ROW,
+    MESSAGE,
+    P,
+    ROW,
+    TABLE,
+    edit_rich,
+    reply_rich,
+)
+
+
+dashboard_intervals = {}
+
+
+async def safe_edit_markup(message, reply_markup=None):
+    try:
+        await message.edit_reply_markup(reply_markup=reply_markup)
+    except MessageNotModified:
+        pass
+
+
+def build_dashboard_text():
+    if not ClientManager.multi_clients:
+        return MESSAGE(
+            H("⚖️ Client Load Dashboard", size=2),
+            P(I("❌ No active clients.")),
+        )
+
+    total_load = sum(ClientManager.work_loads.values())
+
+    summary_rows = [
+        KV_ROW("Total Clients", CODE(len(ClientManager.multi_clients))),
+        KV_ROW("Total Load", CODE(total_load)),
+    ]
+
+    worker_rows = [
+        ROW(
+            CELL(B("Client"), header=True),
+            CELL(B("User"), header=True),
+            CELL(B("DC"), header=True),
+            CELL(B("Load"), header=True),
+            CELL(B("Status"), header=True),
+        )
+    ]
+
+    for cid, client in sorted(
+        ClientManager.multi_clients.items(),
+        key=lambda x: ClientManager.work_loads.get(x[0], 0),
+        reverse=True
+    ):
+        load = ClientManager.work_loads.get(cid, 0)
+        dc = ClientManager.client_dc_map.get(cid, "?")
+
+        me = client.me
+        username = f"@{me.username}" if me and me.username else (me.first_name if me and me.first_name else "Unknown")
+
+        if load == 0:
+            status = "🟢 Idle"
+        elif load < 3:
+            status = "🟡 Moderate"
+        else:
+            status = "🔴 Busy"
+
+        worker_rows.append(ROW(
+            CELL(CODE(f"#{cid}")),
+            CELL(CODE(username)),
+            CELL(CODE(dc)),
+            CELL(CODE(load)),
+            CELL(status),
+        ))
+
+    return MESSAGE(
+        H("⚖️ Client Load Dashboard", size=2),
+        TABLE("Summary", summary_rows, bordered=True, compact=True),
+        TABLE("Workers", worker_rows, bordered=True, striped=True, compact=True),
+        FOOTER("TG Stream • Worker Load Monitor"),
+    )
+
+
+def get_keyboard(auto=False):
+    btn = ButtonBuilder()
+    btn.data_button("🔄 Refresh", "refresh_load", style=ButtonStyle.PRIMARY)
+    btn.data_button(
+        "🟢 Auto ON" if auto else "⚪ Auto OFF",
+        "toggle_auto_update",
+        style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
+    )
+    btn.data_button("✖ Close", "close_load", position="footer", style=ButtonStyle.DANGER)
+    return btn.build_menu(b_cols=2)
+
+
+async def auto_update(message: Message):
+    key = (message.chat.id, message.id)
+    try:
+        await edit_rich(
+            message,
+            build_dashboard_text(),
+            reply_markup=get_keyboard(auto=True)
+        )
+    except Exception:
+        interval = dashboard_intervals.pop(key, None)
+        if interval:
+            interval.cancel()
+
+
+@new_task
+async def load_handler(_: Client, message: Message):
+    return await reply_rich(
+        message,
+        build_dashboard_text(),
+        reply_markup=get_keyboard()
+    )
+
+
+@new_task
+async def refresh_handler(_: Client, query: CallbackQuery):
+    key = (query.message.chat.id, query.message.id)
+    try:
+        is_auto = key in dashboard_intervals
+        await query.message.edit_text(
+            rich_text=build_dashboard_text(),
+            reply_markup=get_keyboard(auto=is_auto)
+        )
+    except MessageNotModified:
+        await query.answer("Already updated ✅")
+        return
+
+    await query.answer("Refreshed 🔄")
+
+
+@new_task
+async def toggle_auto_update(_: Client, query: CallbackQuery):
+    msg = query.message
+    key = (msg.chat.id, msg.id)
+
+    if key in dashboard_intervals:
+        interval = dashboard_intervals.pop(key)
+        interval.cancel()
+        await safe_edit_markup(msg, reply_markup=get_keyboard(auto=False))
+        await query.answer("Auto update disabled ❌")
+        return
+
+    dashboard_intervals[key] = SetInterval(15, auto_update, msg)
+    await safe_edit_markup(msg, reply_markup=get_keyboard(auto=True))
+    await query.answer("Auto update enabled ✅")
+
+
+@new_task
+async def close_load_handler(_: Client, query: CallbackQuery):
+    key = (query.message.chat.id, query.message.id)
+    interval = dashboard_intervals.pop(key, None)
+    if interval:
+        interval.cancel()
+    await query.answer("Closed.")
+    await query.message.delete()

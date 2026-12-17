@@ -1,0 +1,427 @@
+import asyncio
+import json
+import os
+from traceback import format_exc
+from typing import AsyncGenerator, Dict, List, Optional
+from pyrogram.errors import FloodWait
+from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.logger import get_logger
+
+LOGGER = get_logger("tgstream.main")
+
+PLAYLIST_DIR = "playlist"
+
+
+class PlaylistManager:
+    def __init__(
+        self,
+        chat_id: int | str,
+        channel_name: Optional[str] = None,
+        check_interval: int = 600,
+        limit: int = 2000,
+        playlist_dir: str = PLAYLIST_DIR,
+    ):
+        self.current_index = 0
+        self.chat_id = chat_id
+        self.channel_name = channel_name
+        self.check_interval = check_interval
+        self.limit = limit
+
+        self.save_dir = playlist_dir
+        self.save_path = os.path.join(playlist_dir, f"{chat_id}.json")
+
+        self.playlist: List[int] = []
+        self.latest_id: int = 0
+
+        self.running = False
+        self._task: Optional[asyncio.Task] = None
+
+        self._lock = asyncio.Lock()
+        self.batch_size = 200
+
+        self._paused = False
+        self._pause_event = asyncio.Event()
+        self._pause_event.set()
+
+        self._force_event = asyncio.Event()
+        self._scanning = False
+
+        self._next_scan_at: Optional[float] = None
+        self._force_update_now = False
+        self._saved_remaining: Optional[float] = None
+
+    async def start(self):
+        loaded = self.load()
+
+        if self.channel_name is None:
+            await self.fetch_channel_name()
+            if self.channel_name:
+                self.save()
+
+        if not loaded:
+            LOGGER.info_debug(
+                f"[{self.chat_id}] No saved playlist found — building from scratch",
+                chat_id=self.chat_id,
+            )
+            await self.build()
+        else:
+            LOGGER.info_debug(
+                f"[{self.chat_id}] Playlist loaded — {len(self.playlist)} videos | latest_id={self.latest_id}",
+                chat_id=self.chat_id,
+                size=len(self.playlist),
+                latest_id=self.latest_id,
+            )
+            await self.update_playlist()
+
+        if self.running:
+            LOGGER.warning(f"[{self.chat_id}] PlaylistManager is already running.")
+            return
+
+        self.running = True
+        self._paused = False
+        self._pause_event.set()
+        self._force_event.clear()
+        self._task = asyncio.create_task(self._loop())
+
+        LOGGER.info_debug(
+            f"[{self.chat_id}] PlaylistManager started — auto-check every {self.check_interval}s",
+            chat_id=self.chat_id,
+            interval=self.check_interval,
+        )
+
+    async def stop(self):
+        self.running = False
+        self._paused = False
+        self._scanning = False
+        self._next_scan_at = None
+        self._force_update_now = False
+        self._saved_remaining = None
+        self._pause_event.set()
+        self._force_event.set()
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        LOGGER.info_debug(
+            f"[{self.chat_id}] PlaylistManager stopped",
+            chat_id=self.chat_id,
+        )
+
+    async def restart(self):
+        LOGGER.info_debug(f"[{self.chat_id}] Restarting PlaylistManager", chat_id=self.chat_id)
+        await self.stop()
+        if os.path.exists(self.save_path):
+            os.remove(self.save_path)
+        self.playlist = []
+        self.latest_id = 0
+        self.current_index = 0
+        await self.start()
+
+    def pause(self):
+        """Pause the auto-update loop."""
+        if not self.running:
+            LOGGER.warning(f"[{self.chat_id}] Cannot pause — PlaylistManager is not running.")
+            return
+        if self._paused:
+            LOGGER.warning(f"[{self.chat_id}] Cannot pause — already paused.")
+            return
+        self._paused = True
+        if self._next_scan_at is not None:
+            now = asyncio.get_event_loop().time()
+            self._saved_remaining = self._next_scan_at - now
+            self._next_scan_at = None
+        self._pause_event.clear()
+        LOGGER.info_debug(f"[{self.chat_id}] PlaylistManager paused", chat_id=self.chat_id)
+
+    def resume(self):
+        """Resume a paused loop."""
+        if not self._paused:
+            LOGGER.warning(f"[{self.chat_id}] Cannot resume — PlaylistManager is not paused.")
+            return
+        self._paused = False
+        if self._saved_remaining is not None:
+            now = asyncio.get_event_loop().time()
+            self._next_scan_at = now + self._saved_remaining
+            self._saved_remaining = None
+        self._pause_event.set()
+        LOGGER.info_debug(f"[{self.chat_id}] PlaylistManager resumed", chat_id=self.chat_id)
+
+    def force_update(self):
+        if not self.running:
+            LOGGER.warning(f"[{self.chat_id}] Cannot force update — PlaylistManager is not running.")
+            return
+        self._force_update_now = True
+        self._force_event.set()
+        LOGGER.info_debug(f"[{self.chat_id}] Force update triggered", chat_id=self.chat_id)
+
+    def clear(self):
+        self.playlist = []
+        self.latest_id = 0
+        self.current_index = 0
+        try:
+            if os.path.exists(self.save_path):
+                os.remove(self.save_path)
+            LOGGER.info_debug(f"[{self.chat_id}] Playlist cleared", chat_id=self.chat_id)
+        except OSError as e:
+            LOGGER.error(f"[{self.chat_id}] Failed to delete playlist file: {e}")
+
+    def remove_id(self, message_id: int) -> bool:
+        if message_id in self.playlist:
+            idx = self.playlist.index(message_id)
+            self.playlist.pop(idx)
+            if idx < self.current_index:
+                self.current_index -= 1
+            if self.playlist:
+                self.current_index = max(0, min(self.current_index, len(self.playlist) - 1))
+            else:
+                self.current_index = 0
+            self.save()
+            LOGGER.info_debug(
+                f"[{self.chat_id}] Removed message_id={message_id} from playlist",
+                chat_id=self.chat_id,
+                message_id=message_id,
+            )
+            return True
+        LOGGER.warning(f"[{self.chat_id}] message_id={message_id} not found in playlist.")
+        return False
+
+    def status(self) -> Dict:
+        if self._paused:
+            state = "paused"
+        elif self._scanning:
+            state = "scanning"
+        elif self.running:
+            state = "idle"
+        else:
+            state = "stopped"
+
+        if self._paused and self._saved_remaining is not None:
+            next_scan_in = int(self._saved_remaining)
+        elif self._next_scan_at is not None:
+            remaining = self._next_scan_at - asyncio.get_event_loop().time()
+            next_scan_in = max(0, int(remaining))
+        else:
+            next_scan_in = None
+
+        return {
+            "chat_id": self.chat_id,
+            "channel_name": self.channel_name,
+            "state": state,
+            "playlist_size": len(self.playlist),
+            "latest_id": self.latest_id,
+            "check_interval": self.check_interval,
+            "batch_size": self.batch_size,
+            "save_path": self.save_path,
+            "next_scan_in": next_scan_in,
+        }
+
+    async def _loop(self):
+        """Main auto-update loop."""
+        try:
+            while self.running:
+                loop = asyncio.get_event_loop()
+                if self._next_scan_at is None:
+                    self._next_scan_at = loop.time() + self.check_interval
+
+                while self.running:
+                    now = loop.time()
+                    remaining = self._next_scan_at - now
+
+                    if remaining <= 0 or self._force_event.is_set():
+                        self._force_event.clear()
+                        break  # time to scan
+
+                    try:
+                        await asyncio.wait_for(
+                            self._force_event.wait(),
+                            timeout=max(0.0, remaining),
+                        )
+                        self._force_event.clear()
+                        break
+                    except asyncio.TimeoutError:
+                        break
+
+                await self._pause_event.wait()
+                self._next_scan_at = None
+
+                if not self.running:
+                    break
+
+                if self._force_update_now or not self._paused:
+                    self._force_update_now = False
+                    await self.update_playlist()
+
+        except asyncio.CancelledError:
+            pass
+        finally:
+            self._next_scan_at = None
+            self._saved_remaining = None
+            LOGGER.info_debug(
+                f"[{self.chat_id}] PlaylistManager loop exited",
+                chat_id=self.chat_id,
+            )
+
+    async def fetch_channel_name(self) -> Optional[str]:
+        """Fetch and cache the channel/chat title from Telegram."""
+        try:
+            _, client = ClientManager.get_least_loaded()
+            chat = await client.get_chat(self.chat_id)
+            name = chat.title or chat.first_name or str(self.chat_id)
+            self.channel_name = name
+            LOGGER.debug(f"[{self.chat_id}] Resolved channel name: {name}")
+            return name
+        except Exception:
+            LOGGER.error(f"[{self.chat_id}] Failed to fetch channel name:\n{format_exc()}")
+            return None
+
+    async def iter_messages(
+        self,
+        limit: int,
+        offset_id: int = 0,
+        stop_on_empty_batch: bool = False,
+    ) -> AsyncGenerator:
+        while True:
+            cid, client = ClientManager.get_least_loaded()
+            ClientManager.add_load(cid)
+            LOGGER.debug(
+                f"[{self.chat_id}] Using client {cid} | loads={ClientManager.work_loads}"
+            )
+            try:
+                async for msg in client.iter_messages(
+                    self.chat_id,
+                    limit=limit,
+                    offset=offset_id,
+                    stop_on_empty_batch=stop_on_empty_batch,
+                ):
+                    yield msg
+                break
+            except FloodWait as e:
+                LOGGER.warning(f"[{self.chat_id}] FloodWait — retrying after {e.value}s")
+                await asyncio.sleep(e.value + 1)
+            except Exception:
+                LOGGER.error(f"[{self.chat_id}] iter_messages error:\n{format_exc()}")
+                break
+            finally:
+                ClientManager.remove_load(cid)
+                LOGGER.debug(
+                    f"[{self.chat_id}] Released client {cid} | loads={ClientManager.work_loads}"
+                )
+
+    @staticmethod
+    def _is_video(msg) -> bool:
+        return msg.video or (
+            msg.document
+            and msg.document.mime_type
+            and msg.document.mime_type.startswith("video/")
+        )
+
+    async def build(self):
+        self._scanning = True
+        try:
+            temp: List[int] = []
+            latest = 0
+            last_log = 0
+            async for msg in self.iter_messages(
+                limit=self.limit,
+                offset_id=1,
+                stop_on_empty_batch=True,
+            ):
+                if getattr(msg, "empty", False):
+                    continue
+                if self._is_video(msg):
+                    temp.append(msg.id)
+                    latest = max(latest, msg.id)
+                    if len(temp) - last_log >= 200:
+                        last_log = len(temp)
+                        LOGGER.info(
+                            f"[{self.chat_id}] Scanning playlist... {len(temp)} videos found (latest_id={latest})"
+                        )
+            self.playlist = sorted(set(temp))
+            self.latest_id = latest
+            self.save()
+            LOGGER.info(
+                f"[{self.chat_id}] Playlist build complete — {len(self.playlist)} videos | latest_id={self.latest_id}"
+            )
+        finally:
+            self._scanning = False
+
+    async def update_playlist(self):
+        async with self._lock:
+            self._scanning = True
+            try:
+                new_ids: List[int] = []
+                start = self.latest_id + 1
+                end = start + self.batch_size
+                playlist_set = set(self.playlist)
+                local_latest = self.latest_id
+
+                async for msg in self.iter_messages(limit=end, offset_id=start):
+                    if msg.id <= self.latest_id:
+                        break
+                    if self._is_video(msg) and msg.id not in playlist_set:
+                        new_ids.append(msg.id)
+                        playlist_set.add(msg.id)
+                        local_latest = max(local_latest, msg.id)
+
+                if not new_ids:
+                    return
+
+                self.playlist.extend(new_ids)
+                self.playlist = sorted(set(self.playlist))
+                self.latest_id = local_latest
+                self.save()
+                LOGGER.info_debug(
+                    f"[{self.chat_id}] Playlist updated — {len(new_ids)} new video(s) added | latest_id={self.latest_id}",
+                    chat_id=self.chat_id,
+                    added=len(new_ids),
+                    latest_id=self.latest_id,
+                )
+            finally:
+                self._scanning = False
+
+    def save(self):
+        data = {
+            "chat_id": self.chat_id,
+            "channel_name": self.channel_name,
+            "latest_id": self.latest_id,
+            "playlist": self.playlist,
+            "player": {
+                "current_index": self.current_index
+            }
+        }
+        try:
+            os.makedirs(self.save_dir, exist_ok=True)
+            tmp_path = f"{self.save_path}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(tmp_path, self.save_path)
+            LOGGER.debug(
+                f"[{self.chat_id}] Playlist saved — {len(self.playlist)} video(s) → {self.save_path}",
+            )
+        except OSError as e:
+            LOGGER.error(f"[{self.chat_id}] Failed to save playlist: {e}")
+
+    def load(self) -> bool:
+        if not os.path.exists(self.save_path):
+            return False
+        try:
+            with open(self.save_path, "r") as f:
+                data = json.load(f)
+            if data.get("chat_id") != self.chat_id:
+                LOGGER.warning(
+                    f"[{self.chat_id}] chat_id mismatch in saved file — rebuilding playlist."
+                )
+                return False
+            self.playlist = sorted(data.get("playlist", []))
+            self.latest_id = data.get("latest_id", 0)
+            self.channel_name = data.get("channel_name", self.channel_name)
+            self.current_index = data.get("player", {}).get("current_index", 0)
+            LOGGER.debug(
+                f"[{self.chat_id}] Playlist loaded — {len(self.playlist)} video(s) → {self.save_path}",
+            )
+            return True
+        except (json.JSONDecodeError, KeyError) as e:
+            LOGGER.error(f"[{self.chat_id}] Failed to load playlist: {e}")
+            return False

@@ -1,0 +1,82 @@
+from traceback import format_exc
+
+from tgstream.config import Telegram
+from tgstream.helpers import web_server
+from tgstream.helpers.tgstream_client import ClientManager
+from tgstream import now, __version__, __title__, __author__, __license__, __copyright__
+from tgstream.logger import get_logger
+from tgstream.utils.button_build import ButtonBuilder
+from tgstream.utils.rich_styles import (
+    B,
+    CODE,
+    CONCAT,
+    DATETIME,
+    FOOTER,
+    H,
+    KV_ROW,
+    MENTION,
+    MESSAGE,
+    P,
+    TABLE,
+    TEXT_MENTION,
+    URL,
+    send_rich,
+)
+
+LOGGER = get_logger("tgstream.bootup")
+
+
+def build_bootup_message():
+    local_base, network_base = web_server.get_base_urls()
+    rows = [
+        KV_ROW("Version", CODE(__version__)),
+        KV_ROW("Main Bot", MENTION(ClientManager.BNAME or "Main", ClientManager.BNAME or "")),
+        KV_ROW("Helper Bot", MENTION(ClientManager.HNAME or "Helper", ClientManager.HNAME or "")),
+        KV_ROW("Workers", CODE(len(ClientManager.multi_clients))),
+        KV_ROW("Channels", CODE(len(Telegram.CHANNELS))),
+        KV_ROW("Local Web UI", CODE(f"{local_base}/hls")),
+    ]
+    if network_base:
+        rows.append(KV_ROW("Network Web UI", URL(f"{network_base}/hls", f"{network_base}/hls")))
+        rows.append(KV_ROW("Admin Console", URL(f"{network_base}/admin", f"{network_base}/admin")))
+    else:
+        rows.append(KV_ROW("Admin Console", CODE(f"{local_base}/admin")))
+    if Telegram.OWNER_ID:
+        rows.append(KV_ROW("Admin", TEXT_MENTION(f"👤 {Telegram.OWNER_ID}", Telegram.OWNER_ID)))
+    rows.extend([
+        KV_ROW("Booted At", DATETIME(now.strftime("%Y-%m-%d %H:%M:%S %Z"), now, "dT")),
+        KV_ROW("Author", CONCAT(B(__author__), " (", __license__, ")")),
+    ])
+    return MESSAGE(
+        H(f"🚀 {__title__} — Online", size=2),
+        P(CONCAT("Gapless live HLS streaming is active. ", CODE(__copyright__))),
+        TABLE("Startup Summary", rows, bordered=True, striped=True, compact=True),
+        FOOTER("✅ All services initialized and ready."),
+    )
+
+
+def build_bootup_buttons():
+    _, network_base = web_server.get_base_urls()
+    builder = ButtonBuilder()
+    if network_base:
+        builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
+        builder.url_button("📡 Live Streams", f"{network_base}/hls")
+    if Telegram.OWNER_ID:
+        builder.user_button("👤 Admin", Telegram.OWNER_ID)
+    return builder.build_menu(b_cols=2) if (network_base or Telegram.OWNER_ID) else None
+
+
+async def send_bootup_notification() -> None:
+    """Send a bootup message to the owner via the helper bot."""
+    if not Telegram.OWNER_ID or not ClientManager.helper:
+        return
+    try:
+        await send_rich(
+            ClientManager.helper,
+            Telegram.OWNER_ID,
+            build_bootup_message(),
+            reply_markup=build_bootup_buttons(),
+        )
+        LOGGER.info(f"Bootup notification sent to {Telegram.OWNER_ID}")
+    except Exception:
+        LOGGER.warning(f"Failed to send bootup notification:\n{format_exc()}")

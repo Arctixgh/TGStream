@@ -1,0 +1,77 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+class Telegram:
+    API_ID = int(os.getenv("API_ID", 0))
+    API_HASH = os.getenv("API_HASH", "")
+
+    BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+    HELPER_BOT_TOKEN = os.getenv("HELPER_BOT_TOKEN", "")
+
+    LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+    USER_SESSION = os.getenv("USER_SESSION", "")
+
+    MULTI_TOKEN1 = os.getenv("MULTI_TOKEN1", "")
+    MULTI_TOKEN2 = os.getenv("MULTI_TOKEN2", "")
+    MULTI_TOKEN3 = os.getenv("MULTI_TOKEN3", "")
+    MULTI_TOKEN4 = os.getenv("MULTI_TOKEN4", "")
+    MULTI_TOKEN5 = os.getenv("MULTI_TOKEN5", "")
+    MULTI_TOKEN6 = os.getenv("MULTI_TOKEN6", "")
+    MULTI_TOKEN7 = os.getenv("MULTI_TOKEN7", "")
+    MULTI_TOKEN8 = os.getenv("MULTI_TOKEN8", "")
+    MULTI_TOKEN9 = os.getenv("MULTI_TOKEN9", "")
+    MULTI_TOKEN10 = os.getenv("MULTI_TOKEN10", "")
+    MULTI_TOKEN11 = os.getenv("MULTI_TOKEN11", "")
+    MULTI_TOKEN12 = os.getenv("MULTI_TOKEN12", "")
+    MULTI_TOKEN13 = os.getenv("MULTI_TOKEN13", "")
+    MULTI_TOKEN14 = os.getenv("MULTI_TOKEN14", "")
+    MULTI_TOKEN15 = os.getenv("MULTI_TOKEN15", "")
+
+    BIN_CHANNEL = int(os.getenv("BIN_CHANNEL", 0))
+    DB_URI = os.getenv("DB_URI", "")
+    DB_NAME = os.getenv("DB_NAME", "tgstream")
+
+    PORT = int(os.getenv("PORT", 8080))
+    WORKERS = int(os.getenv("WORKERS", 6))
+    SLEEP_THRESHOLD = int(os.getenv("SLEEP_THRESHOLD", 30))
+    MAX_CONCURRENT_TRANSMISSIONS = int(os.getenv("MAX_CONCURRENT_TRANSMISSIONS", 10))
+    HLS_VIDEO_MODE = os.getenv("HLS_VIDEO_MODE", "auto").strip().lower() or "auto"
+
+    ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin").strip() or "admin"
+    ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin").strip() or "admin"
+    ADMIN_SESSION_SECRET = (
+        os.getenv("ADMIN_SESSION_SECRET", "").strip()
+        or "tgstream-admin-secret-WU9gRRrh42caUoO1"
+    )
+
+    OWNER_ID = int(os.getenv("OWNER_ID", 0))
+    LOG_CHANNEL = int(os.getenv("LOG_CHANNEL", 0))
+    
+    AUTHORIZED_USERS = [
+        int(x)
+        for x in os.getenv("AUTHORIZED_USERS", "").split(",")
+        if x.strip().isdigit()
+    ]
+
+    CHANNELS = [
+        int(x)
+        for x in os.getenv("CHANNELS", "").split(",")
+        if x.strip().lstrip("-").isdigit()
+    ]
+
+
+_REQUIRED = {
+    "API_ID": Telegram.API_ID,
+    "API_HASH": Telegram.API_HASH,
+    "BOT_TOKEN": Telegram.BOT_TOKEN,
+    "HELPER_BOT_TOKEN": Telegram.HELPER_BOT_TOKEN,
+    "DB_URI": Telegram.DB_URI,
+}
+
+missing = [k for k, v in _REQUIRED.items() if not v]
+
+if missing:
+    raise EnvironmentError(f"Missing env vars: {', '.join(missing)}")
