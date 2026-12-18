@@ -8,7 +8,7 @@ from tgstream import __title__, __version__, timezone
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
-from tgstream.utils.rich_styles import B, CODE, CONCAT, FOOTER, H, KV_ROW, MESSAGE, TABLE, URL, send_rich
+from tgstream.utils.rich_styles import B, CODE, CONCAT, FOOTER, H, KV_ROW, MESSAGE, TABLE, TEXT_MENTION, URL, send_rich
 
 LOGGER = get_logger("tgstream.alerts")
 
@@ -98,6 +98,17 @@ def _channel_url(cid: int, msg_id: Optional[int] = None) -> Optional[str]:
     return None
 
 
+def _build_alert_footer():
+    base = f"{__title__} {__version__} • Remote Alert"
+    if not Telegram.OWNER_ID:
+        return base
+    return CONCAT(
+        base,
+        " • ",
+        TEXT_MENTION("Arctix", Telegram.OWNER_ID),
+    )
+
+
 def _enrich_alert_detail(
     label: str,
     val: object,
@@ -160,7 +171,7 @@ def build_alert_rich(
     return MESSAGE(
         H(f"{icon} {title}", size=2),
         TABLE(f"{__title__} Alert", rows, bordered=True, striped=True, compact=True),
-        FOOTER(f"{__title__} {__version__} • Remote Alert"),
+        FOOTER(_build_alert_footer()),
     )
 
 

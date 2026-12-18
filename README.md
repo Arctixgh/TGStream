@@ -4,7 +4,7 @@
 
 **Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player & Interactive Admin Console**
 
-[![Version](https://img.shields.io/badge/version-v3.3.0-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
+[![Version](https://img.shields.io/badge/version-v3.3.2-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&logo=fastapi&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](tgstream/__init__.py)
