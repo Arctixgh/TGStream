@@ -1567,6 +1567,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                             rich, markup = _build_jump_picker(cid, req_page, rem_now)
                             await safe_edit(active["message"], rich, reply_markup=markup)
                             active["last_tick"] = monotonic()
+            await msg.delete()
             msg.stop_propagation()
             return
 
@@ -1586,6 +1587,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
             target = cur_pl[track_num - 1]
             target_page = (track_num - 1) // JUMP_PER_PAGE
             await _show_jump_preview(c, active["message"], key, cid, target, target_page)
+            await msg.delete()
             msg.stop_propagation()
             return
 
@@ -1608,6 +1610,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                     msg.stop_propagation()
                     return
                 await _execute_jump_play(c, active["message"], key, cid, sel_id, start_at=start_sec)
+                await msg.delete()
                 msg.stop_propagation()
                 return
 
@@ -1637,6 +1640,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
 
         target_page = cur_pl.index(target) // JUMP_PER_PAGE
         await _show_jump_preview(c, active["message"], key, cid, target, target_page)
+        await msg.delete()
         msg.stop_propagation()
 
     async def typed_filter(_, __, event):
