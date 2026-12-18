@@ -943,12 +943,23 @@ async def admin_user_session_add_workers(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed adding workers: {e}")
 
-    added_cnt = len(outcome.get("added", []) or [])
-    failed_cnt = len(outcome.get("failed", []) or [])
+    results = outcome.get("results", []) or []
+    added_cnt = len(outcome.get("added", []) or []) if "added" in outcome else sum(
+        1 for result in results if result.get("ok")
+    )
+    failed_cnt = len(outcome.get("failed", []) or []) if "failed" in outcome else sum(
+        1 for result in results if not result.get("ok")
+    )
+    channel_name = str(outcome.get("chat_title") or "").strip()
+    channel_display = (
+        f"{channel_name} ({payload.chat_id})"
+        if channel_name and channel_name != str(payload.chat_id)
+        else payload.chat_id
+    )
     schedule_log_alert(
         "Workers Promoted via Setup",
         [
-            ("Channel", payload.chat_id),
+            ("Channel", channel_display),
             ("Added", added_cnt),
             ("Failed", failed_cnt),
         ],

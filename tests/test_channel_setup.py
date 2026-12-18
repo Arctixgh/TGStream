@@ -164,6 +164,8 @@ class TestChannelSetup(unittest.TestCase):
 
         res = asyncio.run(run())
         self.assertEqual(res["promoted_count"], 2)
+        self.assertEqual(len(res["added"]), 2)
+        self.assertEqual(len(res["failed"]), 0)
         self.assertTrue(res["notified_saved_messages"])
         self.assertEqual(res["new_env_vars"], ["MULTI_TOKEN2"])
         self.assertIn("MULTI_TOKEN2=" + custom_tok, res["env_snippet"])

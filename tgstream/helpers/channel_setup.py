@@ -831,6 +831,12 @@ async def add_workers_to_channel(
 
     chat_obj = await sess.client.get_chat(chat_id)
     chat_title = getattr(chat_obj, "title", None) or str(chat_id)
+    if chat_title and chat_title != str(chat_id):
+        membership = ClientManager.channel_membership.get(chat_id)
+        if membership:
+            membership["title"] = chat_title
+        else:
+            ClientManager.channel_membership[chat_id] = {"cid": chat_id, "title": chat_title}
 
     results: List[Dict] = []
     promoted_labels: List[str] = []
@@ -923,6 +929,8 @@ async def add_workers_to_channel(
         "chat_id": chat_id,
         "chat_title": chat_title,
         "results": results,
+        "added": [result for result in results if result["ok"]],
+        "failed": [result for result in results if not result["ok"]],
         "promoted_count": len(promoted_labels),
         "new_env_vars": [v for v, _ in new_env_pairs],
         "env_snippet": env_snippet,
