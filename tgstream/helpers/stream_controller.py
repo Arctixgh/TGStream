@@ -644,20 +644,7 @@ class StreamController:
     async def _prepare_job(self, cid: int, msg_id: int, seek_sec: float = 0.0) -> VideoSegmentJob:
         previous_worker = self.last_client.get(cid)
         client_index, client = self._get_next_client(cid)
-        if previous_worker is not None and previous_worker != client_index:
-            schedule_log_alert(
-                "Worker Switched",
-                [
-                    ("Channel", cid),
-                    ("Msg ID", msg_id),
-                    ("Previous Worker", f"#{previous_worker}"),
-                    ("Selected Worker", f"#{client_index}"),
-                    ("Reason", "Round-robin / ready-worker selection"),
-                ],
-                level="INFO",
-                key=f"worker_switch:{cid}:{previous_worker}:{client_index}",
-                cooldown=30.0,
-            )
+        # Worker Switched alert intentionally disabled.
         job = VideoSegmentJob(
             cid=cid,
             msg_id=msg_id,
