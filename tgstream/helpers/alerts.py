@@ -102,11 +102,7 @@ def _build_alert_footer():
     base = f"{__title__} {__version__} • Remote Alert"
     if not Telegram.OWNER_ID:
         return base
-    return CONCAT(
-        base,
-        " • ",
-        TEXT_MENTION("Arctix", Telegram.OWNER_ID),
-    )
+    return CONCAT(base, " • ", TEXT_MENTION("Arctix", Telegram.OWNER_ID))
 
 
 def _enrich_alert_detail(

@@ -391,6 +391,21 @@ class ClientManager:
             missing: List[str] = []
 
             title = main_res.pop("title", None) or helper_res.pop("title", None)
+            if not title:
+                for client in (
+                    cls.bot,
+                    cls.helper,
+                    *(cls.multi_clients.values()),
+                ):
+                    if client is None:
+                        continue
+                    try:
+                        chat = await asyncio.wait_for(client.get_chat(cid), timeout=10)
+                        title = getattr(chat, "title", None) or getattr(chat, "first_name", None)
+                        if title:
+                            break
+                    except Exception:
+                        continue
             if not main_res["present"]:
                 uname = f" (@{main_res['username']})" if main_res.get("username") else ""
                 missing.append(f"Main Bot{uname} [{main_res['status']}]")
@@ -421,6 +436,15 @@ class ClientManager:
                 "missing": missing,
             }
             cls.channel_membership[cid] = summary
+            if title and title != str(cid):
+                try:
+                    from tgstream import controller
+
+                    pm = controller.playlist_managers.get(cid)
+                    if pm is not None:
+                        pm.channel_name = str(title)
+                except Exception:
+                    pass
             if missing:
                 from tgstream.helpers.alerts import schedule_log_alert
 

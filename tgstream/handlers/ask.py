@@ -89,6 +89,10 @@ async def upload_handler(client, message):
                 ),
             )
         handler_dict[chat_id] = False
+        try:
+            await msg.delete()
+        except Exception:
+            pass
 
     async def on_timeout():
         await reply_rich(

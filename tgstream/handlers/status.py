@@ -1542,6 +1542,13 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
         if not active:
             return
         raw_txt = (msg.text or "").strip()
+
+        async def delete_typed_message() -> None:
+            try:
+                await msg.delete()
+            except Exception:
+                pass
+
         cur_pm = controller.playlist_managers.get(cid)
         cur_pl = list(getattr(cur_pm, "playlist", []) or [])
 
@@ -1582,6 +1589,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                         QUOTE(CONCAT("Track ", CODE(f"#{track_num}"), " is outside ", CODE(f"1..{len(cur_pl)}"), ".")),
                     ),
                 )
+                await delete_typed_message()
                 msg.stop_propagation()
                 return
             target = cur_pl[track_num - 1]
@@ -1607,6 +1615,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                             QUOTE(str(exc)),
                         ),
                     )
+                    await delete_typed_message()
                     msg.stop_propagation()
                     return
                 await _execute_jump_play(c, active["message"], key, cid, sel_id, start_at=start_sec)
@@ -1624,6 +1633,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                     P("Send a Msg ID (e.g. 245), a track number (#500), or a page (p 12)."),
                 ),
             )
+            await delete_typed_message()
             msg.stop_propagation()
             return
 
@@ -1635,6 +1645,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                     QUOTE(CONCAT("Message ", CODE(target), " was not found in the playlist for ", CODE(cid), ".")),
                 ),
             )
+            await delete_typed_message()
             msg.stop_propagation()
             return
 
@@ -2235,6 +2246,13 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
         if not active:
             return
         raw_txt = (msg.text or "").strip()
+
+        async def delete_typed_message() -> None:
+            try:
+                await msg.delete()
+            except Exception:
+                pass
+
         st = controller.status(cid)
         pb = st.get("playback") or {}
         cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
@@ -2249,6 +2267,7 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
                     QUOTE(str(exc)),
                 ),
             )
+            await delete_typed_message()
             msg.stop_propagation()
             return
 
@@ -2753,6 +2772,15 @@ async def control_callback(client, query: CallbackQuery):
 #  Channel bot & worker membership check (/check)
 # ──────────────────────────────────────────
 
+def _check_channel_title(cid: int, title: str):
+    display_title = fmt_name(title, 28)
+    cid_text = str(cid)
+    if cid_text.startswith("-100") and len(cid_text) > 4 and cid_text[4:].isdigit():
+        channel_url = f"tg://privatepost?channel={cid_text[4:]}&post=1"
+        return CONCAT(URL(display_title, channel_url), " ", CODE(f"({cid})"))
+    return CONCAT(B(display_title), " ", CODE(f"({cid})"))
+
+
 def _build_check_rich(target_cids: list[int] | None = None):
     channels = (
         list(dict.fromkeys(target_cids))
@@ -2771,10 +2799,25 @@ def _build_check_rich(target_cids: list[int] | None = None):
     for cid in channels:
         info = ClientManager.channel_membership.get(cid)
         pm = controller.playlist_managers.get(cid)
-        title = fmt_name((info and info.get("title")) or (pm and pm.channel_name) or str(cid), 28)
+        info_title = str((info or {}).get("title") or "").strip()
+        pm_title = str(getattr(pm, "channel_name", "") or "").strip()
+        if pm_title and pm_title != str(cid):
+            title = fmt_name(pm_title, 28)
+        elif info_title and info_title != str(cid):
+            title = fmt_name(info_title, 28)
+        else:
+            title = str(cid)
+        channel_title = _check_channel_title(cid, title)
 
         if not info:
-            blocks.append(QUOTE(f"Channel {cid}: membership not checked yet. Tap Re-check."))
+            blocks.append(DIVIDER())
+            blocks.append(
+                DETAILS(
+                    CONCAT("📺 ", channel_title, " ", CODE("(not checked)")),
+                    [QUOTE("Membership not checked yet. Tap Re-check.")],
+                    is_open=False,
+                )
+            )
             continue
 
         main_r = info["main"]
@@ -2803,13 +2846,25 @@ def _build_check_rich(target_cids: list[int] | None = None):
             rows.append(ROW(CELL(f"Worker #{wid}"), CELL(w_user), CELL(w_stat)))
 
         blocks.append(DIVIDER())
+        summary_text = CONCAT(
+            "📺 ",
+            channel_title,
+            " ",
+            CODE(f"({ready_cnt}/{tot_cnt} workers)"),
+        )
         blocks.append(
-            TABLE(
-                f"📺 {title} ({ready_cnt}/{tot_cnt} workers)",
-                rows,
-                bordered=True,
-                striped=True,
-                compact=True,
+            DETAILS(
+                summary_text,
+                [
+                    TABLE(
+                        "Bot & Worker Access",
+                        rows,
+                        bordered=True,
+                        striped=True,
+                        compact=True,
+                    )
+                ],
+                is_open=False,
             )
         )
 

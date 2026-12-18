@@ -64,7 +64,7 @@ class PlaylistManager:
                 f"[{self.chat_id}] No saved playlist found — building from scratch",
                 chat_id=self.chat_id,
             )
-            await self.build()
+            await self.build(emit_alerts=False)
         else:
             LOGGER.info_debug(
                 f"[{self.chat_id}] Playlist loaded — {len(self.playlist)} videos | latest_id={self.latest_id}",
@@ -72,7 +72,7 @@ class PlaylistManager:
                 size=len(self.playlist),
                 latest_id=self.latest_id,
             )
-            await self.update_playlist()
+            await self.update_playlist(emit_alerts=False)
 
         if self.running:
             LOGGER.warning(f"[{self.chat_id}] PlaylistManager is already running.")
@@ -330,7 +330,7 @@ class PlaylistManager:
             and msg.document.mime_type.startswith("video/")
         )
 
-    async def build(self):
+    async def build(self, emit_alerts: bool = True):
         self._scanning = True
         try:
             temp: List[int] = []
@@ -357,33 +357,34 @@ class PlaylistManager:
             LOGGER.info(
                 f"[{self.chat_id}] Playlist build complete — {len(self.playlist)} videos | latest_id={self.latest_id}"
             )
-            schedule_log_alert(
-                "Playlist Built",
-                [
-                    ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
-                    ("Videos", len(self.playlist)),
-                    ("Latest ID", self.latest_id),
-                ],
-                level="INFO",
-                key=f"pl_build:{self.chat_id}",
-                cooldown=60.0,
-            )
-            schedule_log_alert(
-                "Playlist Scan Completed",
-                [
-                    ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
-                    ("New Videos", len(self.playlist)),
-                    ("Total Videos", len(self.playlist)),
-                    ("Latest ID", self.latest_id),
-                ],
-                level="INFO",
-                key=f"pl_scan:{self.chat_id}",
-                cooldown=60.0,
-            )
+            if emit_alerts:
+                schedule_log_alert(
+                    "Playlist Built",
+                    [
+                        ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                        ("Videos", len(self.playlist)),
+                        ("Latest ID", self.latest_id),
+                    ],
+                    level="INFO",
+                    key=f"pl_build:{self.chat_id}",
+                    cooldown=60.0,
+                )
+                schedule_log_alert(
+                    "Playlist Scan Completed",
+                    [
+                        ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                        ("New Videos", len(self.playlist)),
+                        ("Total Videos", len(self.playlist)),
+                        ("Latest ID", self.latest_id),
+                    ],
+                    level="INFO",
+                    key=f"pl_scan:{self.chat_id}",
+                    cooldown=60.0,
+                )
         finally:
             self._scanning = False
 
-    async def update_playlist(self):
+    async def update_playlist(self, emit_alerts: bool = True):
         async with self._lock:
             self._scanning = True
             try:
@@ -402,18 +403,19 @@ class PlaylistManager:
                         local_latest = max(local_latest, msg.id)
 
                 if not new_ids:
-                    schedule_log_alert(
-                        "Playlist Scan Completed",
-                        [
-                            ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
-                            ("New Videos", 0),
-                            ("Total Videos", len(self.playlist)),
-                            ("Latest ID", self.latest_id),
-                        ],
-                        level="INFO",
-                        key=f"pl_scan:{self.chat_id}",
-                        cooldown=60.0,
-                    )
+                    if emit_alerts:
+                        schedule_log_alert(
+                            "Playlist Scan Completed",
+                            [
+                                ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                                ("New Videos", 0),
+                                ("Total Videos", len(self.playlist)),
+                                ("Latest ID", self.latest_id),
+                            ],
+                            level="INFO",
+                            key=f"pl_scan:{self.chat_id}",
+                            cooldown=60.0,
+                        )
                     return
 
                 cur_id = (
@@ -433,29 +435,30 @@ class PlaylistManager:
                     added=len(new_ids),
                     latest_id=self.latest_id,
                 )
-                schedule_log_alert(
-                    "Playlist Updated",
-                    [
-                        ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
-                        ("New Videos", f"+{len(new_ids)} (total {len(self.playlist)})"),
-                        ("Latest ID", self.latest_id),
-                    ],
-                    level="INFO",
-                    key=f"pl_upd:{self.chat_id}",
-                    cooldown=60.0,
-                )
-                schedule_log_alert(
-                    "Playlist Scan Completed",
-                    [
-                        ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
-                        ("New Videos", len(new_ids)),
-                        ("Total Videos", len(self.playlist)),
-                        ("Latest ID", self.latest_id),
-                    ],
-                    level="INFO",
-                    key=f"pl_scan:{self.chat_id}",
-                    cooldown=60.0,
-                )
+                if emit_alerts:
+                    schedule_log_alert(
+                        "Playlist Updated",
+                        [
+                            ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                            ("New Videos", f"+{len(new_ids)} (total {len(self.playlist)})"),
+                            ("Latest ID", self.latest_id),
+                        ],
+                        level="INFO",
+                        key=f"pl_upd:{self.chat_id}",
+                        cooldown=60.0,
+                    )
+                    schedule_log_alert(
+                        "Playlist Scan Completed",
+                        [
+                            ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                            ("New Videos", len(new_ids)),
+                            ("Total Videos", len(self.playlist)),
+                            ("Latest ID", self.latest_id),
+                        ],
+                        level="INFO",
+                        key=f"pl_scan:{self.chat_id}",
+                        cooldown=60.0,
+                    )
             finally:
                 self._scanning = False
 
