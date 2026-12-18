@@ -320,8 +320,39 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
       font-size: 0.72rem; color: var(--muted); font-family: var(--font-mono); margin-bottom: -4px;
     }
-    .progress-track.seekable { cursor: pointer; height: 9px; }
-    .progress-track.seekable:hover { filter: brightness(1.16); }
+    .seek-cd-pill { font-size: 0.68rem; font-weight: 600; color: var(--amber, #f59e0b); }
+    .progress-track.seekable {
+      position: relative; cursor: grab; height: 10px; overflow: visible;
+      touch-action: none; user-select: none; margin: 2px 0;
+    }
+    .progress-track.seekable::before { content: ""; position: absolute; inset: -8px 0; }
+    .progress-track.seekable:hover { filter: brightness(1.12); }
+    .progress-track.seekable .progress-fill { transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+    .progress-track.dragging { cursor: grabbing; }
+    .progress-track.dragging .progress-fill,
+    .progress-track.dragging .seek-thumb { transition: none !important; }
+    .progress-track.seekable.on-cooldown { cursor: not-allowed; opacity: 0.78; }
+    .seek-thumb {
+      position: absolute; top: 50%; left: 0%; width: 15px; height: 15px; border-radius: 999px;
+      background: var(--accent, #38bdf8); border: 2px solid var(--surface-solid, #111);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      transform: translate(-50%, -50%) scale(0.9);
+      pointer-events: none; opacity: 0;
+      transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s ease, opacity 0.15s ease;
+      z-index: 2;
+    }
+    .progress-track.seekable .seek-thumb { opacity: 0.9; }
+    .progress-track.seekable:hover .seek-thumb,
+    .progress-track.dragging .seek-thumb { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+    .seek-bubble {
+      position: absolute; bottom: 18px; left: 0%; transform: translateX(-50%);
+      padding: 3px 8px; border-radius: 8px;
+      background: var(--surface-solid, #111); border: 1px solid var(--border-hi);
+      font-size: 0.72rem; font-family: var(--font-mono); color: var(--text);
+      box-shadow: var(--shadow); pointer-events: none; opacity: 0;
+      transition: opacity 0.12s ease; white-space: nowrap; z-index: 4;
+    }
+    .progress-track.dragging .seek-bubble { opacity: 1; }
     .seek-row { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; align-items: center; }
     .seek-row input { width: 0; flex: 1 1 110px; min-width: 0; }
     .jm-start-row {
@@ -1197,6 +1228,10 @@
     let logMode = "all";
     let logPage = 0;
     let logAuto = false;
+    const SEEK_COOLDOWN_MS = 15000;
+    const chSeekCooldownUntil = new Map();
+    const chSeekOptimistic = new Map();
+    let activeSeekDrag = null;
 
     TgUI.initTheme("theme-btn");
 
@@ -1409,9 +1444,14 @@
 
               <div class="seek-meta">
                 <span data-slot="time-elapsed">0:00</span>
+                <span class="seek-cd-pill" data-slot="seek-cd"></span>
                 <span data-slot="time-dur">—</span>
               </div>
-              <div class="progress-track" data-slot="progress-track" onclick="seekFromBar(event, ${ch.cid})" title="Click bar to seek"><div class="progress-fill" data-slot="progress" style="width:0%"></div></div>
+              <div class="progress-track" data-slot="progress-track" onpointerdown="startSeekDrag(event, ${ch.cid})" title="Drag or click to seek">
+                <div class="progress-fill" data-slot="progress" style="width:0%"></div>
+                <div class="seek-thumb" data-slot="seek-thumb" style="left:0%"></div>
+                <div class="seek-bubble" data-slot="seek-bubble" style="left:0%">0:00</div>
+              </div>
 
               <div class="btn-grid-3" data-slot="actions"></div>
 
@@ -1494,18 +1534,33 @@
 
         const durSec = Number((ch.playback && ch.playback.duration_sec) || (ch.stream && ch.stream.duration) || 0);
         const elapSec = Number((ch.playback && ch.playback.elapsed_sec) || 0);
+        const cidKey = String(ch.cid);
+        const activeMsgNum = Number(ch.stream.msg_id || 0);
         card.dataset.duration = String(durSec);
-        const elapEl = card.querySelector('[data-slot="time-elapsed"]');
-        if (elapEl) elapEl.textContent = fmtDurSec(elapSec) !== "—" ? fmtDurSec(elapSec) : "0:00";
+        card.dataset.msgId = String(activeMsgNum);
+
+        const isDraggingThis = activeSeekDrag && String(activeSeekDrag.cid) === cidKey;
+        const opt = chSeekOptimistic.get(cidKey);
+        const useOpt = Boolean(opt && Date.now() < opt.until && Number(opt.msgId || 0) === activeMsgNum);
+        if (opt && !useOpt) chSeekOptimistic.delete(cidKey);
+        const shownPct = useOpt ? opt.pct : pct;
+        const shownElap = useOpt ? opt.sec : elapSec;
+
         const durEl = card.querySelector('[data-slot="time-dur"]');
         if (durEl) durEl.textContent = durStr;
         const trackWrap = card.querySelector('[data-slot="progress-track"]');
         if (trackWrap) {
           trackWrap.classList.toggle("seekable", durSec > 0);
-          trackWrap.title = durSec > 0 ? "Click progress bar to seek" : "";
+          trackWrap.title = durSec > 0 ? "Drag or click progress bar to seek" : "";
         }
-        const progEl = card.querySelector('[data-slot="progress"]');
-        if (progEl) progEl.style.width = `${pct}%`;
+        if (!isDraggingThis) {
+          const elapEl = card.querySelector('[data-slot="time-elapsed"]');
+          if (elapEl) elapEl.textContent = fmtDurSec(shownElap) !== "—" ? fmtDurSec(shownElap) : "0:00";
+          const progEl = card.querySelector('[data-slot="progress"]');
+          if (progEl) progEl.style.width = `${shownPct}%`;
+          const thumbEl = card.querySelector('[data-slot="seek-thumb"]');
+          if (thumbEl) thumbEl.style.left = `${shownPct}%`;
+        }
 
         const actEl = card.querySelector('[data-slot="actions"]');
         const actState = `${Boolean(ch.controller.running)}:${Boolean(ch.controller.paused)}`;
@@ -1527,6 +1582,7 @@
           `;
         }
       }
+      updateSeekCooldownUI();
     }
 
     function renderPlaylistSelector(channels) {
@@ -1661,6 +1717,10 @@
       if (needConfirm && !confirm(`Confirm ${action.toUpperCase()} for channel ${cid}?`)) return;
       try {
         const res = await api(`/api/admin/channel/${cid}/stream/${action}`, { method: "POST" });
+        if (["next", "prev", "skip", "restart", "reset", "stop"].includes(action)) {
+          chSeekCooldownUntil.delete(String(cid));
+          chSeekOptimistic.delete(String(cid));
+        }
         overviewData = res.overview;
         renderOverview();
         showToast(`✅ ${action} on ${cid}`);
@@ -1918,44 +1978,171 @@
       }
     }
 
-    async function seekTo(cid, positionOverride = null) {
-      const inp = document.getElementById(`seek-${cid}`);
-      const raw = positionOverride !== null ? String(positionOverride).trim() : (inp ? inp.value.trim() : "");
-      if (!raw) return showToast("⚠️ Enter seek position (e.g. 05:30, +30s, or 50%)");
-      try {
-        const res = await api(`/api/admin/channel/${cid}/seek`, {
-          method: "POST",
-          body: JSON.stringify({ position: raw })
-        });
-        overviewData = res.overview;
-        renderOverview();
-        if (inp && positionOverride === null) inp.value = "";
-        showToast(`⏱ Seeked ${cid} → ${res.seek_label}`);
-      } catch (e) { showToast("❌ " + e.message); }
+    function getSeekCooldownRemSec(cid) {
+      const until = chSeekCooldownUntil.get(String(cid)) || 0;
+      const remMs = until - Date.now();
+      return remMs > 0 ? Math.ceil(remMs / 1000) : 0;
     }
 
-    async function seekDelta(cid, deltaSec) {
-      try {
-        const res = await api(`/api/admin/channel/${cid}/seek`, {
-          method: "POST",
-          body: JSON.stringify({ delta: Number(deltaSec) })
-        });
-        overviewData = res.overview;
-        renderOverview();
-        showToast(`⏱ Seeked ${cid} → ${res.seek_label}`);
-      } catch (e) { showToast("❌ " + e.message); }
+    function checkSeekCooldown(cid) {
+      const rem = getSeekCooldownRemSec(cid);
+      if (rem > 0) {
+        showToast(`⏳ Seeked recently — try again after ${rem}s`);
+        return false;
+      }
+      return true;
     }
 
-    function seekFromBar(ev, cid) {
+    function updateSeekCooldownUI() {
+      const cards = document.querySelectorAll("#channels-grid article.card[data-cid]");
+      for (const card of cards) {
+        const cid = card.dataset.cid;
+        const rem = getSeekCooldownRemSec(cid);
+        if (rem <= 0) chSeekCooldownUntil.delete(String(cid));
+        const cdEl = card.querySelector('[data-slot="seek-cd"]');
+        if (cdEl) cdEl.textContent = rem > 0 ? `⏳ Seek cooldown ${rem}s` : "";
+        const trackWrap = card.querySelector('[data-slot="progress-track"]');
+        if (trackWrap) trackWrap.classList.toggle("on-cooldown", rem > 0);
+      }
+    }
+
+    function applyDragVisual(drag, clientX) {
+      const rect = drag.track.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const pct = ratio * 100;
+      const sec = Math.round(ratio * drag.durSec);
+      drag.pct = pct;
+      drag.sec = sec;
+      const tsStr = fmtDurSec(sec) !== "—" ? fmtDurSec(sec) : "0:00";
+      if (drag.fill) drag.fill.style.width = `${pct}%`;
+      if (drag.thumb) drag.thumb.style.left = `${pct}%`;
+      if (drag.bubble) {
+        drag.bubble.style.left = `${pct}%`;
+        drag.bubble.textContent = tsStr;
+      }
+      if (drag.elapEl) drag.elapEl.textContent = tsStr;
+    }
+
+    function startSeekDrag(ev, cid) {
+      if (ev.button !== undefined && ev.button !== 0) return;
       const track = ev.currentTarget;
       const card = track && track.closest("article.card");
       const durSec = Number((card && card.dataset && card.dataset.duration) || 0);
       if (!durSec || durSec <= 0) return;
-      const rect = track.getBoundingClientRect();
-      if (!rect || rect.width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-      const sec = Math.round(ratio * durSec);
-      seekTo(cid, String(sec));
+      if (!checkSeekCooldown(cid)) return;
+      ev.preventDefault();
+
+      activeSeekDrag = {
+        cid,
+        card,
+        track,
+        fill: track.querySelector('[data-slot="progress"]'),
+        thumb: track.querySelector('[data-slot="seek-thumb"]'),
+        bubble: track.querySelector('[data-slot="seek-bubble"]'),
+        elapEl: card ? card.querySelector('[data-slot="time-elapsed"]') : null,
+        durSec,
+        msgId: Number((card && card.dataset && card.dataset.msgId) || 0),
+        pct: 0,
+        sec: 0,
+        pointerId: ev.pointerId,
+      };
+      track.classList.add("dragging");
+      if (track.setPointerCapture && ev.pointerId !== undefined) {
+        try { track.setPointerCapture(ev.pointerId); } catch (_) {}
+      }
+      applyDragVisual(activeSeekDrag, ev.clientX);
+    }
+
+    window.addEventListener("pointermove", ev => {
+      if (!activeSeekDrag) return;
+      applyDragVisual(activeSeekDrag, ev.clientX);
+    });
+
+    window.addEventListener("pointerup", ev => {
+      if (!activeSeekDrag) return;
+      applyDragVisual(activeSeekDrag, ev.clientX);
+      const drag = activeSeekDrag;
+      activeSeekDrag = null;
+      drag.track.classList.remove("dragging");
+      if (drag.track.releasePointerCapture && drag.pointerId !== undefined) {
+        try { drag.track.releasePointerCapture(drag.pointerId); } catch (_) {}
+      }
+      seekTo(drag.cid, String(drag.sec), {
+        skipCooldownCheck: true,
+        optimisticPct: drag.pct,
+        optimisticSec: drag.sec,
+        msgId: drag.msgId,
+      });
+    });
+
+    window.addEventListener("pointercancel", () => {
+      if (!activeSeekDrag) return;
+      activeSeekDrag.track.classList.remove("dragging");
+      activeSeekDrag = null;
+      renderOverview();
+    });
+
+    async function _performSeek(cid, payload, opts = {}) {
+      const cidKey = String(cid);
+      if (!opts.skipCooldownCheck && !checkSeekCooldown(cid)) return false;
+
+      const card = document.querySelector(`#channels-grid article.card[data-cid="${cid}"]`);
+      const curMsgId = opts.msgId || Number((card && card.dataset && card.dataset.msgId) || 0);
+      const durSec = Number((card && card.dataset && card.dataset.duration) || 0);
+      chSeekCooldownUntil.set(cidKey, Date.now() + SEEK_COOLDOWN_MS);
+      if (opts.optimisticPct !== undefined && opts.optimisticSec !== undefined) {
+        chSeekOptimistic.set(cidKey, {
+          pct: opts.optimisticPct,
+          sec: opts.optimisticSec,
+          msgId: curMsgId,
+          until: Date.now() + 6500,
+        });
+      }
+      updateSeekCooldownUI();
+
+      try {
+        const res = await api(`/api/admin/channel/${cid}/seek`, {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        if (durSec > 0 && res.seek_sec !== undefined) {
+          const finalPct = Math.max(0, Math.min(100, (Number(res.seek_sec) / durSec) * 100));
+          chSeekOptimistic.set(cidKey, {
+            pct: finalPct,
+            sec: Number(res.seek_sec),
+            msgId: curMsgId,
+            until: Date.now() + 6500,
+          });
+        }
+        overviewData = res.overview;
+        renderOverview();
+        if (opts.onSuccess) opts.onSuccess(res);
+        showToast(`⏱ Seeked ${cid} → ${res.seek_label}`);
+        return true;
+      } catch (e) {
+        chSeekCooldownUntil.delete(cidKey);
+        chSeekOptimistic.delete(cidKey);
+        renderOverview();
+        showToast("❌ " + e.message);
+        return false;
+      }
+    }
+
+    async function seekTo(cid, positionOverride = null, opts = {}) {
+      const inp = document.getElementById(`seek-${cid}`);
+      const raw = positionOverride !== null ? String(positionOverride).trim() : (inp ? inp.value.trim() : "");
+      if (!raw) return showToast("⚠️ Enter seek position (e.g. 05:30, +30s, or 50%)");
+      return _performSeek(cid, { position: raw }, {
+        ...opts,
+        onSuccess: () => {
+          if (inp && positionOverride === null) inp.value = "";
+        },
+      });
+    }
+
+    async function seekDelta(cid, deltaSec) {
+      return _performSeek(cid, { delta: Number(deltaSec) });
     }
 
     async function jumpTo(cid, explicitId = null, skipPreview = false, startPosition = "", previewDurSec = 0) {
@@ -1980,6 +2167,8 @@
           method: "POST",
           body: JSON.stringify(payload)
         });
+        chSeekCooldownUntil.delete(String(cid));
+        chSeekOptimistic.delete(String(cid));
         overviewData = res.overview;
         renderOverview();
         if (inp) inp.value = "";
@@ -2864,6 +3053,7 @@
     }
 
     refreshAll(true);
+    setInterval(updateSeekCooldownUI, 1000);
     setInterval(() => {
       refreshAll(false);
       if (activeTab === "playlists" && plAuto) loadPlaylistItems(plOffset, true);

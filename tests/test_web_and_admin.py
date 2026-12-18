@@ -188,7 +188,9 @@ class TestWebAndAdmin(unittest.TestCase):
             self.assertIn("pl-auto-btn", body)
             self.assertIn("seekTo", body)
             self.assertIn("seekDelta", body)
-            self.assertIn("seekFromBar", body)
+            self.assertIn("startSeekDrag", body)
+            self.assertIn("SEEK_COOLDOWN_MS", body)
+            self.assertIn("seek-thumb", body)
             self.assertIn("jm-start-at", body)
 
         with opener.open(self.base + "/api/admin/overview") as r:
