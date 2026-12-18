@@ -181,6 +181,7 @@ class TestWebAndAdmin(unittest.TestCase):
             self.assertIn("syncChannelCover", body)
             self.assertIn("syncChannelAvatar", body)
             self.assertIn("pl-avatar", body)
+            self.assertIn("pl-auto-btn", body)
 
         with opener.open(self.base + "/api/admin/overview") as r:
             ov = json.loads(r.read().decode("utf-8"))

@@ -889,6 +889,39 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 self.assertEqual(len(dl_calls), 1)
                 self.assertEqual(ppl_mod.panel_logo_cache.get(cid_logo), "cached_panel_logo_fid")
                 self.assertTrue(any(isinstance(b, types.InputRichBlockPhoto) for b in edited[-1][0].blocks))
+                panel_cbs = [b.callback_data for row in edited[-1][1].inline_keyboard for b in row]
+                self.assertIn(f"ppl|refresh|{cid_logo}", panel_cbs)
+                self.assertIn(f"ppl|auto|{cid_logo}", panel_cbs)
+                list_cbs = [b.callback_data for row in ppl_mod._channel_list_keyboard().inline_keyboard for b in row]
+                self.assertIn("ppl|list_refresh|0", list_cbs)
+                self.assertNotIn(f"ppl|auto|{cid_logo}", list_cbs)
+
+                # Toggle auto-refresh ON -> adds SetInterval and updates button label, then Back cancels it
+                class _TestInterval:
+                    def __init__(self, interval, action, *args):
+                        self.task = asyncio.get_running_loop().create_task(self._run(interval, action, *args))
+                    async def _run(self, interval, action, *args):
+                        try:
+                            while True:
+                                await asyncio.sleep(interval)
+                                await action(*args)
+                        except asyncio.CancelledError:
+                            return
+                    def cancel(self):
+                        if self.task and not self.task.done():
+                            self.task.cancel()
+
+                with patch.object(ppl_mod, "SetInterval", _TestInterval):
+                    cq_auto = SimpleNamespace(data=f"ppl|auto|{cid_logo}", message=fake_msg, answer=AsyncMock())
+                    await ppl_mod.playlist_panel_callback.__wrapped__(fake_client, cq_auto)
+                    self.assertIn(key, ppl_mod.panel_auto_intervals)
+                    auto_labels = [b.text for row in edited[-1][1].inline_keyboard for b in row]
+                    self.assertIn("⏱ Auto ✅", auto_labels)
+
+                    cq_back = SimpleNamespace(data=f"ppl|back|{cid_logo}", message=fake_msg, answer=AsyncMock())
+                    await ppl_mod.playlist_panel_callback.__wrapped__(fake_client, cq_back)
+                    self.assertNotIn(key, ppl_mod.panel_auto_intervals)
+                    await asyncio.sleep(0)
 
                 # 2. Re-open same channel reuses cached file_id immediately
                 await ppl_mod.playlist_panel_callback.__wrapped__(fake_client, cq1)
@@ -910,6 +943,9 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             asyncio.run(run())
         finally:
             controller.playlist_managers = orig_pms
+            for iv in list(ppl_mod.panel_auto_intervals.values()):
+                iv.cancel()
+            ppl_mod.panel_auto_intervals.clear()
             ppl_mod.panel_logo_cache.clear()
             ppl_mod.panel_view_state.clear()
             ppl_mod.panel_logo_tasks.clear()

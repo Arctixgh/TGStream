@@ -10,7 +10,7 @@ from pyrogram.types import (
 )
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button import Button
-from tgstream.utils.pro import new_task
+from tgstream.utils.pro import SetInterval, new_task
 from tgstream.utils.rich_styles import (
     B,
     CELL,
@@ -34,6 +34,13 @@ from tgstream.utils.rich_styles import (
 panel_logo_cache: dict[int, str] = {}   # cid → uploaded file_id | temp jpg | "__NONE__"
 panel_view_state: dict[tuple[int, int], dict] = {}
 panel_logo_tasks: dict[tuple[int, int], asyncio.Task] = {}
+panel_auto_intervals: dict[tuple[int, int], SetInterval] = {}
+
+
+def _cancel_panel_auto(key: tuple[int, int]) -> None:
+    iv = panel_auto_intervals.pop(key, None)
+    if iv:
+        iv.cancel()
 
 
 def _unlink_logo_quiet(path: str | None) -> None:
@@ -162,11 +169,14 @@ def _channel_list_keyboard() -> InlineKeyboardMarkup:
         ch_name = s.get("channel_name") or str(cid)
         label = f"{icon}  {ch_name}  ({s['state']} · {s['playlist_size']} vids)"
         buttons.append([Button(label, callback_data=f"ppl|open|{cid}")])
-    buttons.append([Button("❌ Close", callback_data="ppl|close|0")])
+    buttons.append([
+        Button("🔄 Refresh", callback_data="ppl|list_refresh|0", style=ButtonStyle.PRIMARY),
+        Button("❌ Close", callback_data="ppl|close|0", style=ButtonStyle.DANGER),
+    ])
     return InlineKeyboardMarkup(buttons)
 
 
-def _panel_keyboard(channel_id: int, pm) -> InlineKeyboardMarkup:
+def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMarkup:
     cid     = str(channel_id)
     running = pm.running
     paused  = pm._paused
@@ -175,6 +185,8 @@ def _panel_keyboard(channel_id: int, pm) -> InlineKeyboardMarkup:
     stop_lbl   = "🛑 Stop ✓"   if not running            else "🛑 Stop"
     pause_lbl  = "⏸ Pause ✓"  if paused                 else "⏸ Pause"
     resume_lbl = "▶ Resume"
+    auto_lbl   = "⏱ Auto ✅"   if auto                   else "⏱ Auto"
+    auto_style = ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY
 
     return InlineKeyboardMarkup([
         [
@@ -188,10 +200,12 @@ def _panel_keyboard(channel_id: int, pm) -> InlineKeyboardMarkup:
             Button("🔍 Scan",    callback_data=f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY),
         ],
         [
+            Button("🔄 Refresh", callback_data=f"ppl|refresh|{cid}", style=ButtonStyle.PRIMARY),
+            Button(auto_lbl,     callback_data=f"ppl|auto|{cid}", style=auto_style),
             Button("📊 Status",  callback_data=f"ppl|status|{cid}", style=ButtonStyle.PRIMARY),
-            Button("🧹 Clear",   callback_data=f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER),
         ],
         [
+            Button("🧹 Clear",   callback_data=f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER),
             Button("⬅️ Back",    callback_data=f"ppl|back|{cid}", style=ButtonStyle.DANGER),
             Button("❌ Close",   callback_data=f"ppl|close|{cid}", style=ButtonStyle.DANGER),
         ],
@@ -231,10 +245,11 @@ async def _bg_attach_panel_logo(
             tf.write(logo_bytes)
 
         try:
+            auto_now = key in panel_auto_intervals
             edited_msg = await _safe_edit(
                 message,
                 _panel_text(channel_id, pm, logo_ref=tmp_path),
-                reply_markup=_panel_keyboard(channel_id, pm),
+                reply_markup=_panel_keyboard(channel_id, pm, auto=auto_now),
             )
         except Exception:
             panel_logo_cache[int(channel_id)] = "__NONE__"
@@ -287,11 +302,12 @@ async def _edit_channel_panel(client: Client, message: Message, channel_id: int,
     can_fetch = client is not None and (hasattr(client, "get_chat") or ClientManager.bot is not None or ClientManager.helper is not None)
     need_bg = cached_ref is None and cache_val != "__NONE__" and can_fetch
 
+    auto_now = key in panel_auto_intervals
     try:
         edited_msg = await _safe_edit(
             message,
             _panel_text(channel_id, pm, logo_ref=cached_ref or ""),
-            reply_markup=_panel_keyboard(channel_id, pm),
+            reply_markup=_panel_keyboard(channel_id, pm, auto=auto_now),
         )
     except Exception:
         if cached_ref:
@@ -301,7 +317,7 @@ async def _edit_channel_panel(client: Client, message: Message, channel_id: int,
             edited_msg = await _safe_edit(
                 message,
                 _panel_text(channel_id, pm, logo_ref=""),
-                reply_markup=_panel_keyboard(channel_id, pm),
+                reply_markup=_panel_keyboard(channel_id, pm, auto=auto_now),
             )
             cached_ref = None
             need_bg = False
@@ -318,6 +334,26 @@ async def _edit_channel_panel(client: Client, message: Message, channel_id: int,
         panel_logo_tasks[key] = asyncio.create_task(
             _bg_attach_panel_logo(client, message, key, int(channel_id), gen)
         )
+
+
+async def _auto_refresh_panel(client: Client, chat_id: int, msg_id: int, channel_id: int) -> None:
+    key = (chat_id, msg_id)
+    if key not in panel_auto_intervals:
+        return
+    pm = _pm(channel_id)
+    if pm is None:
+        _cancel_panel_auto(key)
+        _invalidate_panel_view(key)
+        return
+    try:
+        msg = await client.get_messages(chat_id, msg_id)
+        if not msg or getattr(msg, "empty", False):
+            _cancel_panel_auto(key)
+            _invalidate_panel_view(key)
+            return
+        await _edit_channel_panel(client, msg, channel_id, pm)
+    except Exception:
+        _cancel_panel_auto(key)
 
 
 @new_task
@@ -345,6 +381,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
     async def refresh_panel(toast: str = "", answered: bool = False) -> None:
         pm = _pm(channel_id)
         if pm is None:
+            _cancel_panel_auto(key)
             _invalidate_panel_view(key)
             if not answered:
                 await cq.answer("❌ Manager disappeared.", show_alert=True)
@@ -373,14 +410,16 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         await cq.answer()
         await _edit_channel_panel(client, cq.message, channel_id, pm)
 
-    elif action == "back":
+    elif action in ("back", "list_refresh"):
+        _cancel_panel_auto(key)
         _invalidate_panel_view(key)
-        await cq.answer()
+        await cq.answer("🔄 Refreshed." if action == "list_refresh" else "")
         await _safe_edit(
             cq.message, _list_text(), reply_markup=_channel_list_keyboard()
         )
 
     elif action == "close":
+        _cancel_panel_auto(key)
         _invalidate_panel_view(key)
         await cq.answer("Panel closed.")
         await cq.message.delete()
@@ -460,10 +499,35 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         pm.force_update()
         await refresh_panel("🔍 Scan triggered.")
 
+    elif action == "refresh":
+        ClientManager.channel_logos.pop(int(channel_id), None)
+        old_logo = panel_logo_cache.pop(int(channel_id), None)
+        if old_logo and (os.sep in str(old_logo) or str(old_logo).endswith(".jpg")):
+            _unlink_logo_quiet(str(old_logo))
+        await refresh_panel("🔄 Refreshed.")
+
+    elif action == "auto":
+        pm = require_pm()
+        if pm is None:
+            _cancel_panel_auto(key)
+            _invalidate_panel_view(key)
+            await cq.answer("❌ Manager not found.", show_alert=True)
+            return
+        if key in panel_auto_intervals:
+            _cancel_panel_auto(key)
+            toast = "⏱ Auto-refresh OFF"
+        else:
+            panel_auto_intervals[key] = SetInterval(
+                3, _auto_refresh_panel, client, cq.message.chat.id, cq.message.id, channel_id
+            )
+            toast = "⏱ Auto-refresh ON (3s)"
+        await refresh_panel(toast)
+
     elif action == "status":
         await refresh_panel()
 
     elif action == "clear_ask":
+        _cancel_panel_auto(key)
         _invalidate_panel_view(key)
         pm = require_pm()
         if pm is None:

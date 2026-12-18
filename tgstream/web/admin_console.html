@@ -819,7 +819,9 @@
                 <div class="ch-sub" id="pl-meta">Select a channel</div>
               </div>
             </div>
-            <div style="display:flex;gap:6px;flex-shrink:0">
+            <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
+              <button type="button" onclick="refreshAll(true); loadPlaylistItems(plOffset);">🔄 Refresh</button>
+              <button type="button" id="pl-auto-btn" onclick="togglePlaylistAuto()">⏱ Auto OFF</button>
               <button type="button" onclick="loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
               <button type="button" onclick="loadPlaylistItems(plOffset + 60)">➡️ Next</button>
             </div>
@@ -1170,6 +1172,7 @@
     let overviewData = null;
     let activeTab = "channels";
     let plOffset = 0;
+    let plAuto = false;
     let logMode = "all";
     let logPage = 0;
     let logAuto = false;
@@ -1896,7 +1899,17 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
-    async function loadPlaylistItems(offset = 0) {
+    function togglePlaylistAuto() {
+      plAuto = !plAuto;
+      const btn = document.getElementById("pl-auto-btn");
+      if (btn) {
+        btn.textContent = plAuto ? "⏱ Auto ON (3s)" : "⏱ Auto OFF";
+        btn.className = plAuto ? "btn-success" : "";
+      }
+      if (plAuto) loadPlaylistItems(plOffset, true);
+    }
+
+    async function loadPlaylistItems(offset = 0, silent = false) {
       const cid = document.getElementById("pl-cid").value;
       const q = document.getElementById("pl-search").value || "";
       if (!cid) return;
@@ -1926,7 +1939,7 @@
               </div>
             `).join("")
           : '<div class="pl-item">No tracks found</div>';
-      } catch (e) { showToast("❌ " + e.message); }
+      } catch (e) { if (!silent) showToast("❌ " + e.message); }
     }
 
     async function removePlaylistItem(cid, msgId) {
@@ -2750,6 +2763,7 @@
     refreshAll(true);
     setInterval(() => {
       refreshAll(false);
+      if (activeTab === "playlists" && plAuto) loadPlaylistItems(plOffset, true);
       if (activeTab === "logs" && logAuto) loadLogs();
     }, 3000);
   </script>
