@@ -2146,20 +2146,31 @@ async def seek_cmd(_, message: Message):
     )
 
 
+
 def _cleanup_seek_session(key: tuple[int, int]) -> dict | None:
     sess = seek_sessions.pop(key, None)
     if not sess:
         return None
+
     msg_h = sess.get("msg_handler")
     client = sess.get("client")
+
     if msg_h is not None and client is not None and hasattr(client, "remove_handler"):
         try:
             client.remove_handler(msg_h, group=-1)
         except Exception:
             pass
+
     timer = sess.get("timeout_task")
     if timer and not timer.done():
-        timer.cancel()
+        try:
+            current_task = asyncio.current_task()
+        except RuntimeError:
+            current_task = None
+
+        if timer is not current_task:
+            timer.cancel()
+
     return sess
 
 
@@ -2239,6 +2250,7 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
 
         _cleanup_seek_session(key)
         controller.seek(cid, seconds=target_sec)
+        await msg.delete()
         if active.get("was_auto") and cid in controller.playlist_managers:
             remote_intervals[key] = SetInterval(3, auto_update_remote, c, chat_id, msg_id, cid)
         auto = key in remote_intervals
