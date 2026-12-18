@@ -196,6 +196,16 @@
       box-shadow: var(--shadow);
     }
     .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
+    .ch-ident { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 0%; }
+    .ch-avatar {
+      width: 38px; height: 38px; flex-shrink: 0; border-radius: 11px; position: relative; overflow: hidden;
+      background: linear-gradient(135deg, var(--accent-soft), var(--accent-soft-2));
+      border: 1px solid var(--border-hi);
+      display: grid; place-items: center; font-weight: 800; font-size: 0.92rem; color: var(--emerald);
+    }
+    .ch-avatar img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit;
+    }
     .ch-title {
       font-size: 1rem; font-weight: 750; letter-spacing: -0.01em;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -226,6 +236,80 @@
     }
     .kv-url-row .kv-val { flex: 1 1 0%; text-align: left; font-size: 0.76rem; color: var(--cyan); }
     .mini-copy { min-height: 28px; padding: 4px 8px; font-size: 0.72rem; border-radius: 8px; flex-shrink: 0; }
+
+    .ch-breakdown {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      padding: 9px 10px;
+      min-width: 0;
+      width: 100%;
+    }
+    .ch-breakdown-sum {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-soft);
+      user-select: none;
+    }
+    .ch-breakdown-sum::-webkit-details-marker { display: none; }
+    .ch-breakdown-sum-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .ch-breakdown-arrow {
+      display: inline-block;
+      font-size: 0.72rem;
+      color: var(--muted);
+      transition: transform 0.16s ease;
+    }
+    .ch-breakdown[open] .ch-breakdown-arrow { transform: rotate(90deg); color: var(--emerald); }
+    .ch-breakdown-tag {
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      color: var(--cyan);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 48%;
+    }
+    .ch-breakdown-body {
+      margin-top: 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+    }
+    .ch-cover-box {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      overflow: hidden;
+      background: radial-gradient(circle at center, var(--cyan-soft), var(--media-bg));
+      border: 1px solid var(--border-hi);
+      display: grid;
+      place-items: center;
+      position: relative;
+    }
+    .ch-cover-box.clickable { cursor: pointer; }
+    .ch-cover-box.clickable:hover { border-color: var(--emerald); }
+    .ch-cover-box img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: var(--media-bg);
+    }
+    .ch-cover-empty {
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-align: center;
+      padding: 10px 14px;
+    }
 
     .btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .btn-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -618,11 +702,12 @@
       width: 100%; height: 100%; object-fit: contain; display: block; background: var(--media-bg);
     }
     .cover-pill {
-      position: absolute; padding: 3px 8px; border-radius: 999px; font-size: 0.69rem; font-weight: 750;
+      position: absolute; z-index: 2; padding: 3px 8px; border-radius: 999px; font-size: 0.69rem; font-weight: 750;
       background: var(--overlay-bg); color: var(--overlay-text); border: 1px solid var(--overlay-border);
       backdrop-filter: blur(6px); font-family: var(--font-mono);
     }
     .cover-pill.tl { top: 8px; left: 8px; }
+    .cover-pill.tr { top: 8px; right: 8px; color: var(--cyan); }
     .cover-pill.bl { bottom: 8px; left: 8px; }
     .cover-pill.br { bottom: 8px; right: 8px; color: var(--emerald); }
     .preview-info-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -727,9 +812,12 @@
         </div>
         <div class="card">
           <div class="card-head">
-            <div style="min-width:0;flex:1 1 0%">
-              <div class="ch-title" id="pl-title">Playlist Tracks</div>
-              <div class="ch-sub" id="pl-meta">Select a channel</div>
+            <div class="ch-ident">
+              <div class="ch-avatar" id="pl-avatar">📋</div>
+              <div style="min-width:0;flex:1 1 0%">
+                <div class="ch-title" id="pl-title">Playlist Tracks</div>
+                <div class="ch-sub" id="pl-meta">Select a channel</div>
+              </div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0">
               <button type="button" onclick="loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
@@ -1146,6 +1234,114 @@
       renderAccessMatrix(overviewData.channels || []);
     }
 
+    const chBreakdownOpen = new Map();
+    const chCoverCache = new Map();
+    const chLogoCache = new Map();
+
+    function syncChannelAvatar(avatarEl, cid, name, logoUrl) {
+      if (!avatarEl) return;
+      const cidKey = cid != null ? String(cid) : "";
+      const initial = String(name || "C").trim().charAt(0).toUpperCase() || "C";
+      const known = cidKey ? (chLogoCache.get(cidKey) || "pending") : "none";
+      const wantState = `${cidKey}:${known === "missing" ? "missing" : (logoUrl ? "img" : "none")}:${initial}`;
+      if (avatarEl.dataset.avatarState === wantState) return;
+      avatarEl.dataset.avatarState = wantState;
+      avatarEl.innerHTML = "";
+      const span = document.createElement("span");
+      span.textContent = initial;
+      avatarEl.appendChild(span);
+      if (logoUrl && known !== "missing") {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.src = logoUrl;
+        img.onload = () => {
+          if (cidKey) chLogoCache.set(cidKey, "ok");
+        };
+        img.onerror = () => {
+          if (cidKey) chLogoCache.set(cidKey, "missing");
+          img.remove();
+        };
+        avatarEl.appendChild(img);
+      }
+    }
+
+    function setBreakdownState(cid, isOpen) {
+      chBreakdownOpen.set(String(cid), Boolean(isOpen));
+    }
+
+    function openCurrentPreview(cid) {
+      const ch = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
+      const msgId = ch && ch.stream && ch.stream.msg_id ? Number(ch.stream.msg_id) : 0;
+      if (msgId > 0) previewJumpTrack(cid, msgId);
+      else openJumpBrowser(cid);
+    }
+
+    function syncChannelCover(coverBox, ch, trackStr, durStr) {
+      if (!coverBox) return;
+      const cidKey = String(ch.cid);
+      const rawId = ch.stream && ch.stream.msg_id ? Number(ch.stream.msg_id) : 0;
+      const msgId = Number.isFinite(rawId) && rawId > 0 ? rawId : 0;
+      const msgKey = msgId > 0 ? String(msgId) : "";
+      const thumbUrl = msgId > 0 ? (ch.stream.thumb_url || `/api/admin/channel/${ch.cid}/message/${msgId}/thumb`) : "";
+
+      if (coverBox.dataset.msgId === msgKey) {
+        const trackPill = coverBox.querySelector('[data-pill="track"]');
+        if (trackPill) trackPill.textContent = trackStr;
+        const durPill = coverBox.querySelector('[data-pill="dur"]');
+        if (durPill) {
+          durPill.style.display = durStr !== "—" ? "" : "none";
+          durPill.textContent = durStr !== "—" ? "⏱ " + durStr : "";
+        }
+        return;
+      }
+
+      coverBox.dataset.msgId = msgKey;
+      coverBox.classList.toggle("clickable", msgId > 0);
+      coverBox.title = msgId > 0 ? `Click for full preview of Msg #${msgId}` : "";
+
+      if (!msgId) {
+        coverBox.innerHTML = '<div class="ch-cover-empty">🎞 No active track</div>';
+        return;
+      }
+
+      const durHtml = `<span class="cover-pill br" data-pill="dur" style="${durStr !== "—" ? "" : "display:none"}">${durStr !== "—" ? "⏱ " + esc(durStr) : ""}</span>`;
+      const pillsHtml = `
+        <span class="cover-pill tl">#${esc(msgId)}</span>
+        <span class="cover-pill tr" data-pill="track">${esc(trackStr)}</span>
+        <span class="cover-pill bl">🔍 Details</span>
+        ${durHtml}
+      `;
+
+      const cached = chCoverCache.get(cidKey);
+      if (cached && cached.msgId === msgKey && cached.state === "missing") {
+        coverBox.innerHTML = `<div class="ch-cover-empty">🎞 No cover / thumbnail available</div>${pillsHtml}`;
+        return;
+      }
+
+      coverBox.innerHTML = `<span class="spinner" data-cover-spin="1" style="width:22px;height:22px;border-width:2.5px"></span>${pillsHtml}`;
+      const img = document.createElement("img");
+      img.alt = `Cover for Msg ${msgId}`;
+      img.src = thumbUrl;
+      img.onload = () => {
+        if (coverBox.dataset.msgId !== msgKey) return;
+        chCoverCache.set(cidKey, { msgId: msgKey, state: "ok" });
+        const sp = coverBox.querySelector('[data-cover-spin="1"]');
+        if (sp) sp.remove();
+      };
+      img.onerror = () => {
+        if (coverBox.dataset.msgId !== msgKey) return;
+        chCoverCache.set(cidKey, { msgId: msgKey, state: "missing" });
+        img.remove();
+        const sp = coverBox.querySelector('[data-cover-spin="1"]');
+        if (sp) sp.remove();
+        const emp = document.createElement("div");
+        emp.className = "ch-cover-empty";
+        emp.textContent = "🎞 No cover / thumbnail available";
+        coverBox.insertBefore(emp, coverBox.firstChild);
+      };
+      coverBox.insertBefore(img, coverBox.firstChild);
+    }
+
     function renderChannels(channels) {
       const grid = document.getElementById("channels-grid");
       const active = document.activeElement;
@@ -1156,7 +1352,57 @@
         return;
       }
 
-      grid.innerHTML = channels.map(ch => {
+      const wantKey = channels.map(c => String(c.cid)).join(",");
+      const curCards = Array.from(grid.children).filter(el => el.dataset && el.dataset.cid);
+      const curKey = curCards.map(el => el.dataset.cid).join(",");
+
+      if (curKey !== wantKey) {
+        grid.innerHTML = channels.map(ch => {
+          const isOpen = chBreakdownOpen.get(String(ch.cid)) !== false;
+          return `
+            <article class="card" data-cid="${ch.cid}">
+              <div class="card-head">
+                <div class="ch-ident">
+                  <div class="ch-avatar" data-slot="avatar"></div>
+                  <div style="min-width:0;flex:1 1 0%">
+                    <div class="ch-title" data-slot="title"></div>
+                    <div class="ch-sub" data-slot="sub"></div>
+                  </div>
+                </div>
+                <span class="badge" data-slot="badge"></span>
+              </div>
+
+              <details class="ch-breakdown" ${isOpen ? "open" : ""} ontoggle="setBreakdownState(${ch.cid}, this.open)">
+                <summary class="ch-breakdown-sum">
+                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow">▸</span><span>🎬 Now Playing &amp; Breakdown</span></span>
+                  <span class="ch-breakdown-tag" data-slot="sum-tag"></span>
+                </summary>
+                <div class="ch-breakdown-body">
+                  <div class="ch-cover-box" data-slot="cover" data-msg-id="__init__" onclick="openCurrentPreview(${ch.cid})"></div>
+                  <div class="kv-list" data-slot="kv"></div>
+                </div>
+              </details>
+
+              <div class="progress-track"><div class="progress-fill" data-slot="progress" style="width:0%"></div></div>
+
+              <div class="btn-grid-3" data-slot="actions"></div>
+
+              <div class="jump-row">
+                <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID..." />
+                <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">🎯 Jump</button>
+                <button type="button" onclick="openJumpBrowser(${ch.cid})" title="Browse Message IDs & Cover Preview">🎞 Browse</button>
+                <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true)">💥 Reset</button>
+                <button type="button" class="btn-danger" onclick="removeChannel(${ch.cid})">🗑 Remove</button>
+              </div>
+            </article>
+          `;
+        }).join("");
+      }
+
+      for (const ch of channels) {
+        const card = grid.querySelector(`article.card[data-cid="${ch.cid}"]`);
+        if (!card) continue;
+
         const pct = Math.max(0, Math.min(100, Number(ch.stream.progress || 0)));
         const speedStr = ch.stream.speed ? fmtBytes(ch.stream.speed) + "/s" : "—";
         const sizeStr = ch.stream.file_size ? `${fmtBytes(ch.stream.bytes_sent)} / ${fmtBytes(ch.stream.file_size)}` : "—";
@@ -1166,59 +1412,73 @@
           ? `Main ${mem.main.present ? "✅" : "❌"} · Helper ${mem.helper.present ? "✅" : "❌"} · Workers ${mem.ready_workers.length}/${mem.total_workers}`
           : "Not checked";
         const endInfo = fmtEndsText(ch.playback, ch.controller.paused, ch.controller.running);
-        return `
-          <article class="card">
-            <div class="card-head">
-              <div style="min-width:0;flex:1 1 0%">
-                <div class="ch-title" title="${esc(ch.channel_name)}">${esc(ch.channel_name)}</div>
-                <div class="ch-sub">${esc(ch.cid)} &bull; Worker #${esc(ch.controller.client_index ?? "—")}</div>
+        const trackStr = `${ch.player.current_index}/${ch.player.playlist_size}`;
+        const curMsg = ch.stream.msg_id ?? "—";
+        const durStr = fmtDurSec((ch.stream && ch.stream.duration) || (ch.playback && ch.playback.duration_sec));
+
+        const titleEl = card.querySelector('[data-slot="title"]');
+        if (titleEl) {
+          titleEl.textContent = ch.channel_name;
+          titleEl.title = ch.channel_name;
+        }
+        syncChannelAvatar(card.querySelector('[data-slot="avatar"]'), ch.cid, ch.channel_name, ch.logo_url);
+        const subEl = card.querySelector('[data-slot="sub"]');
+        if (subEl) subEl.textContent = `${ch.cid} • Worker #${ch.controller.client_index ?? "—"}`;
+        const badgeEl = card.querySelector('[data-slot="badge"]');
+        if (badgeEl) {
+          badgeEl.className = `badge ${ch.stream_state || "idle"}`;
+          badgeEl.textContent = ch.stream_state;
+        }
+
+        const sumTag = card.querySelector('[data-slot="sum-tag"]');
+        if (sumTag) {
+          sumTag.textContent = ch.stream.msg_id ? `Track ${trackStr} • #${ch.stream.msg_id}` : `Track ${trackStr}`;
+        }
+
+        syncChannelCover(card.querySelector('[data-slot="cover"]'), ch, `Track ${trackStr}`, durStr);
+
+        const kvEl = card.querySelector('[data-slot="kv"]');
+        if (kvEl) {
+          kvEl.innerHTML = `
+            <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
+            <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val" title="${esc(ch.stream.file_name)}">${esc(ch.stream.file_name)}</span></div>
+            <div class="kv"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
+            <div class="kv"><span class="kv-key">Size / Speed</span><span class="kv-val">${esc(sizeStr)} &bull; ${esc(speedStr)}</span></div>
+            <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
+            <div class="kv"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
+            <div class="kv kv-stack">
+              <span class="kv-key">HLS Stream URL</span>
+              <div class="kv-url-row">
+                <span class="kv-val" title="${esc(hlsUrl)}">${esc(hlsUrl)}</span>
+                <button type="button" class="mini-copy" data-copy="${esc(hlsUrl)}" onclick="copyText(this.dataset.copy, 'HLS URL')">Copy</button>
               </div>
-              <span class="badge ${esc(ch.stream_state)}">${esc(ch.stream_state)}</span>
             </div>
+          `;
+        }
 
-            <div class="kv-list">
-              <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${ch.player.current_index}/${ch.player.playlist_size} (Msg ${esc(ch.stream.msg_id ?? "—")})</span></div>
-              <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val" title="${esc(ch.stream.file_name)}">${esc(ch.stream.file_name)}</span></div>
-              <div class="kv"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
-              <div class="kv"><span class="kv-key">Size / Speed</span><span class="kv-val">${esc(sizeStr)} &bull; ${esc(speedStr)}</span></div>
-              <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
-              <div class="kv"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
-              <div class="kv kv-stack">
-                <span class="kv-key">HLS Stream URL</span>
-                <div class="kv-url-row">
-                  <span class="kv-val" title="${esc(hlsUrl)}">${esc(hlsUrl)}</span>
-                  <button type="button" class="mini-copy" data-copy="${esc(hlsUrl)}" onclick="copyText(this.dataset.copy, 'HLS URL')">Copy</button>
-                </div>
-              </div>
-            </div>
+        const progEl = card.querySelector('[data-slot="progress"]');
+        if (progEl) progEl.style.width = `${pct}%`;
 
-            <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-
-            <div class="btn-grid-3">
-              ${ch.controller.running
-                ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true)">🛑 Stop</button>`
-                : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start')">▶ Start</button>`
-              }
-              ${ch.controller.paused
-                ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume')">▶ Resume</button>`
-                : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause')">⏸ Pause</button>`
-              }
-              <button type="button" onclick="streamAction(${ch.cid}, 'skip')">⏩ Skip</button>
-              <button type="button" onclick="streamAction(${ch.cid}, 'prev')">⏮ Prev</button>
-              <button type="button" onclick="streamAction(${ch.cid}, 'next')">⏭ Next</button>
-              <button type="button" onclick="streamAction(${ch.cid}, 'restart', true)">🔁 Restart</button>
-            </div>
-
-            <div class="jump-row">
-              <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID..." />
-              <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">🎯 Jump</button>
-              <button type="button" onclick="openJumpBrowser(${ch.cid})" title="Browse Message IDs & Cover Preview">🎞 Browse</button>
-              <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true)">💥 Reset</button>
-              <button type="button" class="btn-danger" onclick="removeChannel(${ch.cid})">🗑 Remove</button>
-            </div>
-          </article>
-        `;
-      }).join("");
+        const actEl = card.querySelector('[data-slot="actions"]');
+        const actState = `${Boolean(ch.controller.running)}:${Boolean(ch.controller.paused)}`;
+        if (actEl && actEl.dataset.state !== actState) {
+          actEl.dataset.state = actState;
+          actEl.innerHTML = `
+            ${ch.controller.running
+              ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true)">🛑 Stop</button>`
+              : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start')">▶ Start</button>`
+            }
+            ${ch.controller.paused
+              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume')">▶ Resume</button>`
+              : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause')">⏸ Pause</button>`
+            }
+            <button type="button" onclick="streamAction(${ch.cid}, 'skip')">⏩ Skip</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'prev')">⏮ Prev</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'next')">⏭ Next</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'restart', true)">🔁 Restart</button>
+          `;
+        }
+      }
     }
 
     function renderPlaylistSelector(channels) {
@@ -1230,6 +1490,13 @@
       const cid = sel.value;
       const ch = channels.find(c => String(c.cid) === String(cid));
       const box = document.getElementById("pl-actions");
+      const plAvatar = document.getElementById("pl-avatar");
+      if (ch) {
+        syncChannelAvatar(plAvatar, ch.cid, ch.channel_name, ch.logo_url);
+      } else if (plAvatar) {
+        plAvatar.dataset.avatarState = "";
+        plAvatar.textContent = "📋";
+      }
       if (!ch) {
         box.innerHTML = "";
         return;
@@ -1508,6 +1775,19 @@
     async function previewJumpTrack(cid, msgId) {
       jmCid = cid;
       jmSelectedMsgId = msgId;
+      const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
+      jmCurMsgId = chObj && chObj.player ? chObj.player.current_id : null;
+      jmNextMsgId = chObj && chObj.player ? chObj.player.next_id : null;
+      const curBtn = document.getElementById("jm-jump-cur-btn");
+      const nxtBtn = document.getElementById("jm-jump-next-btn");
+      if (curBtn) {
+        curBtn.style.display = jmCurMsgId ? "inline-flex" : "none";
+        if (jmCurMsgId) curBtn.textContent = `▶ Now (${jmCurMsgId})`;
+      }
+      if (nxtBtn) {
+        nxtBtn.style.display = jmNextMsgId ? "inline-flex" : "none";
+        if (jmNextMsgId) nxtBtn.textContent = `⏭ Next (${jmNextMsgId})`;
+      }
       document.getElementById("jump-modal").classList.add("open");
       document.getElementById("jm-picker-view").style.display = "none";
       document.getElementById("jm-preview-view").style.display = "flex";
@@ -1620,6 +1900,10 @@
       const cid = document.getElementById("pl-cid").value;
       const q = document.getElementById("pl-search").value || "";
       if (!cid) return;
+      const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
+      if (chObj) {
+        syncChannelAvatar(document.getElementById("pl-avatar"), chObj.cid, chObj.channel_name, chObj.logo_url);
+      }
       plOffset = Math.max(0, offset);
       try {
         const data = await api(`/api/admin/channel/${cid}/playlist/items?offset=${plOffset}&limit=60&q=${encodeURIComponent(q)}`);

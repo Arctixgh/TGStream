@@ -88,6 +88,7 @@ class ClientManager:
     work_loads: Dict[int, int] = {}
     client_dc_map: Dict[int, int] = {}
     channel_membership: Dict[int, Dict] = {}
+    channel_logos: Dict[int, tuple[float, Optional[bytes], str]] = {}
     failed_workers: Dict[int, str] = {}
 
     BNAME: Optional[str] = None
@@ -479,3 +480,52 @@ class ClientManager:
             f"Load removed from client {cid} | "
             f"load={cls.work_loads[cid]} total_load={sum(cls.work_loads.values())}"
         )
+
+    @classmethod
+    async def get_channel_logo_bytes(cls, cid: int, client: Optional[Client] = None) -> Optional[bytes]:
+        now_ts = time()
+        cached = cls.channel_logos.get(int(cid))
+        if cached is not None:
+            fetched_at, data, _ = cached
+            ttl = 600.0 if data else 120.0
+            if (now_ts - fetched_at) < ttl:
+                return data
+
+        candidates = []
+        for c in (client, cls.bot, cls.helper, *cls.multi_clients.values()):
+            if c is not None and hasattr(c, "get_chat") and c not in candidates:
+                candidates.append(c)
+
+        for c in candidates:
+            try:
+                chat = await asyncio.wait_for(c.get_chat(int(cid)), timeout=4.0)
+            except Exception:
+                continue
+            if chat is None:
+                continue
+            photo = getattr(chat, "photo", None)
+            if photo is None:
+                cls.channel_logos[int(cid)] = (now_ts, None, "")
+                return None
+            fid = getattr(photo, "big_file_id", None) or getattr(photo, "small_file_id", None)
+            uniq = str(getattr(photo, "big_photo_unique_id", None) or getattr(photo, "small_photo_unique_id", None) or "")
+            if cached is not None and cached[1] and uniq and cached[2] == uniq:
+                cls.channel_logos[int(cid)] = (now_ts, cached[1], uniq)
+                return cached[1]
+            if not fid or not hasattr(c, "download_media"):
+                continue
+            try:
+                buf = await asyncio.wait_for(c.download_media(fid, in_memory=True), timeout=6.0)
+                if buf is None:
+                    continue
+                raw_bytes = buf.getvalue() if hasattr(buf, "getvalue") else bytes(buf)
+                if raw_bytes:
+                    while len(cls.channel_logos) >= 64:
+                        oldest = next(iter(cls.channel_logos))
+                        cls.channel_logos.pop(oldest, None)
+                    cls.channel_logos[int(cid)] = (now_ts, raw_bytes, uniq)
+                    return raw_bytes
+            except Exception:
+                continue
+
+        return None

@@ -1,3 +1,6 @@
+import asyncio
+import os
+import tempfile
 from pyrogram import Client
 from pyrogram.enums import ButtonStyle
 from pyrogram.types import (
@@ -5,6 +8,7 @@ from pyrogram.types import (
     InlineKeyboardMarkup,
     Message,
 )
+from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button import Button
 from tgstream.utils.pro import new_task
 from tgstream.utils.rich_styles import (
@@ -18,12 +22,64 @@ from tgstream.utils.rich_styles import (
     KV_ROW,
     MESSAGE,
     P,
+    PHOTO,
     QUOTE,
     ROW,
     TABLE,
     edit_rich,
     reply_rich,
 )
+
+
+panel_logo_cache: dict[int, str] = {}   # cid → uploaded file_id | temp jpg | "__NONE__"
+panel_view_state: dict[tuple[int, int], dict] = {}
+panel_logo_tasks: dict[tuple[int, int], asyncio.Task] = {}
+
+
+def _unlink_logo_quiet(path: str | None) -> None:
+    if path and os.path.exists(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _resolve_cached_panel_logo(cid: int) -> str | None:
+    cached = panel_logo_cache.get(int(cid))
+    if not cached or cached == "__NONE__":
+        return None
+    if os.sep in cached or cached.endswith(".jpg"):
+        if os.path.isfile(cached):
+            return cached
+        panel_logo_cache.pop(int(cid), None)
+        return None
+    return cached
+
+
+def _extract_panel_logo_file_id(edited_msg) -> str | None:
+    rt = getattr(edited_msg, "rich_text", None)
+    for blk in (getattr(rt, "blocks", None) or []):
+        photo = getattr(blk, "photo", None)
+        fid = getattr(photo, "file_id", None) if photo is not None else None
+        if fid:
+            return fid
+    return None
+
+
+def _invalidate_panel_view(key: tuple[int, int]) -> None:
+    st = panel_view_state.get(key)
+    if st:
+        st["cid"] = None
+        st["gen"] = st.get("gen", 0) + 1
+    task = panel_logo_tasks.pop(key, None)
+    if task and not task.done():
+        cur = None
+        try:
+            cur = asyncio.current_task()
+        except RuntimeError:
+            pass
+        if task is not cur:
+            task.cancel()
 
 
 def _pm(channel_id: int):
@@ -37,16 +93,20 @@ def _state_icon(state: str) -> str:
     )
 
 
-async def _safe_edit(msg, content, reply_markup=object) -> None:
-    await edit_rich(msg, content, reply_markup=reply_markup)
+async def _safe_edit(msg, content, reply_markup=object):
+    return await edit_rich(msg, content, reply_markup=reply_markup)
 
 
-def _panel_text(channel_id: int, pm):
+def _panel_text(channel_id: int, pm, logo_ref: str | None = None):
     s = pm.status()
     icon = _state_icon(s["state"])
+    ch_name = s["channel_name"] or "Unknown"
+    if logo_ref is None:
+        logo_ref = _resolve_cached_panel_logo(channel_id)
+
     rows = [
         KV_ROW("Channel ID", CODE(channel_id)),
-        KV_ROW("Name", CODE(s["channel_name"] or "Unknown")),
+        KV_ROW("Name", CODE(ch_name)),
         KV_ROW("State", CONCAT(icon, " ", B(s["state"]))),
         KV_ROW("Videos", CODE(s["playlist_size"])),
         KV_ROW("Latest ID", CODE(s["latest_id"])),
@@ -56,11 +116,15 @@ def _panel_text(channel_id: int, pm):
         rows.append(KV_ROW("Next Scan", CODE(f"{s['next_scan_in']}s")))
     rows.append(KV_ROW("Batch Size", CODE(s["batch_size"])))
 
-    return MESSAGE(
+    blocks = []
+    if logo_ref:
+        blocks.append(PHOTO(logo_ref, caption=ch_name[:64]))
+    blocks.extend([
         H(f"{icon} Playlist Control Panel", size=2),
         TABLE("Playlist Details", rows, bordered=True, striped=True, compact=True),
         FOOTER(f"Channel {channel_id} • Playlist Manager"),
-    )
+    ])
+    return MESSAGE(*blocks)
 
 
 def _list_text():
@@ -142,13 +206,127 @@ def _confirm_keyboard(action: str, channel_id: int) -> InlineKeyboardMarkup:
     ]])
 
 
+async def _bg_attach_panel_logo(
+    client: Client,
+    message: Message,
+    key: tuple[int, int],
+    channel_id: int,
+    gen: int,
+) -> None:
+    tmp_path = None
+    try:
+        logo_bytes = await ClientManager.get_channel_logo_bytes(channel_id, client=client)
+        cur_st = panel_view_state.get(key)
+        if not cur_st or cur_st.get("cid") != int(channel_id) or cur_st.get("gen") != gen:
+            return
+        if not logo_bytes:
+            panel_logo_cache[int(channel_id)] = "__NONE__"
+            return
+        pm = _pm(channel_id)
+        if pm is None:
+            return
+
+        with tempfile.NamedTemporaryFile(prefix="tg_panel_logo_", suffix=".jpg", delete=False) as tf:
+            tmp_path = tf.name
+            tf.write(logo_bytes)
+
+        try:
+            edited_msg = await _safe_edit(
+                message,
+                _panel_text(channel_id, pm, logo_ref=tmp_path),
+                reply_markup=_panel_keyboard(channel_id, pm),
+            )
+        except Exception:
+            panel_logo_cache[int(channel_id)] = "__NONE__"
+            _unlink_logo_quiet(tmp_path)
+            return
+
+        uploaded_fid = _extract_panel_logo_file_id(edited_msg)
+        if uploaded_fid:
+            panel_logo_cache[int(channel_id)] = uploaded_fid
+            _unlink_logo_quiet(tmp_path)
+        else:
+            panel_logo_cache[int(channel_id)] = tmp_path
+    except asyncio.CancelledError:
+        _unlink_logo_quiet(tmp_path)
+        return
+    except Exception:
+        _unlink_logo_quiet(tmp_path)
+        return
+    finally:
+        cur_task = None
+        try:
+            cur_task = asyncio.current_task()
+        except RuntimeError:
+            pass
+        if cur_task is not None and panel_logo_tasks.get(key) is cur_task:
+            panel_logo_tasks.pop(key, None)
+
+
+async def _edit_channel_panel(client: Client, message: Message, channel_id: int, pm) -> None:
+    key = (message.chat.id, message.id)
+    prev = panel_view_state.get(key)
+    existing_task = panel_logo_tasks.get(key)
+    same_running = (
+        existing_task is not None
+        and not existing_task.done()
+        and prev is not None
+        and prev.get("cid") == int(channel_id)
+    )
+    if same_running:
+        gen = prev["gen"]
+    else:
+        gen = (prev.get("gen", 0) if prev else 0) + 1
+        if existing_task and not existing_task.done():
+            existing_task.cancel()
+        panel_logo_tasks.pop(key, None)
+    panel_view_state[key] = {"cid": int(channel_id), "gen": gen}
+
+    cache_val = panel_logo_cache.get(int(channel_id))
+    cached_ref = _resolve_cached_panel_logo(channel_id)
+    can_fetch = client is not None and (hasattr(client, "get_chat") or ClientManager.bot is not None or ClientManager.helper is not None)
+    need_bg = cached_ref is None and cache_val != "__NONE__" and can_fetch
+
+    try:
+        edited_msg = await _safe_edit(
+            message,
+            _panel_text(channel_id, pm, logo_ref=cached_ref or ""),
+            reply_markup=_panel_keyboard(channel_id, pm),
+        )
+    except Exception:
+        if cached_ref:
+            if os.path.isfile(str(cached_ref)):
+                _unlink_logo_quiet(str(cached_ref))
+            panel_logo_cache[int(channel_id)] = "__NONE__"
+            edited_msg = await _safe_edit(
+                message,
+                _panel_text(channel_id, pm, logo_ref=""),
+                reply_markup=_panel_keyboard(channel_id, pm),
+            )
+            cached_ref = None
+            need_bg = False
+        else:
+            raise
+
+    if cached_ref:
+        uploaded_fid = _extract_panel_logo_file_id(edited_msg)
+        if uploaded_fid:
+            if os.path.isfile(str(cached_ref)):
+                _unlink_logo_quiet(str(cached_ref))
+            panel_logo_cache[int(channel_id)] = uploaded_fid
+    elif need_bg and not same_running:
+        panel_logo_tasks[key] = asyncio.create_task(
+            _bg_attach_panel_logo(client, message, key, int(channel_id), gen)
+        )
+
+
 @new_task
 async def cmd_playlist_panel(_client: Client, message: Message):
     await reply_rich(message, _list_text(), reply_markup=_channel_list_keyboard())
 
 
 @new_task
-async def playlist_panel_callback(_client: Client, cq: CallbackQuery):
+async def playlist_panel_callback(client: Client, cq: CallbackQuery):
     parts = cq.data.split("|", 2)
     if len(parts) != 3:
         await cq.answer("⚠️ Malformed callback.", show_alert=True)
@@ -162,9 +340,12 @@ async def playlist_panel_callback(_client: Client, cq: CallbackQuery):
         await cq.answer("⚠️ Bad channel ID.", show_alert=True)
         return
 
+    key = (cq.message.chat.id, cq.message.id)
+
     async def refresh_panel(toast: str = "", answered: bool = False) -> None:
         pm = _pm(channel_id)
         if pm is None:
+            _invalidate_panel_view(key)
             if not answered:
                 await cq.answer("❌ Manager disappeared.", show_alert=True)
             await _safe_edit(
@@ -179,11 +360,7 @@ async def playlist_panel_callback(_client: Client, cq: CallbackQuery):
 
         if not answered:
             await cq.answer(toast) if toast else await cq.answer()
-        await _safe_edit(
-            cq.message,
-            _panel_text(channel_id, pm),
-            reply_markup=_panel_keyboard(channel_id, pm),
-        )
+        await _edit_channel_panel(client, cq.message, channel_id, pm)
 
     def require_pm():
         return _pm(channel_id)
@@ -194,19 +371,17 @@ async def playlist_panel_callback(_client: Client, cq: CallbackQuery):
             await cq.answer("❌ Manager not found.", show_alert=True)
             return
         await cq.answer()
-        await _safe_edit(
-            cq.message,
-            _panel_text(channel_id, pm),
-            reply_markup=_panel_keyboard(channel_id, pm),
-        )
+        await _edit_channel_panel(client, cq.message, channel_id, pm)
 
     elif action == "back":
+        _invalidate_panel_view(key)
         await cq.answer()
         await _safe_edit(
             cq.message, _list_text(), reply_markup=_channel_list_keyboard()
         )
 
     elif action == "close":
+        _invalidate_panel_view(key)
         await cq.answer("Panel closed.")
         await cq.message.delete()
 
@@ -289,6 +464,7 @@ async def playlist_panel_callback(_client: Client, cq: CallbackQuery):
         await refresh_panel()
 
     elif action == "clear_ask":
+        _invalidate_panel_view(key)
         pm = require_pm()
         if pm is None:
             await cq.answer("❌ Manager not found.", show_alert=True)

@@ -348,35 +348,94 @@ class StreamController:
         if hls:
             hls.interrupt_wait()
 
+    def _player_snap(self, cid: int) -> dict:
+        player = self.playlist_players.get(cid)
+        st = player.status() if (player and hasattr(player, "status")) else {}
+        streamer = self.byte_streamers.get(cid)
+        s_info = streamer.get_status() if (streamer and hasattr(streamer, "get_status")) else {}
+        return {
+            "id": st.get("current_id"),
+            "pos": (st.get("current_index", 0) + 1) if st.get("playlist_size") else 0,
+            "total": st.get("playlist_size", 0),
+            "next_id": st.get("next_id"),
+            "file_name": s_info.get("file_name") or "",
+        }
+
+    def _known_file_name(self, cid: int, msg_id) -> str:
+        if msg_id is None:
+            return ""
+        for pool in (self.prebuffer_jobs, self.active_jobs):
+            job = pool.get(cid)
+            if job and getattr(job, "msg_id", None) == msg_id and getattr(job, "file_name", None):
+                return str(job.file_name).strip()[:80]
+        return ""
+
+    def _emit_track_switch_alert(self, cid: int, title: str, key_prefix: str, prev: dict, target_id=None) -> None:
+        cur = self._player_snap(cid)
+        msg_id = target_id if target_id is not None else cur.get("id")
+        total = cur.get("total", 0)
+        pos = cur.get("pos", 0)
+        client_idx = self.last_client.get(cid)
+        playing_file = self._known_file_name(cid, msg_id)
+
+        details = [
+            ("Channel", cid),
+            ("Msg ID", msg_id if msg_id is not None else "—"),
+        ]
+        if playing_file:
+            details.append(("Playing File", playing_file))
+        details.extend([
+            ("Track", f"{pos}/{total}" if total else "—"),
+            (
+                "Previous",
+                f"#{prev['pos']} (Msg {prev['id']})" if prev.get("id") is not None else "—",
+            ),
+            ("Next Up", cur.get("next_id") if cur.get("next_id") is not None else "—"),
+            ("Worker", f"#{client_idx}" if client_idx is not None else "—"),
+        ])
+        if prev.get("file_name"):
+            details.append(("Previous File", str(prev["file_name"])[:80]))
+
+        schedule_log_alert(
+            title,
+            details,
+            level="INFO",
+            key=f"{key_prefix}:{cid}",
+            cooldown=0.0 if key_prefix in ("next", "prev") else 10.0,
+        )
+
     def skip(self, cid: int):
         self._trigger_skip(cid)
         LOGGER.info(f"[{cid}] ⏭ Skip requested")
 
     def next_video(self, cid: int):
+        prev = self._player_snap(cid)
         self.playlist_players[cid].next()
         self.manual_jump[cid] = True
         self.skip(cid)
+        cur = self._player_snap(cid)
+        LOGGER.info(f"[{cid}] ⏭ Next track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
+        self._emit_track_switch_alert(cid, "Next Track", "next", prev)
 
     def previous_video(self, cid: int):
+        prev = self._player_snap(cid)
         self.playlist_players[cid].previous()
         self.manual_jump[cid] = True
         self.skip(cid)
+        cur = self._player_snap(cid)
+        LOGGER.info(f"[{cid}] ⏮ Previous track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
+        self._emit_track_switch_alert(cid, "Previous Track", "prev", prev)
 
     def push(self, cid: int, msg_id: int):
         return self.playlist_players[cid].set_current_by_id(msg_id)
 
     def play_now(self, cid: int, msg_id: int):
+        prev = self._player_snap(cid)
         if self.push(cid, msg_id):
             self.manual_jump[cid] = True
             self.skip(cid)
             LOGGER.info(f"[{cid}] Jumped to {msg_id}")
-            schedule_log_alert(
-                "Manual Track Jump",
-                [("Channel", cid), ("Msg ID", msg_id)],
-                level="INFO",
-                key=f"jump:{cid}",
-                cooldown=10.0,
-            )
+            self._emit_track_switch_alert(cid, "Manual Track Jump", "jump", prev, target_id=msg_id)
             return True
 
         LOGGER.warning(f"[{cid}] msg_id {msg_id} not found")

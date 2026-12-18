@@ -64,6 +64,7 @@ class TestWebAndAdmin(unittest.TestCase):
                 self.assertNotRegex(body, r"__[A-Z0-9_]+__")
                 if url in ("/", "/hls"):
                     self.assertIn("Live HLS Studio Player", body)
+                    self.assertIn("chLogoCache", body)
                 if url == "/assets/common.js":
                     for k in (
                         "classic_dark", "graphite_amber", "amoled_midnight", "obsidian_emerald",
@@ -176,6 +177,10 @@ class TestWebAndAdmin(unittest.TestCase):
             body = r.read().decode("utf-8")
             self.assertIn("Admin Console", body)
             self.assertIn("channels-grid", body)
+            self.assertIn("ch-breakdown", body)
+            self.assertIn("syncChannelCover", body)
+            self.assertIn("syncChannelAvatar", body)
+            self.assertIn("pl-avatar", body)
 
         with opener.open(self.base + "/api/admin/overview") as r:
             ov = json.loads(r.read().decode("utf-8"))

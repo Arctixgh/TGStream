@@ -240,6 +240,7 @@ def _collect_streams_payload() -> dict:
             "state": state,
             "hls_ready": hls_ready,
             "hls_url": f"/hls/{cid}/index.m3u8",
+            "logo_url": f"/api/channel/{cid}/logo",
             "track_index": (player.get("current_index", 0) + 1) if player.get("playlist_size") else 0,
             "playlist_size": player.get("playlist_size", 0),
             "msg_id": stream.get("msg_id") or player.get("current_id"),
@@ -368,6 +369,24 @@ async def hls_files(cid: str, file_name: str):
             headers={"Cache-Control": "public, max-age=60"},
         )
     return Response(content=data, media_type="application/octet-stream")
+
+
+@app.get("/api/channel/{cid}/logo")
+async def channel_logo(cid: int):
+    from tgstream import controller
+
+    if cid not in controller.playlist_managers:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    logo_bytes = await ClientManager.get_channel_logo_bytes(cid)
+    if not logo_bytes:
+        raise HTTPException(status_code=404, detail="Channel logo unavailable")
+
+    return Response(
+        content=logo_bytes,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=600"},
+    )
 
 
 @app.get("/health")

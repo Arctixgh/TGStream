@@ -14,11 +14,26 @@ class TestInteractiveJumpPicker(unittest.TestCase):
     def setUp(self):
         status_mod.jump_sessions.clear()
         status_mod.remote_intervals.clear()
+        status_mod.remote_cover_cache.clear()
+        status_mod.remote_panel_state.clear()
+        for t in list(status_mod.remote_cover_tasks.values()):
+            if t and not t.done():
+                t.cancel()
+        status_mod.remote_cover_tasks.clear()
 
     def tearDown(self):
         for k in list(status_mod.jump_sessions.keys()):
             status_mod._cleanup_jump_session(k)
         status_mod.remote_intervals.clear()
+        for t in list(status_mod.remote_cover_tasks.values()):
+            if t and not t.done():
+                t.cancel()
+        status_mod.remote_cover_tasks.clear()
+        status_mod.remote_panel_state.clear()
+        for v in list(status_mod.remote_cover_cache.values()):
+            if v and (os.sep in str(v) or str(v).endswith(".jpg")):
+                status_mod._unlink_quiet(str(v))
+        status_mod.remote_cover_cache.clear()
 
     def _make_fake_ctrl(self, cid=-100777, total=15, current_idx=2):
         from tgstream.helpers.playlist_player import PlaylistPlayer
@@ -467,6 +482,9 @@ class TestInteractiveJumpPicker(unittest.TestCase):
 
         cid = -100999
         fake_ctrl, playlist = self._make_fake_ctrl(cid=cid, total=1000, current_idx=0)
+        fake_pm = fake_ctrl.playlist_managers[cid]
+        fake_pm.running = False
+        fake_pm._paused = False
         orig_pms = controller.playlist_managers
         orig_pls = controller.playlist_players
         controller.playlist_managers = fake_ctrl.playlist_managers
@@ -494,6 +512,27 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             with opener.open(login_req):
                 pass
 
+            with patch.object(controller, "status", fake_ctrl.status):
+                with opener.open(f"{base}/api/admin/overview") as r:
+                    ov = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(len(ov["channels"]), 1)
+                    self.assertEqual(ov["channels"][0]["logo_url"], f"/api/channel/{cid}/logo")
+                    st = ov["channels"][0]["stream"]
+                    self.assertEqual(st["msg_id"], playlist[0])
+                    self.assertEqual(st["thumb_url"], f"/api/admin/channel/{cid}/message/{playlist[0]}/thumb")
+
+                with opener.open(f"{base}/api/streams") as r:
+                    st_ov = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(st_ov["channels"][0]["logo_url"], f"/api/channel/{cid}/logo")
+
+            from tgstream.helpers.tgstream_client import ClientManager
+            ClientManager.channel_logos.clear()
+            logo_bytes = b"\xff\xd8\xff\xe0LOGO_JPEG"
+            with patch.object(ClientManager, "get_channel_logo_bytes", AsyncMock(return_value=logo_bytes)):
+                with opener.open(f"{base}/api/channel/{cid}/logo") as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.read(), logo_bytes)
+
             with opener.open(f"{base}/api/admin/channel/{cid}/playlist/items?offset=0&limit=48") as r:
                 d1 = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(d1["total"], 1000)
@@ -513,6 +552,368 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             t.join(timeout=5)
             controller.playlist_managers = orig_pms
             controller.playlist_players = orig_pls
+
+
+    def test_telegram_control_channel_page_includes_cover_in_details_and_caches_fid(self):
+        cid = -100777
+        fake_ctrl, playlist = self._make_fake_ctrl(cid=cid, total=5, current_idx=0)
+        cur_mid = playlist[0]
+        dl_calls = []
+
+        class _FakeClient:
+            async def get_messages(self, _cid, mid):
+                if mid != cur_mid:
+                    return None
+                return SimpleNamespace(
+                    empty=False,
+                    video=SimpleNamespace(thumbs=[SimpleNamespace(file_id="thumb_fid_ctrl")]),
+                    document=None,
+                    photo=None,
+                )
+
+            async def download_media(self, fid, file_name):
+                dl_calls.append(fid)
+                await asyncio.sleep(0.02)
+                with open(file_name, "wb") as out:
+                    out.write(b"\xff\xd8\xff\xe0CTRL_COVER")
+                return file_name
+
+        edited = []
+
+        async def _fake_edit(_msg, content, reply_markup=object):
+            edited.append((content, reply_markup))
+            details_blocks = [b for b in content.blocks if isinstance(b, types.InputRichBlockDetails)]
+            nested_photo = details_blocks and details_blocks[0].blocks and isinstance(
+                details_blocks[0].blocks[0], types.InputRichBlockPhoto
+            )
+            if nested_photo:
+                return SimpleNamespace(
+                    rich_text=SimpleNamespace(
+                        blocks=[
+                            SimpleNamespace(
+                                blocks=[SimpleNamespace(photo=SimpleNamespace(file_id="cached_tg_photo_fid"))]
+                            )
+                        ]
+                    )
+                )
+            return None
+
+        fake_client = _FakeClient()
+        fake_msg = SimpleNamespace(chat=SimpleNamespace(id=9001), id=88)
+        panel_key = (9001, 88)
+
+        async def run():
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "safe_edit", AsyncMock(side_effect=_fake_edit)),
+            ):
+                # 1. Immediate render happens BEFORE cover download finishes
+                await status_mod._edit_channel_page(fake_client, fake_msg, cid, auto=False)
+                self.assertEqual(len(edited), 1)
+                self.assertEqual(len(dl_calls), 0)
+                initial_details = [b for b in edited[0][0].blocks if isinstance(b, types.InputRichBlockDetails)]
+                self.assertEqual(len(initial_details), 1)
+                self.assertFalse(initial_details[0].is_open)
+
+                # 2. Background cover task completes and updates the message with cover photo & caches file_id
+                bg_task = status_mod.remote_cover_tasks.get(panel_key)
+                self.assertIsNotNone(bg_task)
+                await bg_task
+
+                self.assertEqual(len(dl_calls), 1)
+                self.assertEqual(status_mod.remote_cover_cache.get((cid, cur_mid)), "cached_tg_photo_fid")
+                self.assertEqual(len(edited), 2)
+
+                bg_rich, _ = edited[-1]
+                details = [b for b in bg_rich.blocks if isinstance(b, types.InputRichBlockDetails)]
+                self.assertEqual(len(details), 1)
+                self.assertFalse(details[0].is_open)
+                self.assertTrue(isinstance(details[0].blocks[0], types.InputRichBlockPhoto))
+
+                # 3. Subsequent refresh reuses cached file_id immediately without background fetch
+                await status_mod._edit_channel_page(fake_client, fake_msg, cid, auto=True)
+                self.assertNotIn(panel_key, status_mod.remote_cover_tasks)
+                self.assertEqual(len(dl_calls), 1)
+                second_rich, _ = edited[-1]
+                details2 = [b for b in second_rich.blocks if isinstance(b, types.InputRichBlockDetails)]
+                self.assertFalse(details2[0].is_open)
+                self.assertEqual(details2[0].blocks[0].photo, "cached_tg_photo_fid")
+
+                # 4. Next track updates cover immediately via player current_id even if stream.msg_id lags behind
+                next_mid = playlist[1]
+
+                class _LaggyNextCtrl:
+                    def __init__(self):
+                        self.playlist_managers = fake_ctrl.playlist_managers
+                        self.playlist_players = fake_ctrl.playlist_players
+                        self.last_client = fake_ctrl.last_client
+                        self.stale_stream_mid = cur_mid
+
+                    def next_video(self, target_cid):
+                        self.playlist_players[target_cid].next()
+
+                    def previous_video(self, target_cid):
+                        self.playlist_players[target_cid].previous()
+
+                    def status(self, target_cid):
+                        return {
+                            "controller": {"running": True, "paused": False, "client_index": 2},
+                            "stream": {"running": True, "msg_id": self.stale_stream_mid, "file_name": "Old.mkv"},
+                            "playback": {"duration_sec": 120.0, "elapsed_sec": 20.0, "remaining_sec": 100.0, "ends_at_ts": None},
+                            "playlist": {"channel_name": "Movies HD", "state": "idle", "next_scan_in": 60},
+                            "player": self.playlist_players[target_cid].status(),
+                        }
+
+                laggy_ctrl = _LaggyNextCtrl()
+
+                class _NextClient:
+                    async def get_messages(self, _cid, mid):
+                        return SimpleNamespace(
+                            empty=False,
+                            video=SimpleNamespace(thumbs=[SimpleNamespace(file_id=f"thumb_fid_{mid}")]),
+                            document=None,
+                            photo=None,
+                        )
+
+                    async def download_media(self, fid, file_name):
+                        dl_calls.append(fid)
+                        with open(file_name, "wb") as out:
+                            out.write(b"\xff\xd8\xff\xe0NEXT_COVER")
+                        return file_name
+
+                with (
+                    patch.object(status_mod, "controller", laggy_ctrl),
+                    patch.object(status_mod, "safe_edit", AsyncMock(side_effect=_fake_edit)),
+                ):
+                    q_next = SimpleNamespace(
+                        data=f"remote_next:{cid}",
+                        message=fake_msg,
+                        answer=AsyncMock(),
+                    )
+                    await status_mod.control_callback.__wrapped__(_NextClient(), q_next)
+                    self.assertIn(panel_key, status_mod.remote_cover_tasks)
+                    await status_mod.remote_cover_tasks[panel_key]
+                    self.assertIn(f"thumb_fid_{next_mid}", dl_calls)
+                    self.assertEqual(status_mod.remote_cover_cache.get((cid, next_mid)), "cached_tg_photo_fid")
+
+                    # Prev returns cleanly to cached Track 0 cover immediately
+                    q_prev = SimpleNamespace(
+                        data=f"remote_prev:{cid}",
+                        message=fake_msg,
+                        answer=AsyncMock(),
+                    )
+                    await status_mod.control_callback.__wrapped__(_NextClient(), q_prev)
+                    self.assertNotIn(panel_key, status_mod.remote_cover_tasks)
+                    prev_rich, _ = edited[-1]
+                    prev_details = [b for b in prev_rich.blocks if isinstance(b, types.InputRichBlockDetails)]
+                    self.assertEqual(prev_details[0].blocks[0].photo, "cached_tg_photo_fid")
+
+        asyncio.run(run())
+
+    def test_telegram_status_page_includes_collapsed_cover_in_background(self):
+        cid = -100777
+        fake_ctrl, playlist = self._make_fake_ctrl(cid=cid, total=5, current_idx=0)
+        cur_mid = playlist[0]
+        dl_calls = []
+
+        class _FakeClient:
+            async def get_messages(self, _cid, mid):
+                if mid != cur_mid:
+                    return None
+                return SimpleNamespace(
+                    empty=False,
+                    video=SimpleNamespace(thumbs=[SimpleNamespace(file_id="thumb_fid_status")]),
+                    document=None,
+                    photo=None,
+                )
+
+            async def download_media(self, fid, file_name):
+                dl_calls.append(fid)
+                await asyncio.sleep(0.02)
+                with open(file_name, "wb") as out:
+                    out.write(b"\xff\xd8\xff\xe0STATUS_COVER")
+                return file_name
+
+        sent_msg = SimpleNamespace(chat=SimpleNamespace(id=9002), id=99)
+        events = []
+
+        async def _fake_reply(_msg, content, reply_markup=None):
+            events.append(("reply", content, reply_markup))
+            return sent_msg
+
+        async def _fake_edit(_msg, content, reply_markup=object):
+            events.append(("edit", content, reply_markup))
+            details_blocks = [b for b in content.blocks if isinstance(b, types.InputRichBlockDetails)]
+            if details_blocks and details_blocks[0].blocks and isinstance(
+                details_blocks[0].blocks[0], types.InputRichBlockPhoto
+            ):
+                return SimpleNamespace(
+                    rich_text=SimpleNamespace(
+                        blocks=[
+                            SimpleNamespace(
+                                blocks=[SimpleNamespace(photo=SimpleNamespace(file_id="cached_status_fid"))]
+                            )
+                        ]
+                    )
+                )
+            return None
+
+        fake_client = _FakeClient()
+        req_msg = SimpleNamespace(chat=SimpleNamespace(id=9002), id=98)
+        status_key = (9002, 99)
+
+        async def run():
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "reply_rich", AsyncMock(side_effect=_fake_reply)),
+                patch.object(status_mod, "safe_edit", AsyncMock(side_effect=_fake_edit)),
+            ):
+                # 1. /status replies immediately without waiting for thumbnail download, collapsed
+                await status_mod.status_cmd.__wrapped__(fake_client, req_msg)
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0][0], "reply")
+                self.assertEqual(len(dl_calls), 0)
+                init_details = [b for b in events[0][1].blocks if isinstance(b, types.InputRichBlockDetails)]
+                self.assertEqual(len(init_details), 1)
+                self.assertFalse(init_details[0].is_open)
+
+                # 2. Background cover task fetches thumb, edits /status keeping is_open=False, and caches file_id
+                bg_task = status_mod.remote_cover_tasks.get(status_key)
+                self.assertIsNotNone(bg_task)
+                await bg_task
+
+                self.assertEqual(len(dl_calls), 1)
+                self.assertEqual(status_mod.remote_cover_cache.get((cid, cur_mid)), "cached_status_fid")
+                self.assertEqual(len(events), 2)
+                self.assertEqual(events[1][0], "edit")
+                bg_details = [b for b in events[1][1].blocks if isinstance(b, types.InputRichBlockDetails)]
+                self.assertEqual(len(bg_details), 1)
+                self.assertFalse(bg_details[0].is_open)
+                self.assertTrue(isinstance(bg_details[0].blocks[0], types.InputRichBlockPhoto))
+
+                # 3. Refresh reuses cached file_id immediately and still keeps breakdown closed (is_open=False)
+                q_ref = SimpleNamespace(data="status_refresh", message=sent_msg, answer=AsyncMock())
+                await status_mod.status_callback.__wrapped__(fake_client, q_ref)
+                self.assertNotIn(status_key, status_mod.remote_cover_tasks)
+                self.assertEqual(len(dl_calls), 1)
+                ref_details = [b for b in events[-1][1].blocks if isinstance(b, types.InputRichBlockDetails)]
+                self.assertFalse(ref_details[0].is_open)
+                self.assertEqual(ref_details[0].blocks[0].photo, "cached_status_fid")
+
+        asyncio.run(run())
+
+    def test_telegram_panel_shows_channel_logo_when_present_and_caches(self):
+        import io
+        from tgstream import controller
+        from tgstream.handlers import playlist as ppl_mod
+        from tgstream.helpers.tgstream_client import ClientManager
+
+        cid_logo = -100501
+        cid_nologo = -100502
+        fake_pm_logo = SimpleNamespace(
+            running=True,
+            _paused=False,
+            status=lambda: {
+                "channel_name": "Logo Channel",
+                "state": "idle",
+                "playlist_size": 12,
+                "latest_id": 120,
+                "check_interval": 3600,
+                "next_scan_in": 600,
+                "batch_size": 200,
+            },
+        )
+        fake_pm_nologo = SimpleNamespace(
+            running=False,
+            _paused=False,
+            status=lambda: {
+                "channel_name": "No Logo Channel",
+                "state": "stopped",
+                "playlist_size": 3,
+                "latest_id": 30,
+                "check_interval": 3600,
+                "next_scan_in": None,
+                "batch_size": 200,
+            },
+        )
+
+        orig_pms = controller.playlist_managers
+        controller.playlist_managers = {cid_logo: fake_pm_logo, cid_nologo: fake_pm_nologo}
+        ppl_mod.panel_logo_cache.clear()
+        ppl_mod.panel_view_state.clear()
+        ClientManager.channel_logos.clear()
+
+        dl_calls = []
+
+        class _FakeClient:
+            async def get_chat(self, target_cid):
+                if int(target_cid) == cid_logo:
+                    return SimpleNamespace(
+                        photo=SimpleNamespace(big_file_id="big_logo_fid", big_photo_unique_id="u_logo_1")
+                    )
+                return SimpleNamespace(photo=None)
+
+            async def download_media(self, fid, in_memory=True):
+                dl_calls.append(fid)
+                return io.BytesIO(b"\xff\xd8\xff\xe0CHANNEL_LOGO")
+
+        edited = []
+
+        async def _fake_edit(_msg, content, reply_markup=object):
+            edited.append((content, reply_markup))
+            if any(isinstance(b, types.InputRichBlockPhoto) for b in content.blocks):
+                return SimpleNamespace(
+                    rich_text=SimpleNamespace(
+                        blocks=[SimpleNamespace(photo=SimpleNamespace(file_id="cached_panel_logo_fid"))]
+                    )
+                )
+            return None
+
+        fake_client = _FakeClient()
+        fake_msg = SimpleNamespace(chat=SimpleNamespace(id=9101), id=77)
+        key = (9101, 77)
+
+        async def run():
+            with (
+                patch.object(ClientManager, "bot", fake_client),
+                patch.object(ppl_mod, "_safe_edit", AsyncMock(side_effect=_fake_edit)),
+            ):
+                # 1. Open channel WITH logo -> renders immediately, fetches logo in background, caches file_id
+                cq1 = SimpleNamespace(data=f"ppl|open|{cid_logo}", message=fake_msg, answer=AsyncMock())
+                await ppl_mod.playlist_panel_callback.__wrapped__(fake_client, cq1)
+                self.assertEqual(len(edited), 1)
+                bg_task = ppl_mod.panel_logo_tasks.get(key)
+                self.assertIsNotNone(bg_task)
+                await bg_task
+
+                self.assertEqual(len(dl_calls), 1)
+                self.assertEqual(ppl_mod.panel_logo_cache.get(cid_logo), "cached_panel_logo_fid")
+                self.assertTrue(any(isinstance(b, types.InputRichBlockPhoto) for b in edited[-1][0].blocks))
+
+                # 2. Re-open same channel reuses cached file_id immediately
+                await ppl_mod.playlist_panel_callback.__wrapped__(fake_client, cq1)
+                self.assertEqual(len(dl_calls), 1)
+                photos2 = [b for b in edited[-1][0].blocks if isinstance(b, types.InputRichBlockPhoto)]
+                self.assertEqual(len(photos2), 1)
+                self.assertEqual(photos2[0].photo, "cached_panel_logo_fid")
+
+                # 3. Open channel WITHOUT logo -> never attaches PHOTO
+                cq2 = SimpleNamespace(data=f"ppl|open|{cid_nologo}", message=fake_msg, answer=AsyncMock())
+                await ppl_mod.playlist_panel_callback.__wrapped__(fake_client, cq2)
+                bg2 = ppl_mod.panel_logo_tasks.get(key)
+                if bg2 is not None:
+                    await bg2
+                self.assertEqual(ppl_mod.panel_logo_cache.get(cid_nologo), "__NONE__")
+                self.assertFalse(any(isinstance(b, types.InputRichBlockPhoto) for b in edited[-1][0].blocks))
+
+        try:
+            asyncio.run(run())
+        finally:
+            controller.playlist_managers = orig_pms
+            ppl_mod.panel_logo_cache.clear()
+            ppl_mod.panel_view_state.clear()
+            ppl_mod.panel_logo_tasks.clear()
+            ClientManager.channel_logos.clear()
 
 
 if __name__ == "__main__":

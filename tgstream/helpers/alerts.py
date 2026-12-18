@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime
+import re
 from time import monotonic
 from typing import Dict, Optional, Sequence, Tuple
 
@@ -7,7 +8,7 @@ from tgstream import __title__, __version__, timezone
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
-from tgstream.utils.rich_styles import B, CODE, CONCAT, FOOTER, H, KV_ROW, MESSAGE, TABLE, send_rich
+from tgstream.utils.rich_styles import B, CODE, CONCAT, FOOTER, H, KV_ROW, MESSAGE, TABLE, URL, send_rich
 
 LOGGER = get_logger("tgstream.alerts")
 
@@ -63,14 +64,71 @@ def _resolve_channel_name(cid: int) -> str:
     return ""
 
 
-def _enrich_alert_detail(label: str, val: object) -> Tuple[str, object]:
+def _resolve_channel_msg_id(cid: int) -> int:
+    try:
+        from tgstream import controller
+
+        player = controller.playlist_players.get(cid)
+        if player and hasattr(player, "get_current"):
+            cur = player.get_current()
+            if cur and int(cur) > 0:
+                return int(cur)
+
+        pm = controller.playlist_managers.get(cid)
+        if pm:
+            latest = getattr(pm, "latest_id", 0)
+            if latest and int(latest) > 0:
+                return int(latest)
+            pl = getattr(pm, "playlist", None) or []
+            if pl:
+                last_id = int(pl[-1])
+                if last_id > 0:
+                    return last_id
+    except Exception:
+        pass
+    return 1
+
+
+def _channel_url(cid: int, msg_id: Optional[int] = None) -> Optional[str]:
+    s = str(cid)
+    if s.startswith("-100") and len(s) > 4 and s[4:].isdigit():
+        bare = s[4:]
+        target_mid = int(msg_id) if (msg_id and int(msg_id) > 0) else _resolve_channel_msg_id(cid)
+        return f"tg://privatepost?channel={bare}&post={target_mid}"
+    return None
+
+
+def _enrich_alert_detail(
+    label: str,
+    val: object,
+    hint_msg_id: Optional[int] = None,
+) -> Tuple[str, object]:
     if not hasattr(val, "write") and str(label).strip().lower() in ("channel", "channel id"):
         raw = str(val).strip()
+        cid: Optional[int] = None
+        name = ""
         if raw and raw.lstrip("-").isdigit():
             cid = int(raw)
             name = _resolve_channel_name(cid)
-            if name:
+        else:
+            m = re.match(r"^(.*?)\s*\((-100\d+)\)\s*$", raw)
+            if m:
+                name = m.group(1).strip()
+                cid = int(m.group(2))
+            else:
+                m2 = re.search(r"(-100\d+)", raw)
+                if m2:
+                    cid = int(m2.group(1))
+                    name = _resolve_channel_name(cid) or raw.replace(m2.group(1), "").strip(" ()")
+        if cid is not None:
+            link = _channel_url(cid, msg_id=hint_msg_id)
+            if name and name != str(cid):
+                if link:
+                    return ("Channel", CONCAT(URL(name, link), " ", CODE(f"({cid})")))
                 return ("Channel", f"{name} ({cid})")
+            if link:
+                bare = str(cid)[4:]
+                return ("Channel", CONCAT(URL(f"Channel {bare}", link), " ", CODE(f"({cid})")))
             return ("Channel", cid)
     return (label, val)
 
@@ -83,12 +141,20 @@ def build_alert_rich(
     lvl = level.upper()
     icon = _ALERT_ICONS.get(lvl, "📢")
     ts = datetime.now(timezone).strftime("%d-%b %I:%M:%S %p %Z")
+    hint_msg_id: Optional[int] = None
+    for k, v in details:
+        if str(k).strip().lower() in ("msg id", "last msg id", "latest id"):
+            raw_v = str(v).strip()
+            if raw_v.isdigit() and int(raw_v) > 0:
+                hint_msg_id = int(raw_v)
+                break
+
     rows = [
         KV_ROW("Severity", CONCAT(icon, " ", B(lvl))),
         KV_ROW("Time", CODE(ts)),
     ]
     for label, val in details:
-        disp_label, disp_val = _enrich_alert_detail(label, val)
+        disp_label, disp_val = _enrich_alert_detail(label, val, hint_msg_id=hint_msg_id)
         rows.append(KV_ROW(disp_label, CODE(disp_val) if not hasattr(disp_val, "write") else disp_val))
 
     return MESSAGE(
@@ -96,6 +162,82 @@ def build_alert_rich(
         TABLE(f"{__title__} Alert", rows, bordered=True, striped=True, compact=True),
         FOOTER(f"{__title__} {__version__} • Remote Alert"),
     )
+
+
+async def _resolve_message_filename(cid: int, msg_id: int) -> str:
+    try:
+        from tgstream import controller
+        from tgstream.utils.pro import is_media
+    except Exception:
+        return ""
+
+    try:
+        for pool_name in ("prebuffer_jobs", "active_jobs"):
+            job = (getattr(controller, pool_name, None) or {}).get(cid)
+            if job and getattr(job, "msg_id", None) == msg_id and getattr(job, "file_name", None):
+                return str(job.file_name).strip()[:80]
+    except Exception:
+        pass
+
+    candidates = []
+    for c in (
+        ClientManager.bot,
+        ClientManager.helper,
+        *ClientManager.multi_clients.values(),
+    ):
+        if c is not None and hasattr(c, "get_messages") and c not in candidates:
+            candidates.append(c)
+
+    for c in candidates:
+        try:
+            fetched = await asyncio.wait_for(c.get_messages(int(cid), int(msg_id)), timeout=2.5)
+            if fetched and not getattr(fetched, "empty", False):
+                media = is_media(fetched)
+                fname = getattr(media, "file_name", None) if media else None
+                if fname:
+                    return str(fname).strip()[:80]
+                return f"video_{cid}_{msg_id}.mp4" if media else ""
+        except Exception:
+            continue
+    return ""
+
+
+async def _enrich_track_switch_details(
+    title: str,
+    details: Sequence[Tuple[str, object]],
+) -> Sequence[Tuple[str, object]]:
+    if title not in ("Next Track", "Previous Track", "Manual Track Jump"):
+        return details
+    if any(str(k).strip().lower() == "playing file" for k, _ in details):
+        return details
+
+    cid = 0
+    msg_id = 0
+    for k, v in details:
+        kl = str(k).strip().lower()
+        raw = str(v).strip()
+        if kl in ("channel", "channel id") and raw.lstrip("-").isdigit():
+            cid = int(raw)
+        elif kl == "msg id" and raw.lstrip("-").isdigit():
+            msg_id = int(raw)
+
+    if not cid or msg_id <= 0:
+        return details
+
+    fname = await _resolve_message_filename(cid, msg_id)
+    if not fname:
+        return details
+
+    out = []
+    inserted = False
+    for k, v in details:
+        out.append((k, v))
+        if not inserted and str(k).strip().lower() == "msg id":
+            out.append(("Playing File", fname))
+            inserted = True
+    if not inserted:
+        out.append(("Playing File", fname))
+    return out
 
 
 async def send_log_alert(
@@ -115,7 +257,8 @@ async def send_log_alert(
         return False
 
     try:
-        rich_msg = build_alert_rich(title, details, level=level)
+        resolved_details = await _enrich_track_switch_details(title, details)
+        rich_msg = build_alert_rich(title, resolved_details, level=level)
         await send_rich(client, target, rich_msg)
         return True
     except Exception as e:

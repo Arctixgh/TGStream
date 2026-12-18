@@ -40,9 +40,31 @@ class TestRemoteAlerts(unittest.TestCase):
             )
             self.assertIsInstance(rich, types.InputRichMessage)
             self.assertTrue(rich.write())
+            from pyrogram import raw
+
             tables = [b for b in rich.blocks if isinstance(b, types.InputRichBlockTable)]
             rendered_cells = str([c.text for r in tables[0].rows for c in r])
-            self.assertIn("Anime Stream (-100123)", rendered_cells)
+            self.assertIn("Anime Stream", rendered_cells)
+            self.assertIn("(-100123)", rendered_cells)
+            self.assertIn("tg://privatepost?channel=123&post=45", rendered_cells)
+            ch_cell_parts = next(r[1].text.texts for r in tables[0].rows if "Channel" in str(r[0].text))
+            ch_urls = [p for p in ch_cell_parts if isinstance(p, raw.types.TextUrl)]
+            self.assertEqual(len(ch_urls), 1)
+            self.assertEqual(ch_urls[0].text.text, "Anime Stream")
+            self.assertEqual(ch_urls[0].url, "tg://privatepost?channel=123&post=45")
+
+            rich_prefmt = alerts.build_alert_rich(
+                "Playlist Updated",
+                [("Channel", "Show (-100987654)"), ("Videos", 10)],
+                level="INFO",
+            )
+            self.assertTrue(rich_prefmt.write())
+            tbl2 = [b for b in rich_prefmt.blocks if isinstance(b, types.InputRichBlockTable)][0]
+            ch2_parts = next(r[1].text.texts for r in tbl2.rows if "Channel" in str(r[0].text))
+            ch2_urls = [p for p in ch2_parts if isinstance(p, raw.types.TextUrl)]
+            self.assertEqual(len(ch2_urls), 1)
+            self.assertEqual(ch2_urls[0].text.text, "Show")
+            self.assertEqual(ch2_urls[0].url, "tg://privatepost?channel=987654&post=1")
         finally:
             if orig_pm is None:
                 controller.playlist_managers.pop(-100123, None)
@@ -167,17 +189,24 @@ class TestRemoteAlerts(unittest.TestCase):
         import tempfile
         from tgstream.helpers import stream_controller as sc_mod
 
+        from tgstream.helpers.playlist_player import PlaylistPlayer
+
         with tempfile.TemporaryDirectory() as tmpdir:
             sc = sc_mod.StreamController(SimpleNamespace(), channels_file=f"{tmpdir}/channels.json")
         cid = -100321
         pm = SimpleNamespace(
-            playlist=[10, 20],
+            playlist=[10, 20, 30],
+            current_index=0,
             channel_name="ActionCh",
+            save=lambda: None,
             remove_id=lambda mid: mid == 10,
             clear=lambda: None,
         )
         sc.playlist_managers[cid] = pm
-        sc.playlist_players[cid] = SimpleNamespace(set_current_by_id=lambda mid: mid == 20)
+        sc.playlist_players[cid] = PlaylistPlayer(pm)
+        sc.last_client[cid] = 2
+        sc.byte_streamers[cid] = SimpleNamespace(get_status=lambda: {"file_name": "Ep01.mkv"})
+        sc.prebuffer_jobs[cid] = SimpleNamespace(msg_id=30, file_name="Ep03.Next.1080p.mkv")
         sc.states[cid] = {"running": True, "paused": False}
         sc.skip_flags[cid] = False
         sc.manual_jump[cid] = False
@@ -192,13 +221,55 @@ class TestRemoteAlerts(unittest.TestCase):
             sc.pause(cid)
             sc.resume(cid)
             self.assertTrue(sc.play_now(cid, 20))
+            sc.next_video(cid)
+            sc.previous_video(cid)
 
         self.assertEqual([c[0] for c in calls], [
             "Channel Stream Paused",
             "Channel Stream Resumed",
             "Manual Track Jump",
+            "Next Track",
+            "Previous Track",
         ])
         self.assertEqual(calls[2][3]["Msg ID"], 20)
+        self.assertEqual(calls[3][3]["Msg ID"], 30)
+        self.assertEqual(calls[3][3]["Playing File"], "Ep03.Next.1080p.mkv")
+        self.assertEqual(calls[3][3]["Track"], "3/3")
+        self.assertEqual(calls[3][3]["Previous"], "#2 (Msg 20)")
+        self.assertEqual(calls[3][3]["Previous File"], "Ep01.mkv")
+        self.assertEqual(calls[4][3]["Msg ID"], 20)
+        self.assertEqual(calls[4][3]["Track"], "2/3")
+        self.assertEqual(calls[4][3]["Previous"], "#3 (Msg 30)")
+
+        # Verify background alert enrichment resolves Playing File from Telegram when not pre-buffered
+        Telegram.LOG_CHANNEL = -100999888
+        ClientManager.helper = SimpleNamespace(
+            get_messages=AsyncMock(
+                return_value=SimpleNamespace(
+                    empty=False,
+                    video=SimpleNamespace(file_name="Ep02.Resolved.mkv"),
+                    document=None,
+                    photo=None,
+                )
+            )
+        )
+        sent_rich_msgs = []
+
+        async def _fake_send(_client, _chat_id, rich_msg):
+            sent_rich_msgs.append(rich_msg)
+
+        async def run_bg_lookup():
+            with patch.object(alerts, "send_rich", _fake_send):
+                ok = await alerts.send_log_alert(
+                    "Previous Track",
+                    [("Channel", cid), ("Msg ID", 20), ("Track", "2/3")],
+                    level="INFO",
+                )
+                self.assertTrue(ok)
+
+        asyncio.run(run_bg_lookup())
+        tbl = [b for b in sent_rich_msgs[-1].blocks if isinstance(b, types.InputRichBlockTable)][0]
+        self.assertIn("Ep02.Resolved.mkv", str([c.text for r in tbl.rows for c in r]))
 
         async def run_admin():
             admin_calls = []

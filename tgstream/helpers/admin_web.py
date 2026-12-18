@@ -178,6 +178,18 @@ def _build_overview() -> dict:
         else:
             stream_state = "buffering"
 
+        cur_msg_id = player.get("current_id") or stream.get("msg_id")
+        try:
+            cur_msg_id_int = int(cur_msg_id) if cur_msg_id is not None else 0
+        except (TypeError, ValueError):
+            cur_msg_id_int = 0
+        stream_mid = stream.get("msg_id")
+        switching = bool(
+            cur_msg_id_int > 0
+            and stream_mid is not None
+            and str(stream_mid) != str(cur_msg_id_int)
+        )
+
         channels.append({
             "cid": cid,
             "channel_name": plist.get("channel_name") or str(cid),
@@ -189,15 +201,16 @@ def _build_overview() -> dict:
             },
             "stream": {
                 "running": bool(stream.get("running")),
-                "msg_id": stream.get("msg_id") or player.get("current_id"),
-                "file_name": stream.get("file_name") or "Preparing...",
-                "progress": stream.get("progress", 0),
-                "bytes_sent": stream.get("bytes_sent", 0),
-                "file_size": stream.get("file_size", 0),
-                "speed": stream.get("speed", 0),
-                "duration": stream.get("duration", 0),
-                "current_part": stream.get("current_part", 0),
-                "total_parts": stream.get("total_parts", 0),
+                "msg_id": cur_msg_id,
+                "thumb_url": f"/api/admin/channel/{cid}/message/{cur_msg_id_int}/thumb" if cur_msg_id_int > 0 else "",
+                "file_name": f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or "Preparing..."),
+                "progress": 0 if switching else stream.get("progress", 0),
+                "bytes_sent": 0 if switching else stream.get("bytes_sent", 0),
+                "file_size": 0 if switching else stream.get("file_size", 0),
+                "speed": 0 if switching else stream.get("speed", 0),
+                "duration": 0 if switching else stream.get("duration", 0),
+                "current_part": 0 if switching else stream.get("current_part", 0),
+                "total_parts": 0 if switching else stream.get("total_parts", 0),
             },
             "playback": {
                 "duration_sec": playback.get("duration_sec", 0),
@@ -224,6 +237,7 @@ def _build_overview() -> dict:
             },
             "hls_ready": hls_ready,
             "hls_path": f"/hls/{cid}/index.m3u8",
+            "logo_url": f"/api/channel/{cid}/logo",
             "local_hls_url": f"{local_base}/hls/{cid}/index.m3u8",
             "network_hls_url": f"{network_base}/hls/{cid}/index.m3u8" if network_base else None,
             "membership": ClientManager.channel_membership.get(cid),

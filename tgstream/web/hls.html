@@ -178,10 +178,13 @@
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
     .ch-ident { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1 1 0%; }
     .ch-avatar {
-      width: 40px; height: 40px; flex-shrink: 0; border-radius: 11px;
+      width: 40px; height: 40px; flex-shrink: 0; border-radius: 11px; position: relative; overflow: hidden;
       background: linear-gradient(135deg, var(--accent-soft), var(--accent-soft-2));
       border: 1px solid var(--border-hi);
       display: grid; place-items: center; font-weight: 800; font-size: 0.95rem; color: var(--emerald);
+    }
+    .ch-avatar img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit;
     }
     .ch-meta { min-width: 0; }
     .ch-name { font-size: 1rem; font-weight: 750; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -348,6 +351,7 @@
     let activePlayerCid = null;
     let preferredAudioLang = "";
     let preferredAudioIndex = 0;
+    const chLogoCache = new Map();
 
     TgUI.initTheme("theme-btn");
 
@@ -550,14 +554,19 @@
         const clientStr = ch.client_index != null ? `#${ch.client_index}` : "—";
         const initial = String(ch.channel_name || "C").trim().charAt(0).toUpperCase() || "C";
         const { lanUrl } = getChannelUrls(ch);
+        const cidKey = String(ch.cid);
         const cidAttr = esc(ch.cid);
+        const logoUrl = ch.logo_url || "";
+        const logoImg = (logoUrl && chLogoCache.get(cidKey) !== "missing")
+          ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
+          : "";
         const endInfo = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle");
 
         return `
           <article class="card">
             <div class="card-top">
               <div class="ch-ident">
-                <div class="ch-avatar">${esc(initial)}</div>
+                <div class="ch-avatar">${esc(initial)}${logoImg}</div>
                 <div class="ch-meta">
                   <div class="ch-name" title="${esc(ch.channel_name)}">${esc(ch.channel_name)}</div>
                   <div class="ch-id">${cidAttr} &bull; Worker ${esc(clientStr)}</div>

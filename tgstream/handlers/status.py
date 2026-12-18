@@ -54,6 +54,9 @@ log_intervals: dict    = {}   # (chat_id, msg_id) → SetInterval  (live log vie
 log_states: dict       = {}   # (chat_id, msg_id) → (mode, page)
 confirm_locks: set     = set()   # (chat_id, msg_id) blocked during confirm dialogs
 jump_sessions: dict    = {}   # (chat_id, msg_id) → interactive jump state
+remote_cover_cache: dict = {} # (cid, msg_id) → uploaded file_id | temp jpg path | "__NONE__"
+remote_panel_state: dict = {} # (chat_id, msg_id) → {"cid": int|None, "gen": int, "track_mid": int}
+remote_cover_tasks: dict = {} # (chat_id, msg_id) → asyncio.Task
 
 JUMP_TIMEOUT = 120
 JUMP_PER_PAGE = 12
@@ -143,7 +146,18 @@ async def safe_edit(message, content, reply_markup=object):
 #  Status panel builders
 # ──────────────────────────────────────────
 
-def build_status_text():
+def _status_channel_msg_id(stream: dict, player: dict) -> int:
+    raw_mid = player.get("current_id") or stream.get("msg_id")
+    try:
+        return int(raw_mid) if raw_mid not in (None, "", "—") else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def build_status_text(
+    cover_map: dict[int, str] | None = None,
+    loading_cids: set[int] | None = None,
+):
     channels = list(controller.playlist_managers)
 
     if not channels:
@@ -167,6 +181,13 @@ def build_status_text():
         total_tracks = player.get("playlist_size", 0)
         track_str    = f"{track_pos}/{total_tracks}" if total_tracks else "—/—"
         ch_name      = fmt_name(plist.get("channel_name") or str(cid), 28)
+        cur_mid_int  = _status_channel_msg_id(stream, player)
+        stream_mid   = stream.get("msg_id")
+        switching    = bool(
+            cur_mid_int > 0
+            and stream_mid is not None
+            and str(stream_mid) != str(cur_mid_int)
+        )
 
         blocks.append(DIVIDER())
 
@@ -182,20 +203,20 @@ def build_status_text():
                 KV_ROW("Channel ID", CODE(cid)),
                 KV_ROW("Status", CONCAT(icon, " ", B(label))),
                 KV_ROW("Client", CODE(f"#{client_idx}")),
-                KV_ROW("Track", CODE(track_str)),
+                KV_ROW("Track", CONCAT(CODE(track_str), "  ·  🆔 ", CODE(cur_mid_int or "—"))),
             ]
         else:
-            pct       = stream.get("progress", 0)
+            pct       = 0 if switching else stream.get("progress", 0)
             bar       = progress_bar(pct)
-            done      = fmt_size(stream.get("bytes_sent", 0))
-            total_sz  = fmt_size(stream.get("file_size", 0))
-            speed     = fmt_speed(stream.get("speed", 0))
-            duration  = fmt_duration(stream.get("duration", 0))
-            msg_id    = stream.get("msg_id", "?")
-            file_name = fmt_name(stream.get("file_name", "?"), 32)
-            cur_chunk = stream.get("current_part", 0)
-            tot_chunk = stream.get("total_parts", 0)
-            pos_str, ends_str, _ = fmt_playback_end(ctrl, data.get("playback"))
+            done      = fmt_size(0 if switching else stream.get("bytes_sent", 0))
+            total_sz  = fmt_size(0 if switching else stream.get("file_size", 0))
+            speed     = fmt_speed(0 if switching else stream.get("speed", 0))
+            duration  = fmt_duration(0 if switching else stream.get("duration", 0))
+            msg_id    = cur_mid_int or "?"
+            file_name = fmt_name(f"Switching to #{cur_mid_int}…" if switching else stream.get("file_name", "?"), 32)
+            cur_chunk = 0 if switching else stream.get("current_part", 0)
+            tot_chunk = 0 if switching else stream.get("total_parts", 0)
+            pos_str, ends_str, _ = ("—", "Switching track…", "Switching") if switching else fmt_playback_end(ctrl, data.get("playback"))
 
             rows = [
                 KV_ROW("Status", CONCAT(icon, " ", B(label), "  ·  🤖 ", CODE(f"#{client_idx}"))),
@@ -209,6 +230,33 @@ def build_status_text():
             ]
 
         blocks.append(TABLE(f"📺 {ch_name}", rows, bordered=True, striped=True, compact=True))
+
+        if cur_mid_int > 0:
+            if cover_map is not None and cid in cover_map:
+                cover_ref = cover_map[cid] or None
+            else:
+                cover_ref = _resolve_cached_cover(cid, cur_mid_int)
+
+            raw_fname = f"Switching to #{cur_mid_int}…" if switching else (stream.get("file_name") or f"Msg #{cur_mid_int}")
+            cover_caption = fmt_name(f"#{cur_mid_int} • {raw_fname}", 64)
+            if cover_ref:
+                blocks.append(DETAILS("🎬 Now Playing Cover", [PHOTO(cover_ref, caption=cover_caption)], is_open=False))
+            elif loading_cids and cid in loading_cids:
+                blocks.append(
+                    DETAILS(
+                        "⏳ Loading Video Cover…",
+                        [P(I("⏳ Fetching cover thumbnail in background…"))],
+                        is_open=False,
+                    )
+                )
+            else:
+                blocks.append(
+                    DETAILS(
+                        "🎬 Now Playing Cover",
+                        [P(I("🎞 No cover thumbnail available for this track."))],
+                        is_open=False,
+                    )
+                )
 
     blocks.append(FOOTER(f"TG Stream • {len(channels)} channel(s) monitored"))
     return MESSAGE(*blocks)
@@ -290,7 +338,81 @@ def build_dashboard() -> tuple[object, object]:
 #  Per-channel panel
 # ──────────────────────────────────────────
 
-def build_channel_text(cid: int):
+def _resolve_cached_cover(cid: int, msg_id: int) -> str | None:
+    key = (int(cid), int(msg_id))
+    cached = remote_cover_cache.get(key)
+    if not cached or cached == "__NONE__":
+        return None
+    if os.sep in cached or cached.endswith(".jpg"):
+        if os.path.isfile(cached):
+            return cached
+        remote_cover_cache.pop(key, None)
+        return None
+    return cached
+
+
+async def _ensure_channel_cover(client, cid: int, target_id: int) -> str | None:
+    if not target_id or int(target_id) <= 0:
+        return None
+    cache_key = (int(cid), int(target_id))
+    cached = remote_cover_cache.get(cache_key)
+    if cached == "__NONE__":
+        return None
+    resolved = _resolve_cached_cover(cid, target_id)
+    if resolved:
+        return resolved
+
+    candidates = []
+    for c in (client, ClientManager.bot, ClientManager.helper, *ClientManager.multi_clients.values()):
+        if c is not None and c not in candidates:
+            candidates.append(c)
+
+    msg = None
+    dl_client = client
+    for c in candidates:
+        if not hasattr(c, "get_messages"):
+            continue
+        try:
+            fetched = await c.get_messages(int(cid), int(target_id))
+            if fetched and not getattr(fetched, "empty", False):
+                msg = fetched
+                dl_client = c
+                break
+        except Exception:
+            continue
+
+    if msg is None:
+        return None
+
+    target_obj = get_thumb_download_target(msg) or getattr(msg, "photo", None)
+    thumb_id = getattr(target_obj, "file_id", None) if target_obj is not None else None
+    if not thumb_id and isinstance(target_obj, str):
+        thumb_id = target_obj
+    if not thumb_id or not hasattr(dl_client, "download_media"):
+        remote_cover_cache[cache_key] = "__NONE__"
+        return None
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="tg_rem_cover_", suffix=".jpg", delete=False) as tf:
+            tmp_path = tf.name
+        saved = await dl_client.download_media(thumb_id, file_name=tmp_path)
+        if saved and os.path.isfile(saved) and os.path.getsize(saved) > 0:
+            while len(remote_cover_cache) >= 64:
+                old_k = next(iter(remote_cover_cache))
+                old_v = remote_cover_cache.pop(old_k, None)
+                if old_v and (os.sep in str(old_v) or str(old_v).endswith(".jpg")):
+                    _unlink_quiet(str(old_v))
+            remote_cover_cache[cache_key] = saved
+            return saved
+    except Exception:
+        pass
+    if tmp_path and os.path.exists(tmp_path):
+        _unlink_quiet(tmp_path)
+    return None
+
+
+def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bool = False):
     data   = controller.status(cid)
     ctrl   = data["controller"]
     stream = data["stream"]
@@ -306,15 +428,28 @@ def build_channel_text(cid: int):
     scan_in     = plist.get("next_scan_in")
     scan_str    = f"{scan_in}s" if scan_in is not None else "—"
 
-    pct      = stream.get("progress", 0)
+    msg_id   = player.get("current_id") or stream.get("msg_id") or "—"
+    try:
+        cur_mid_int = int(msg_id) if msg_id not in (None, "", "—") else 0
+    except (TypeError, ValueError):
+        cur_mid_int = 0
+    stream_mid = stream.get("msg_id")
+    switching = bool(
+        cur_mid_int > 0
+        and stream_mid is not None
+        and str(stream_mid) != str(cur_mid_int)
+    )
+
+    pct      = 0 if switching else stream.get("progress", 0)
     bar      = progress_bar(pct, 10)
-    speed    = fmt_speed(stream.get("speed", 0))
-    duration = fmt_duration(stream.get("duration", 0))
-    done     = fmt_size(stream.get("bytes_sent", 0))
-    total_sz = fmt_size(stream.get("file_size", 0))
-    msg_id   = stream.get("msg_id", "—")
-    fname    = fmt_name(stream.get("file_name", "—"), 36)
-    pos_str, ends_str, _ = fmt_playback_end(ctrl, data.get("playback"))
+    speed    = fmt_speed(0 if switching else stream.get("speed", 0))
+    duration = fmt_duration(0 if switching else stream.get("duration", 0))
+    done     = fmt_size(0 if switching else stream.get("bytes_sent", 0))
+    total_sz = fmt_size(0 if switching else stream.get("file_size", 0))
+    fname    = fmt_name(f"Switching to #{cur_mid_int}…" if switching else stream.get("file_name", "—"), 36)
+    pos_str, ends_str, _ = ("—", "Switching track…", "Switching") if switching else fmt_playback_end(ctrl, data.get("playback"))
+    if cover_ref is None and cur_mid_int > 0:
+        cover_ref = _resolve_cached_cover(cid, cur_mid_int)
 
     local_base, network_base = web_server.get_base_urls()
     rows = [
@@ -333,9 +468,26 @@ def build_channel_text(cid: int):
     if network_base:
         rows.append(KV_ROW("Network URL", CODE(f"{network_base}/hls/{cid}/index.m3u8")))
 
+    cover_caption = fmt_name(f"#{cur_mid_int} • {fname}", 64) if cur_mid_int > 0 else fmt_name(fname, 64)
+    if cover_ref:
+        details_block = DETAILS("🎬 Now Playing Cover", [PHOTO(cover_ref, caption=cover_caption)], is_open=False)
+    elif loading_cover:
+        details_block = DETAILS(
+            "⏳ Loading Video Cover…",
+            [P(I("⏳ Fetching cover thumbnail in background…"))],
+            is_open=False,
+        )
+    else:
+        details_block = DETAILS(
+            "🎬 Now Playing Cover",
+            [P(I("🎞 No cover thumbnail available for this track."))],
+            is_open=False,
+        )
+
     return MESSAGE(
         H(f"📺 {fmt_name(ch_name, 32)}", size=2),
         TABLE("Live Stream Remote", rows, bordered=True, striped=True, compact=True),
+        details_block,
         FOOTER(f"Channel {cid} • TG Stream Remote"),
     )
 
@@ -365,13 +517,370 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     return btn.build_menu(2)
 
 
-def build_channel_page(cid: int, auto: bool = False) -> tuple[object, object]:
-    return build_channel_text(cid), build_channel_buttons(cid, auto)
+def build_channel_page(
+    cid: int,
+    auto: bool = False,
+    cover_ref: str | None = None,
+    loading_cover: bool = False,
+) -> tuple[object, object]:
+    return (
+        build_channel_text(cid, cover_ref=cover_ref, loading_cover=loading_cover),
+        build_channel_buttons(cid, auto),
+    )
+
+
+def _invalidate_remote_panel(key: tuple[int, int]) -> None:
+    st = remote_panel_state.get(key)
+    if st:
+        st["cid"] = None
+        st["track_mid"] = 0
+        st["gen"] = st.get("gen", 0) + 1
+    task = remote_cover_tasks.pop(key, None)
+    if task and not task.done():
+        cur = None
+        try:
+            cur = asyncio.current_task()
+        except RuntimeError:
+            pass
+        if task is not cur:
+            task.cancel()
+
+
+async def _bg_attach_channel_cover(
+    client,
+    message,
+    key: tuple[int, int],
+    cid: int,
+    target_mid: int,
+    gen: int,
+) -> None:
+    try:
+        cover_ref = await _ensure_channel_cover(client, cid, target_mid)
+        cur_st = remote_panel_state.get(key)
+        if (
+            not cur_st
+            or cur_st.get("cid") != cid
+            or cur_st.get("gen") != gen
+            or key in confirm_locks
+            or key in jump_sessions
+            or cid not in controller.playlist_managers
+        ):
+            return
+
+        data = controller.status(cid)
+        raw_now = (data.get("player") or {}).get("current_id") or (data.get("stream") or {}).get("msg_id")
+        try:
+            now_mid = int(raw_now) if raw_now is not None else 0
+        except (TypeError, ValueError):
+            now_mid = 0
+        if now_mid != target_mid:
+            return
+
+        auto_now = key in remote_intervals
+        text, markup = build_channel_page(cid, auto_now, cover_ref=cover_ref or "", loading_cover=False)
+        try:
+            edited_msg = await safe_edit(message, text, reply_markup=markup)
+        except Exception:
+            if cover_ref:
+                if os.path.isfile(str(cover_ref)):
+                    _unlink_quiet(str(cover_ref))
+                remote_cover_cache[(cid, target_mid)] = "__NONE__"
+                text_fb, markup_fb = build_channel_page(cid, auto_now, cover_ref="", loading_cover=False)
+                await safe_edit(message, text_fb, reply_markup=markup_fb)
+            return
+
+        if cover_ref:
+            uploaded_fid = _extract_uploaded_photo_file_id(edited_msg)
+            if uploaded_fid:
+                if os.path.isfile(str(cover_ref)):
+                    _unlink_quiet(str(cover_ref))
+                remote_cover_cache[(cid, target_mid)] = uploaded_fid
+    except asyncio.CancelledError:
+        return
+    except Exception:
+        return
+    finally:
+        cur_task = None
+        try:
+            cur_task = asyncio.current_task()
+        except RuntimeError:
+            pass
+        if cur_task is not None and remote_cover_tasks.get(key) is cur_task:
+            remote_cover_tasks.pop(key, None)
+
+
+async def _edit_channel_page(client, message, cid: int, auto: bool = False):
+    chat_id = message.chat.id
+    msg_id = message.id
+    key = (chat_id, msg_id)
+
+    data = controller.status(cid)
+    raw_mid = (data.get("player") or {}).get("current_id") or (data.get("stream") or {}).get("msg_id")
+    try:
+        cur_mid_int = int(raw_mid) if raw_mid is not None else 0
+    except (TypeError, ValueError):
+        cur_mid_int = 0
+
+    prev = remote_panel_state.get(key)
+    existing_task = remote_cover_tasks.get(key)
+    same_track_running = (
+        existing_task is not None
+        and not existing_task.done()
+        and prev is not None
+        and prev.get("cid") == int(cid)
+        and prev.get("track_mid") == cur_mid_int
+    )
+    if same_track_running:
+        gen = prev["gen"]
+    else:
+        gen = (prev.get("gen", 0) if prev else 0) + 1
+        if existing_task and not existing_task.done():
+            existing_task.cancel()
+        remote_cover_tasks.pop(key, None)
+    remote_panel_state[key] = {"mode": "channel", "cid": int(cid), "gen": gen, "track_mid": cur_mid_int}
+
+    cache_val = remote_cover_cache.get((int(cid), cur_mid_int)) if cur_mid_int > 0 else "__NONE__"
+    cached_ref = _resolve_cached_cover(cid, cur_mid_int) if cur_mid_int > 0 else None
+    can_fetch = client is not None and (hasattr(client, "get_messages") or ClientManager.bot is not None)
+    need_bg = cur_mid_int > 0 and cached_ref is None and cache_val != "__NONE__" and can_fetch
+
+    text, markup = build_channel_page(cid, auto, cover_ref=cached_ref or "", loading_cover=need_bg)
+    edited_msg = None
+    try:
+        edited_msg = await safe_edit(message, text, reply_markup=markup)
+    except Exception:
+        if cached_ref:
+            if os.path.isfile(str(cached_ref)):
+                _unlink_quiet(str(cached_ref))
+            if cur_mid_int > 0:
+                remote_cover_cache[(int(cid), cur_mid_int)] = "__NONE__"
+            text_no_photo, markup = build_channel_page(cid, auto, cover_ref="", loading_cover=False)
+            edited_msg = await safe_edit(message, text_no_photo, reply_markup=markup)
+            cached_ref = None
+            need_bg = False
+        else:
+            raise
+
+    if cached_ref and cur_mid_int > 0:
+        uploaded_fid = _extract_uploaded_photo_file_id(edited_msg)
+        cache_key = (int(cid), cur_mid_int)
+        if uploaded_fid:
+            if os.path.isfile(str(cached_ref)):
+                _unlink_quiet(str(cached_ref))
+            remote_cover_cache[cache_key] = uploaded_fid
+    elif need_bg and not same_track_running:
+        remote_cover_tasks[key] = asyncio.create_task(
+            _bg_attach_channel_cover(client, message, key, int(cid), cur_mid_int, gen)
+        )
+    return edited_msg
 
 
 # ──────────────────────────────────────────
 #  Auto-refresh callbacks
 # ──────────────────────────────────────────
+
+def _extract_all_uploaded_photo_file_ids(edited_msg) -> list[str]:
+    rt = getattr(edited_msg, "rich_text", None)
+    found: list[str] = []
+
+    def _walk(blocks):
+        for blk in (blocks or []):
+            photo = getattr(blk, "photo", None)
+            fid = getattr(photo, "file_id", None) if photo is not None else None
+            if fid:
+                found.append(fid)
+            sub = getattr(blk, "blocks", None)
+            if sub:
+                _walk(sub)
+
+    _walk(getattr(rt, "blocks", None))
+    return found
+
+
+def _collect_status_cover_state(client):
+    can_fetch = client is not None and (hasattr(client, "get_messages") or ClientManager.bot is not None)
+    cover_map: dict[int, str] = {}
+    missing_targets: list[tuple[int, int]] = []
+    photo_targets: list[tuple[int, int, str]] = []
+
+    for cid in list(controller.playlist_managers):
+        data = controller.status(cid)
+        cur_mid_int = _status_channel_msg_id(data.get("stream") or {}, data.get("player") or {})
+        if cur_mid_int <= 0:
+            continue
+        resolved = _resolve_cached_cover(cid, cur_mid_int)
+        cache_val = remote_cover_cache.get((int(cid), cur_mid_int))
+        if resolved:
+            cover_map[cid] = resolved
+            photo_targets.append((int(cid), cur_mid_int, resolved))
+        elif cache_val != "__NONE__" and can_fetch:
+            cover_map[cid] = ""
+            missing_targets.append((int(cid), cur_mid_int))
+        else:
+            cover_map[cid] = ""
+    return cover_map, missing_targets, photo_targets
+
+
+def _cache_uploaded_status_photos(edited_msg, photo_targets: list[tuple[int, int, str]]) -> None:
+    if not edited_msg or not photo_targets:
+        return
+    fids = _extract_all_uploaded_photo_file_ids(edited_msg)
+    if len(fids) != len(photo_targets):
+        return
+    for (cid, mid, cover_ref), fid in zip(photo_targets, fids):
+        if fid:
+            if os.path.isfile(str(cover_ref)):
+                _unlink_quiet(str(cover_ref))
+            remote_cover_cache[(int(cid), int(mid))] = fid
+
+
+async def _bg_attach_status_covers(
+    client,
+    message,
+    key: tuple[int, int],
+    targets: tuple[tuple[int, int], ...],
+    gen: int,
+) -> None:
+    try:
+        await asyncio.gather(
+            *(_ensure_channel_cover(client, cid, mid) for cid, mid in targets),
+            return_exceptions=True,
+        )
+        cur_st = remote_panel_state.get(key)
+        if (
+            not cur_st
+            or cur_st.get("mode") != "status"
+            or cur_st.get("gen") != gen
+            or key in confirm_locks
+            or key in jump_sessions
+        ):
+            return
+
+        cover_map, _, photo_targets = _collect_status_cover_state(client)
+        auto_now = key in status_intervals
+        rich = build_status_text(cover_map=cover_map, loading_cids=None)
+        markup = build_status_buttons(auto_now)
+        try:
+            edited_msg = await safe_edit(message, rich, reply_markup=markup)
+        except Exception:
+            if photo_targets:
+                for cid, mid, cover_ref in photo_targets:
+                    if os.path.isfile(str(cover_ref)):
+                        _unlink_quiet(str(cover_ref))
+                    remote_cover_cache[(int(cid), int(mid))] = "__NONE__"
+                fb_map = {c: "" for c in cover_map}
+                await safe_edit(
+                    message,
+                    build_status_text(cover_map=fb_map, loading_cids=None),
+                    reply_markup=markup,
+                )
+            return
+
+        _cache_uploaded_status_photos(edited_msg, photo_targets)
+    except asyncio.CancelledError:
+        return
+    except Exception:
+        return
+    finally:
+        cur_task = None
+        try:
+            cur_task = asyncio.current_task()
+        except RuntimeError:
+            pass
+        if cur_task is not None and remote_cover_tasks.get(key) is cur_task:
+            remote_cover_tasks.pop(key, None)
+
+
+async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_reply: bool = False):
+    cover_map, missing_targets, photo_targets = _collect_status_cover_state(client)
+    targets_tuple = tuple(missing_targets)
+    loading_cids = {c for c, _ in missing_targets}
+    rich = build_status_text(cover_map=cover_map, loading_cids=loading_cids)
+    markup = build_status_buttons(auto)
+
+    same_status_running = False
+    if is_reply:
+        try:
+            status_msg = await reply_rich(target_msg, rich, reply_markup=markup)
+        except Exception:
+            if photo_targets:
+                for cid, mid, cover_ref in photo_targets:
+                    if os.path.isfile(str(cover_ref)):
+                        _unlink_quiet(str(cover_ref))
+                    remote_cover_cache[(int(cid), int(mid))] = "__NONE__"
+                photo_targets = []
+                fb_map = {c: "" for c in cover_map}
+                status_msg = await reply_rich(
+                    target_msg,
+                    build_status_text(cover_map=fb_map, loading_cids=loading_cids),
+                    reply_markup=markup,
+                )
+            else:
+                raise
+        if status_msg is None:
+            return None
+        key = (status_msg.chat.id, status_msg.id)
+        prev = remote_panel_state.get(key)
+        gen = (prev.get("gen", 0) if prev else 0) + 1
+        remote_panel_state[key] = {
+            "mode": "status",
+            "cid": None,
+            "track_mid": 0,
+            "gen": gen,
+            "targets": targets_tuple,
+        }
+    else:
+        key = (target_msg.chat.id, target_msg.id)
+        prev = remote_panel_state.get(key)
+        existing_task = remote_cover_tasks.get(key)
+        same_status_running = (
+            existing_task is not None
+            and not existing_task.done()
+            and prev is not None
+            and prev.get("mode") == "status"
+            and prev.get("targets") == targets_tuple
+        )
+        if same_status_running:
+            gen = prev["gen"]
+        else:
+            gen = (prev.get("gen", 0) if prev else 0) + 1
+            if existing_task and not existing_task.done():
+                existing_task.cancel()
+            remote_cover_tasks.pop(key, None)
+        remote_panel_state[key] = {
+            "mode": "status",
+            "cid": None,
+            "track_mid": 0,
+            "gen": gen,
+            "targets": targets_tuple,
+        }
+        try:
+            status_msg = await safe_edit(target_msg, rich, reply_markup=markup)
+        except Exception:
+            if photo_targets:
+                for cid, mid, cover_ref in photo_targets:
+                    if os.path.isfile(str(cover_ref)):
+                        _unlink_quiet(str(cover_ref))
+                    remote_cover_cache[(int(cid), int(mid))] = "__NONE__"
+                photo_targets = []
+                fb_map = {c: "" for c in cover_map}
+                status_msg = await safe_edit(
+                    target_msg,
+                    build_status_text(cover_map=fb_map, loading_cids=loading_cids),
+                    reply_markup=markup,
+                )
+            else:
+                raise
+        if status_msg is None:
+            status_msg = target_msg
+
+    _cache_uploaded_status_photos(status_msg, photo_targets)
+    if missing_targets and not same_status_running:
+        remote_cover_tasks[key] = asyncio.create_task(
+            _bg_attach_status_covers(client, status_msg, key, targets_tuple, gen)
+        )
+    return status_msg
+
 
 async def auto_refresh_status(client, chat_id: int, msg_id: int):
     key = (chat_id, msg_id)
@@ -383,7 +892,7 @@ async def auto_refresh_status(client, chat_id: int, msg_id: int):
             _cancel_interval(status_intervals, key)
             return
         auto = key in status_intervals
-        await safe_edit(msg, build_status_text(), reply_markup=build_status_buttons(auto))
+        await _send_or_edit_status(client, msg, auto=auto, is_reply=False)
     except Exception:
         _cancel_interval(status_intervals, key)
 
@@ -398,8 +907,7 @@ async def auto_update_remote(client, chat_id: int, msg_id: int, cid: int):
             _cancel_interval(remote_intervals, key)
             return
         auto = key in remote_intervals
-        text, markup = build_channel_page(cid, auto)
-        await safe_edit(msg, text, reply_markup=markup)
+        await _edit_channel_page(client, msg, cid, auto)
     except Exception:
         _cancel_interval(remote_intervals, key)
 
@@ -469,6 +977,8 @@ def _cleanup_message(chat_id: int, msg_id: int):
     _cancel_interval(log_intervals, key)
     log_states.pop(key, None)
     confirm_locks.discard(key)
+    _invalidate_remote_panel(key)
+    remote_panel_state.pop(key, None)
     _cleanup_jump_session(key)
 
 
@@ -500,6 +1010,7 @@ async def confirm_action(client, query: CallbackQuery, action: str, cid: int) ->
     key     = (chat_id, msg_id)
 
     confirm_locks.add(key)
+    _invalidate_remote_panel(key)
 
     btn = ButtonBuilder()
     btn.data_button("✅ Yes, proceed", f"confirm_yes:{action}:{cid}")
@@ -527,9 +1038,8 @@ async def confirm_action(client, query: CallbackQuery, action: str, cid: int) ->
     async def on_timeout():
         confirm_locks.discard(key)
         auto = key in remote_intervals
-        text, ch_markup = build_channel_page(cid, auto)
         try:
-            await safe_edit(query.message, text, reply_markup=ch_markup)
+            await _edit_channel_page(client, query.message, cid, auto)
         except Exception:
             pass
 
@@ -562,12 +1072,21 @@ def _unlink_quiet(path: str | None) -> None:
 
 def _extract_uploaded_photo_file_id(edited_msg) -> str | None:
     rt = getattr(edited_msg, "rich_text", None)
-    for blk in (getattr(rt, "blocks", None) or []):
-        photo = getattr(blk, "photo", None)
-        fid = getattr(photo, "file_id", None) if photo is not None else None
-        if fid:
-            return fid
-    return None
+
+    def _walk(blocks):
+        for blk in (blocks or []):
+            photo = getattr(blk, "photo", None)
+            fid = getattr(photo, "file_id", None) if photo is not None else None
+            if fid:
+                return fid
+            sub = getattr(blk, "blocks", None)
+            if sub:
+                nested = _walk(sub)
+                if nested:
+                    return nested
+        return None
+
+    return _walk(getattr(rt, "blocks", None))
 
 
 def _cleanup_jump_session(key: tuple[int, int]) -> dict | None:
@@ -961,8 +1480,7 @@ async def _jump_watcher(key: tuple[int, int]) -> None:
                 )
             if cid in controller.playlist_managers:
                 auto = key in remote_intervals
-                text, markup = build_channel_page(cid, auto)
-                await safe_edit(sess["message"], text, reply_markup=markup)
+                await _edit_channel_page(sess["client"], sess["message"], cid, auto)
             else:
                 text, markup = build_dashboard()
                 await safe_edit(sess["message"], text, reply_markup=markup)
@@ -976,6 +1494,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
     chat_id  = query.message.chat.id
     msg_id   = query.message.id
     key      = (chat_id, msg_id)
+    _invalidate_remote_panel(key)
     prev     = _cleanup_jump_session(key)
     was_auto = prev["was_auto"] if prev else (key in remote_intervals)
 
@@ -1222,8 +1741,7 @@ async def handle_jump_play(client, query: CallbackQuery, cid: int, target_id: in
             )
 
         auto = key in remote_intervals
-        text, markup = build_channel_page(cid, auto)
-        await safe_edit(query.message, text, reply_markup=markup)
+        await _edit_channel_page(client, query.message, cid, auto)
 
 
 async def handle_jump_cancel(client, query: CallbackQuery, cid: int):
@@ -1244,8 +1762,7 @@ async def handle_jump_cancel(client, query: CallbackQuery, cid: int):
             )
 
         auto = key in remote_intervals
-        text, markup = build_channel_page(cid, auto)
-        await safe_edit(query.message, text, reply_markup=markup)
+        await _edit_channel_page(client, query.message, cid, auto)
 
 
 # ──────────────────────────────────────────
@@ -1296,11 +1813,7 @@ async def _resolve_target_channel(message: Message, raw_arg: str | None, cmd_usa
 
 @new_task
 async def status_cmd(client, message: Message):
-    await reply_rich(
-        message,
-        build_status_text(),
-        reply_markup=build_status_buttons(False),
-    )
+    await _send_or_edit_status(client, message, auto=False, is_reply=True)
 
 
 @new_task
@@ -1797,19 +2310,11 @@ async def status_callback(client, query: CallbackQuery):
 
     if data == "status_refresh":
         auto = key in status_intervals
-        return await safe_edit(
-            query.message,
-            build_status_text(),
-            reply_markup=build_status_buttons(auto),
-        )
+        return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
 
     if data == "status_auto":
         auto = _toggle_status_auto(client, chat_id, msg_id)
-        return await safe_edit(
-            query.message,
-            build_status_text(),
-            reply_markup=build_status_buttons(auto),
-        )
+        return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
 
 
 # ──────────────────────────────────────────
@@ -1834,48 +2339,42 @@ async def control_callback(client, query: CallbackQuery):
     if data == "remote_dashboard":
         _cancel_interval(remote_intervals, key)
         _cancel_interval(status_intervals, key)
+        _invalidate_remote_panel(key)
         text, markup = build_dashboard()
         return await safe_edit(query.message, text, reply_markup=markup)
 
     # ── switch to status panel ──────────────
     if data == "remote_status":
         _cancel_interval(remote_intervals, key)
+        _invalidate_remote_panel(key)
         auto = key in status_intervals
-        return await safe_edit(
-            query.message,
-            build_status_text(),
-            reply_markup=build_status_buttons(auto),
-        )
+        return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
 
     # ── open channel page ───────────────────
     if data.startswith("remote_open:"):
         _cancel_interval(status_intervals, key)
         cid  = int(data.split(":")[1])
         auto = key in remote_intervals
-        text, markup = build_channel_page(cid, auto)
-        return await safe_edit(query.message, text, reply_markup=markup)
+        return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── manual refresh ──────────────────────
     if data.startswith("remote_refresh:"):
         cid  = int(data.split(":")[1])
         auto = key in remote_intervals
-        text, markup = build_channel_page(cid, auto)
-        return await safe_edit(query.message, text, reply_markup=markup)
+        return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── toggle auto-refresh ─────────────────
     if data.startswith("remote_auto:"):
         cid  = int(data.split(":")[1])
         auto = _toggle_remote_auto(client, chat_id, msg_id, cid)
-        text, markup = build_channel_page(cid, auto)
-        return await safe_edit(query.message, text, reply_markup=markup)
+        return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── confirm-cancel (back to channel) ────
     if data.startswith("confirm_cancel:"):
         cid = int(data.split(":")[1])
         confirm_locks.discard(key)
         auto = key in remote_intervals
-        text, markup = build_channel_page(cid, auto)
-        return await safe_edit(query.message, text, reply_markup=markup)
+        return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── playback controls ───────────────────
     if data.startswith("remote_pause:"):
@@ -1906,8 +2405,7 @@ async def control_callback(client, query: CallbackQuery):
 
         if not confirmed:
             auto = key in remote_intervals
-            text, markup = build_channel_page(cid, auto)
-            return await safe_edit(query.message, text, reply_markup=markup)
+            return await _edit_channel_page(client, query.message, cid, auto)
 
         await safe_edit(
             query.message,
@@ -1956,8 +2454,7 @@ async def control_callback(client, query: CallbackQuery):
 
     # ── default: refresh channel page ───────
     auto = key in remote_intervals
-    text, markup = build_channel_page(cid, auto)
-    await safe_edit(query.message, text, reply_markup=markup)
+    await _edit_channel_page(client, query.message, cid, auto)
 
 
 # ──────────────────────────────────────────
