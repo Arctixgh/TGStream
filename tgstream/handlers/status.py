@@ -2781,6 +2781,7 @@ def _check_channel_title(cid: int, title: str):
     return CONCAT(B(display_title), " ", CODE(f"({cid})"))
 
 
+
 def _build_check_rich(target_cids: list[int] | None = None):
     channels = (
         list(dict.fromkeys(target_cids))
@@ -2793,31 +2794,41 @@ def _build_check_rich(target_cids: list[int] | None = None):
             QUOTE("No channels registered. Pass a channel ID like /check -1001234567890."),
         )
 
-    blocks = [H("🔎 Channel Access Inspector", size=2)]
+    blocks = [
+        H("🔎 Channel Access Inspector", size=2),
+        QUOTE("Verify bot and worker membership across your channels."),
+    ]
     all_ok = True
 
     for cid in channels:
         info = ClientManager.channel_membership.get(cid)
         pm = controller.playlist_managers.get(cid)
+
         info_title = str((info or {}).get("title") or "").strip()
         pm_title = str(getattr(pm, "channel_name", "") or "").strip()
+
         if pm_title and pm_title != str(cid):
             title = fmt_name(pm_title, 28)
         elif info_title and info_title != str(cid):
             title = fmt_name(info_title, 28)
         else:
             title = str(cid)
+
         channel_title = _check_channel_title(cid, title)
 
         if not info:
-            blocks.append(DIVIDER())
-            blocks.append(
+            all_ok = False
+            blocks.extend([
+                DIVIDER(),
                 DETAILS(
-                    CONCAT("📺 ", channel_title, " ", CODE("(not checked)")),
-                    [QUOTE("Membership not checked yet. Tap Re-check.")],
+                    CONCAT("📺 ", channel_title, " ", CODE("NOT CHECKED")),
+                    [
+                        QUOTE("Membership information is not available yet."),
+                        QUOTE("Use Re-check to inspect channel access."),
+                    ],
                     is_open=False,
-                )
-            )
+                ),
+            ])
             continue
 
         main_r = info["main"]
@@ -2825,48 +2836,86 @@ def _build_check_rich(target_cids: list[int] | None = None):
         workers_map = info.get("workers", {})
         ready_cnt = len(info.get("ready_workers", []))
         tot_cnt = info.get("total_workers", len(workers_map))
+
         if info.get("missing"):
             all_ok = False
 
         def _fmt_entry(r):
-            icon = "✅" if r["present"] else "❌"
-            uname = f"@{r['username']}" if r.get("username") else "—"
-            return CONCAT(icon, " ", CODE(r["status"])), CODE(uname)
+            icon = "🟢" if r["present"] else "🔴"
+            username = f"@{r['username']}" if r.get("username") else "Unknown"
+            status = str(r.get("status") or "UNKNOWN").upper()
+            return (
+                CONCAT(icon, " ", CODE(status)),
+                CODE(username),
+            )
 
         m_stat, m_user = _fmt_entry(main_r)
         h_stat, h_user = _fmt_entry(helper_r)
 
         rows = [
-            ROW(CELL(B("Client"), header=True), CELL(B("Bot"), header=True), CELL(B("Access"), header=True)),
+            ROW(
+                CELL(B("CLIENT"), header=True),
+                CELL(B("BOT ACCOUNT"), header=True),
+                CELL(B("ACCESS"), header=True),
+            ),
             ROW(CELL("Main Bot"), CELL(m_user), CELL(m_stat)),
             ROW(CELL("Helper Bot"), CELL(h_user), CELL(h_stat)),
         ]
+
         for wid in sorted(workers_map.keys()):
             w_stat, w_user = _fmt_entry(workers_map[wid])
-            rows.append(ROW(CELL(f"Worker #{wid}"), CELL(w_user), CELL(w_stat)))
+            rows.append(
+                ROW(
+                    CELL(f"Worker #{wid}"),
+                    CELL(w_user),
+                    CELL(w_stat),
+                )
+            )
 
-        blocks.append(DIVIDER())
+        status_icon = "✅" if not info.get("missing") else "⚠️"
+
         summary_text = CONCAT(
-            "📺 ",
+            status_icon,
+            " ",
             channel_title,
             " ",
-            CODE(f"({ready_cnt}/{tot_cnt} workers)"),
+            CODE(f"{ready_cnt}/{tot_cnt} WORKERS"),
         )
-        blocks.append(
+
+        blocks.extend([
+            DIVIDER(),
             DETAILS(
                 summary_text,
                 [
+                    QUOTE(
+                        CONCAT(
+                            "📡 ",
+                            B("Channel ID: "),
+                            CODE(str(cid)),
+                        )
+                    ),
+                    QUOTE(
+                        CONCAT(
+                            status_icon,
+                            " ",
+                            B(
+                                "ALL ACCESS GRANTED"
+                                if not info.get("missing")
+                                else "ACCESS ISSUES"
+                            ),
+                        )
+                    ),
                     TABLE(
-                        "Bot & Worker Access",
+                        "👥 Client Access",
                         rows,
                         bordered=True,
                         striped=True,
                         compact=True,
-                    )
+                    ),
                 ],
                 is_open=False,
-            )
-        )
+            ),
+        ])
 
     refresh_cb = "check_cb:refresh"
     if target_cids is not None:
@@ -2874,20 +2923,28 @@ def _build_check_rich(target_cids: list[int] | None = None):
         if len(cand.encode("utf-8")) <= 64:
             refresh_cb = cand
 
-    blocks.append(
+    blocks.extend([
+        DIVIDER(),
         RICH_BUTTONS(
-            RICH_BUTTON("🔄 Re-check", style=RichButtonStyle.PRIMARY, callback_data=refresh_cb),
-            RICH_BUTTON("✖ Close", style=RichButtonStyle.DANGER, callback_data="check_cb:close"),
+            RICH_BUTTON(
+                "🔄 Re-check Access",
+                style=RichButtonStyle.PRIMARY,
+                callback_data=refresh_cb,
+            ),
+            RICH_BUTTON(
+                "✖ Close",
+                style=RichButtonStyle.DANGER,
+                callback_data="check_cb:close",
+            ),
             align=BlockAlignment.CENTER,
-        )
-    )
-    blocks.append(
+        ),
         FOOTER(
-            "✅ All bots & workers are inside every checked channel."
+            "✅ All bots and workers have channel access."
             if all_ok
-            else "⚠️ Some bots/workers are missing — add them to the channel & Re-check."
-        )
-    )
+            else "⚠️ Access issues detected. Add missing clients and re-check."
+        ),
+    ])
+
     return MESSAGE(*blocks)
 
 
