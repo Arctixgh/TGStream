@@ -223,6 +223,7 @@ class TestRemoteAlerts(unittest.TestCase):
             self.assertTrue(sc.play_now(cid, 20))
             sc.next_video(cid)
             sc.previous_video(cid)
+            sc.skip(cid)
 
         self.assertEqual([c[0] for c in calls], [
             "Channel Stream Paused",
@@ -230,12 +231,14 @@ class TestRemoteAlerts(unittest.TestCase):
             "Manual Track Jump",
             "Next Track",
             "Previous Track",
+            "Stream Skipped",
         ])
         self.assertEqual(calls[2][3]["Msg ID"], 20)
         self.assertEqual(calls[3][3]["Msg ID"], 30)
         self.assertEqual(calls[3][3]["Playing File"], "Ep03.Next.1080p.mkv")
         self.assertEqual(calls[3][3]["Track"], "3/3")
         self.assertEqual(calls[3][3]["Previous"], "#2 (Msg 20)")
+        self.assertEqual(calls[5][0], "Stream Skipped")
         self.assertEqual(calls[3][3]["Previous File"], "Ep01.mkv")
         self.assertEqual(calls[4][3]["Msg ID"], 20)
         self.assertEqual(calls[4][3]["Track"], "2/3")

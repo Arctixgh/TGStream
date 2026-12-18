@@ -421,12 +421,31 @@ class StreamController:
         self._trigger_skip(cid)
         LOGGER.info(f"[{cid}] ⏭ Skip requested")
 
+        cur = self._player_snap(cid)
+        msg_id = cur.get("id")
+        playing_file = self._known_file_name(cid, msg_id)
+        client_idx = self.last_client.get(cid)
+        details = [
+            ("Channel", cid),
+            ("Msg ID", msg_id if msg_id is not None else "—"),
+        ]
+        if playing_file:
+            details.append(("Playing File", playing_file))
+        details.append(("Worker", f"#{client_idx}" if client_idx is not None else "—"))
+        schedule_log_alert(
+            "Stream Skipped",
+            details,
+            level="INFO",
+            key=f"skip:{cid}",
+            cooldown=2.0,
+        )
+
     def next_video(self, cid: int):
         prev = self._player_snap(cid)
         self.pending_seek.pop(cid, None)
         self.playlist_players[cid].next()
         self.manual_jump[cid] = True
-        self.skip(cid)
+        self._trigger_skip(cid)
         cur = self._player_snap(cid)
         LOGGER.info(f"[{cid}] ⏭ Next track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
         self._emit_track_switch_alert(cid, "Next Track", "next", prev)
@@ -436,7 +455,7 @@ class StreamController:
         self.pending_seek.pop(cid, None)
         self.playlist_players[cid].previous()
         self.manual_jump[cid] = True
-        self.skip(cid)
+        self._trigger_skip(cid)
         cur = self._player_snap(cid)
         LOGGER.info(f"[{cid}] ⏮ Previous track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
         self._emit_track_switch_alert(cid, "Previous Track", "prev", prev)
@@ -453,7 +472,7 @@ class StreamController:
             else:
                 self.pending_seek.pop(cid, None)
             self.manual_jump[cid] = True
-            self.skip(cid)
+            self._trigger_skip(cid)
             LOGGER.info(
                 f"[{cid}] Jumped to {msg_id}"
                 + (f" at {format_seek_ts(offset)}" if offset > 0.05 else "")
@@ -498,7 +517,7 @@ class StreamController:
 
         self.manual_jump[cid] = True
         self.pending_seek[cid] = target
-        self.skip(cid)
+        self._trigger_skip(cid)
 
         playing_file = self._known_file_name(cid, msg_id)
         client_idx = self.last_client.get(cid)
