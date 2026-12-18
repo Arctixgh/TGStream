@@ -323,9 +323,9 @@
     .seek-cd-pill { font-size: 0.68rem; font-weight: 600; color: var(--amber, #f59e0b); }
     .progress-track.seekable {
       position: relative; cursor: grab; height: 10px; overflow: visible;
-      touch-action: none; user-select: none; margin: 2px 0;
+      touch-action: pan-y; user-select: none; margin: 2px 0;
     }
-    .progress-track.seekable::before { content: ""; position: absolute; inset: -8px 0; }
+    .progress-track.seekable::before { content: ""; position: absolute; inset: -4px 0; }
     .progress-track.seekable:hover { filter: brightness(1.12); }
     .progress-track.seekable .progress-fill { transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
     .progress-track.dragging { cursor: grabbing; }
@@ -383,11 +383,85 @@
       white-space: pre-wrap; word-break: break-word; box-shadow: var(--shadow);
     }
 
-    .playlist-list { display: grid; gap: 7px; max-height: 460px; overflow-y: auto; }
-    .pl-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-      padding: 9px 11px; background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 11px; font-size: 0.8rem; min-width: 0;
+    .pl-shell { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .pl-hero-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; min-width: 0;
+    }
+    .pl-stats-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+    }
+    .pl-stat-box {
+      padding: 9px 11px; border-radius: 12px;
+      background: var(--surface-2); border: 1px solid var(--border); min-width: 0;
+    }
+    .pl-stat-lbl {
+      font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--muted); font-weight: 700;
+    }
+    .pl-stat-val {
+      font-size: 0.86rem; font-weight: 750; margin-top: 3px; color: var(--text);
+      font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .pl-actions-row {
+      display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+      padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    .pl-track-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .pl-pager {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .pl-ranges-panel {
+      display: none; flex-wrap: wrap; gap: 6px;
+      padding: 10px; border-radius: 12px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      max-height: 170px; overflow-y: auto;
+    }
+    .pl-ranges-panel.open { display: flex; }
+    .playlist-list {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+      gap: 9px; max-height: 540px; overflow-y: auto; padding-right: 2px;
+    }
+    .pl-track-card {
+      display: flex; flex-direction: column; justify-content: space-between; gap: 9px;
+      padding: 11px 12px; border-radius: 14px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      min-width: 0; transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .pl-track-card:hover { border-color: var(--cyan); background: var(--surface-3); transform: translateY(-1px); }
+    .pl-track-card.is-current {
+      border-color: var(--emerald);
+      background: linear-gradient(135deg, var(--accent-soft), var(--accent-soft-2));
+      box-shadow: 0 0 0 1px var(--accent-border);
+    }
+    .pl-track-card.is-next {
+      border-color: var(--cyan-border);
+      background: linear-gradient(135deg, var(--cyan-soft), var(--surface-2));
+    }
+    .pl-track-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .pl-idx-pill {
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700;
+      padding: 2px 8px; border-radius: 999px;
+      background: var(--surface-3); border: 1px solid var(--border); color: var(--text-soft);
+    }
+    .pl-track-mid {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+      font-family: var(--font-mono);
+    }
+    .pl-track-mid-id { font-size: 0.98rem; font-weight: 800; color: var(--text); }
+    .pl-track-btns {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px;
+    }
+    .pl-track-btns button { padding: 6px 8px; font-size: 0.75rem; min-height: 32px; }
+    .pl-empty-state {
+      grid-column: 1 / -1; text-align: center; padding: 26px 14px;
+      color: var(--muted); font-size: 0.84rem; background: var(--surface-2);
+      border: 1px dashed var(--border-hi); border-radius: 14px;
     }
 
     textarea {
@@ -678,6 +752,10 @@
         white-space: nowrap;
       }
       .btn-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pl-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .playlist-list { grid-template-columns: minmax(0, 1fr); }
+      .pl-actions-row button { flex: 1 1 42%; }
+      .pl-pager { width: 100%; justify-content: space-between; }
       .jump-row .jump-input { flex: 1 1 100%; width: 100%; }
       .jump-row button { flex: 1 1 0%; }
       .seek-row .seek-input { flex: 1 1 100%; width: 100%; }
@@ -843,6 +921,7 @@
             <button type="submit" class="btn-primary">➕ Add &amp; Start</button>
           </form>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags">🛡 Seek Confirm: ON</button>
             <button type="button" class="btn-success" onclick="allStreams('start_all')">▶ Start All</button>
             <button type="button" class="btn-danger" onclick="allStreams('stop_all', true)">🛑 Stop All</button>
           </div>
@@ -851,30 +930,56 @@
       </section>
 
       <section id="tab-playlists" class="panel-section">
-        <div class="bar">
-          <div class="inline-form">
-            <select id="pl-cid" onchange="loadPlaylistItems(0)"></select>
-            <input id="pl-search" type="search" placeholder="Filter by Msg ID..." oninput="loadPlaylistItems(0)" style="flex:1 1 160px" />
-          </div>
-          <div id="pl-actions" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <div class="ch-ident">
-              <div class="ch-avatar" id="pl-avatar">📋</div>
-              <div style="min-width:0;flex:1 1 0%">
-                <div class="ch-title" id="pl-title">Playlist Tracks</div>
-                <div class="ch-sub" id="pl-meta">Select a channel</div>
-              </div>
+        <div class="pl-shell">
+          <div class="bar">
+            <div class="inline-form">
+              <select id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)"></select>
+              <input id="pl-search" type="search" placeholder="Filter Msg ID or #track..." oninput="loadPlaylistItems(0)" style="flex:1 1 160px" />
             </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
+            <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+              <button type="button" onclick="jumpToCurrentPlaylistPage()" title="Jump to page with active track">🎯 Current</button>
               <button type="button" onclick="refreshAll(true); loadPlaylistItems(plOffset);">🔄 Refresh</button>
               <button type="button" id="pl-auto-btn" onclick="togglePlaylistAuto()">⏱ Auto OFF</button>
-              <button type="button" onclick="loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
-              <button type="button" onclick="loadPlaylistItems(plOffset + 60)">➡️ Next</button>
             </div>
           </div>
-          <div id="pl-items" class="playlist-list"></div>
+
+          <article class="card">
+            <div class="pl-hero-head">
+              <div class="ch-ident">
+                <div class="ch-avatar" id="pl-avatar">📋</div>
+                <div style="min-width:0;flex:1 1 0%">
+                  <div class="ch-title" id="pl-title">Playlist Studio</div>
+                  <div class="ch-sub" id="pl-meta">Select a channel to manage tracks &amp; scanner</div>
+                </div>
+              </div>
+              <span class="badge idle" id="pl-state-badge">IDLE</span>
+            </div>
+
+            <div class="pl-stats-grid" id="pl-stats-grid">
+              <div class="pl-stat-box"><div class="pl-stat-lbl">Total Tracks</div><div class="pl-stat-val" id="pl-stat-total">—</div></div>
+              <div class="pl-stat-box"><div class="pl-stat-lbl">Now Playing</div><div class="pl-stat-val" id="pl-stat-playing">—</div></div>
+              <div class="pl-stat-box"><div class="pl-stat-lbl">Scanner</div><div class="pl-stat-val" id="pl-stat-scan">—</div></div>
+              <div class="pl-stat-box"><div class="pl-stat-lbl">Latest ID</div><div class="pl-stat-val" id="pl-stat-latest">—</div></div>
+            </div>
+
+            <div id="pl-actions" class="pl-actions-row"></div>
+          </article>
+
+          <article class="card">
+            <div class="pl-track-header">
+              <div>
+                <div class="ch-title" style="font-size:0.95rem">🎞 Track Queue</div>
+                <div class="ch-sub" id="pl-range-sub">Click Details for cover preview or Play to switch immediately</div>
+              </div>
+              <div class="pl-pager">
+                <button type="button" id="pl-prev-btn" onclick="plRangesOpen=false;loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
+                <button type="button" id="pl-page-btn" class="chip-btn" onclick="togglePlaylistRanges()" title="Click to jump by track range">📄 1/1</button>
+                <button type="button" id="pl-next-btn" onclick="plRangesOpen=false;loadPlaylistItems(plOffset + 60)">➡️ Next</button>
+              </div>
+            </div>
+            <div id="pl-ranges-panel" class="pl-ranges-panel"></div>
+            <div id="pl-items" class="playlist-list"></div>
+          </article>
         </div>
       </section>
 
@@ -1225,6 +1330,8 @@
     let activeTab = "channels";
     let plOffset = 0;
     let plAuto = false;
+    let plRangesOpen = false;
+    let plLastRanges = [];
     let logMode = "all";
     let logPage = 0;
     let logAuto = false;
@@ -1232,6 +1339,25 @@
     const chSeekCooldownUntil = new Map();
     const chSeekOptimistic = new Map();
     let activeSeekDrag = null;
+    let seekConfirmEnabled = localStorage.getItem("tgstream.seekConfirm") !== "0";
+
+    function syncSeekConfirmBtn() {
+      const btn = document.getElementById("seek-confirm-btn");
+      if (!btn) return;
+      btn.textContent = seekConfirmEnabled ? "🛡 Seek Confirm: ON" : "🔓 Seek Confirm: OFF";
+      btn.className = seekConfirmEnabled ? "btn-primary" : "";
+    }
+
+    function toggleSeekConfirm() {
+      seekConfirmEnabled = !seekConfirmEnabled;
+      try { localStorage.setItem("tgstream.seekConfirm", seekConfirmEnabled ? "1" : "0"); } catch (_) {}
+      syncSeekConfirmBtn();
+      showToast(seekConfirmEnabled
+        ? "🛡 Seek confirmation enabled (asks before seeking)"
+        : "🔓 Seek confirmation disabled (seeks immediately)");
+    }
+
+    syncSeekConfirmBtn();
 
     TgUI.initTheme("theme-btn");
 
@@ -1595,6 +1721,7 @@
       const ch = channels.find(c => String(c.cid) === String(cid));
       const box = document.getElementById("pl-actions");
       const plAvatar = document.getElementById("pl-avatar");
+      const badge = document.getElementById("pl-state-badge");
       if (ch) {
         syncChannelAvatar(plAvatar, ch.cid, ch.channel_name, ch.logo_url);
       } else if (plAvatar) {
@@ -1603,16 +1730,50 @@
       }
       if (!ch) {
         box.innerHTML = "";
+        if (badge) {
+          badge.className = "badge idle";
+          badge.textContent = "IDLE";
+        }
         return;
       }
+
+      const plist = ch.playlist || {};
+      const pState = String(plist.state || "stopped").toLowerCase();
+      const isRunning = pState === "running";
+      const isPaused = pState === "paused";
+      if (badge) {
+        badge.className = `badge ${isRunning ? "live" : (isPaused ? "paused" : "idle")}`;
+        badge.textContent = pState.toUpperCase();
+      }
+      const statTotal = document.getElementById("pl-stat-total");
+      if (statTotal) statTotal.textContent = String((ch.player && ch.player.playlist_size) ?? plist.total ?? "0");
+      const statPlay = document.getElementById("pl-stat-playing");
+      if (statPlay) {
+        const curIdx = (ch.player && ch.player.current_index) || 0;
+        const curMid = (ch.player && ch.player.current_id) || (ch.stream && ch.stream.msg_id) || "—";
+        statPlay.textContent = curMid !== "—" ? `#${curIdx} · Msg ${curMid}` : "—";
+      }
+      const statScan = document.getElementById("pl-stat-scan");
+      if (statScan) {
+        const scanIn = plist.next_scan_in;
+        statScan.textContent = scanIn != null ? `${pState} (${scanIn}s)` : pState;
+      }
+      const statLatest = document.getElementById("pl-stat-latest");
+      if (statLatest) statLatest.textContent = plist.latest_id ? `Msg ${plist.latest_id}` : "—";
+
       box.innerHTML = `
-        <button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'start')">▶ Start</button>
-        <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'stop', true)">🛑 Stop</button>
-        <button type="button" onclick="playlistAction(${ch.cid}, 'pause')">⏸ Pause</button>
-        <button type="button" onclick="playlistAction(${ch.cid}, 'resume')">▶ Resume</button>
+        ${isRunning || isPaused
+          ? `<button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'stop', true)">🛑 Stop Scanner</button>`
+          : `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'start')">▶ Start Scanner</button>`
+        }
+        ${isPaused
+          ? `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'resume')">▶ Resume</button>`
+          : `<button type="button" onclick="playlistAction(${ch.cid}, 'pause')">⏸ Pause</button>`
+        }
         <button type="button" class="btn-primary" onclick="playlistAction(${ch.cid}, 'scan')">🔍 Scan Now</button>
-        <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'restart', true)">🔄 Restart</button>
-        <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'clear', true)">🧹 Clear</button>
+        <button type="button" onclick="playlistAction(${ch.cid}, 'restart', true)">🔄 Restart</button>
+        <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'clear', true)">🧹 Clear All</button>
+        <button type="button" onclick="openJumpBrowser(${ch.cid})">🗂 Full Browser</button>
       `;
     }
 
@@ -2068,10 +2229,12 @@
       if (drag.track.releasePointerCapture && drag.pointerId !== undefined) {
         try { drag.track.releasePointerCapture(drag.pointerId); } catch (_) {}
       }
+      const tsLabel = fmtDurSec(drag.sec) !== "—" ? fmtDurSec(drag.sec) : "0:00";
       seekTo(drag.cid, String(drag.sec), {
         skipCooldownCheck: true,
         optimisticPct: drag.pct,
         optimisticSec: drag.sec,
+        confirmLabel: tsLabel,
         msgId: drag.msgId,
       });
     });
@@ -2085,7 +2248,23 @@
 
     async function _performSeek(cid, payload, opts = {}) {
       const cidKey = String(cid);
-      if (!opts.skipCooldownCheck && !checkSeekCooldown(cid)) return false;
+      if (!opts.skipCooldownCheck && !checkSeekCooldown(cid)) {
+        renderOverview();
+        return false;
+      }
+
+      if (seekConfirmEnabled) {
+        const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === cidKey);
+        const chLabel = (chObj && chObj.channel_name) ? `${chObj.channel_name} (${cid})` : String(cid);
+        const targetText = opts.confirmLabel
+          || (payload.delta !== undefined
+            ? `${Number(payload.delta) >= 0 ? "+" : ""}${payload.delta}s`
+            : String(payload.position || ""));
+        if (!confirm(`Confirm seek on ${chLabel} to ${targetText}?`)) {
+          renderOverview();
+          return false;
+        }
+      }
 
       const card = document.querySelector(`#channels-grid article.card[data-cid="${cid}"]`);
       const curMsgId = opts.msgId || Number((card && card.dataset && card.dataset.msgId) || 0);
@@ -2201,6 +2380,24 @@
       if (plAuto) loadPlaylistItems(plOffset, true);
     }
 
+    function togglePlaylistRanges() {
+      if (!plLastRanges.length) return;
+      plRangesOpen = !plRangesOpen;
+      const box = document.getElementById("pl-ranges-panel");
+      if (box) box.classList.toggle("open", plRangesOpen);
+    }
+
+    function jumpToCurrentPlaylistPage() {
+      const cid = document.getElementById("pl-cid").value;
+      const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
+      const idx = Math.max(0, Number((chObj && chObj.player && chObj.player.current_index) || 1) - 1);
+      const pageOffset = Math.floor(idx / 60) * 60;
+      const searchInp = document.getElementById("pl-search");
+      if (searchInp && searchInp.value) searchInp.value = "";
+      plRangesOpen = false;
+      loadPlaylistItems(pageOffset);
+    }
+
     async function loadPlaylistItems(offset = 0, silent = false) {
       const cid = document.getElementById("pl-cid").value;
       const q = document.getElementById("pl-search").value || "";
@@ -2212,25 +2409,76 @@
       plOffset = Math.max(0, offset);
       try {
         const data = await api(`/api/admin/channel/${cid}/playlist/items?offset=${plOffset}&limit=60&q=${encodeURIComponent(q)}`);
-        document.getElementById("pl-title").textContent = `Playlist Tracks (${cid})`;
-        document.getElementById("pl-meta").textContent = `Showing ${data.items.length} of ${data.total} (offset ${data.offset})`;
+        plOffset = Number(data.offset || 0);
+        const total = Number(data.total || 0);
+        const totalPages = Math.max(1, Math.ceil(total / 60));
+        const curPage = Math.min(totalPages, Math.floor(plOffset / 60) + 1);
+        const rangeStart = total ? plOffset + 1 : 0;
+        const rangeEnd = plOffset + data.items.length;
+
+        document.getElementById("pl-title").textContent = data.channel_name || `Playlist (${cid})`;
+        document.getElementById("pl-meta").textContent = `Channel ${cid} • Showing ${rangeStart}–${rangeEnd} of ${total}${q ? ` (filtered from ${data.full_total})` : ""}`;
+        const rangeSub = document.getElementById("pl-range-sub");
+        if (rangeSub) {
+          rangeSub.textContent = data.items.length
+            ? `Page ${curPage} of ${totalPages} • Tap Details for cover & start-at seek`
+            : "Try clearing the filter or scanning the channel";
+        }
+        const statTotal = document.getElementById("pl-stat-total");
+        if (statTotal && data.full_total !== undefined) statTotal.textContent = String(data.full_total);
+
+        const prevBtn = document.getElementById("pl-prev-btn");
+        const nextBtn = document.getElementById("pl-next-btn");
+        const pageBtn = document.getElementById("pl-page-btn");
+        if (prevBtn) prevBtn.disabled = plOffset <= 0;
+        if (nextBtn) nextBtn.disabled = plOffset + 60 >= total;
+        if (pageBtn) pageBtn.textContent = `📄 ${curPage}/${totalPages}`;
+
+        plLastRanges = q ? [] : (data.ranges || []);
+        const rangesBox = document.getElementById("pl-ranges-panel");
+        if (rangesBox) {
+          if (!plLastRanges.length) {
+            plRangesOpen = false;
+            rangesBox.classList.remove("open");
+            rangesBox.innerHTML = "";
+          } else {
+            rangesBox.classList.toggle("open", plRangesOpen);
+            rangesBox.innerHTML = plLastRanges.map(r => {
+              const isActiveRange = plOffset >= r.offset && plOffset < r.end;
+              return `<button type="button" class="${isActiveRange ? "btn-primary" : ""}" onclick="plRangesOpen=false;loadPlaylistItems(${r.offset})">${esc(r.label)}</button>`;
+            }).join("");
+          }
+        }
+
         const box = document.getElementById("pl-items");
         box.innerHTML = data.items.length
-          ? data.items.map(it => `
-              <div class="pl-item">
-                <span>
-                  <b>#${it.index}</b> &bull; Msg <code>${it.msg_id}</code>
-                  ${it.is_current ? '<span class="badge live">NOW</span>' : ''}
-                  ${it.is_next ? '<span class="badge buffering">NEXT</span>' : ''}
-                </span>
-                <span style="display:flex;gap:6px">
-                  <button type="button" onclick="previewJumpTrack(${cid}, ${it.msg_id})" title="Preview Cover & Details">👁 Details</button>
-                  <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id}, true)">▶ Play</button>
-                  <button type="button" class="btn-danger" onclick="removePlaylistItem(${cid}, ${it.msg_id})">🗑</button>
-                </span>
-              </div>
-            `).join("")
-          : '<div class="pl-item">No tracks found</div>';
+          ? data.items.map(it => {
+              const stateCls = it.is_current ? " is-current" : (it.is_next ? " is-next" : "");
+              const badgeHtml = it.is_current
+                ? '<span class="badge live">▶ NOW</span>'
+                : (it.is_next ? '<span class="badge buffering">⏭ NEXT</span>' : "");
+              return `
+                <div class="pl-track-card${stateCls}">
+                  <div class="pl-track-top">
+                    <span class="pl-idx-pill">#${it.index}</span>
+                    <span style="display:flex;align-items:center;gap:6px">
+                      ${badgeHtml}
+                      <button type="button" class="btn-danger" style="padding:3px 7px;min-height:24px;font-size:0.72rem" onclick="removePlaylistItem(${cid}, ${it.msg_id})" title="Remove track">🗑</button>
+                    </span>
+                  </div>
+                  <div class="pl-track-mid">
+                    <span class="pl-track-mid-id">Msg ${it.msg_id}</span>
+                    <span class="ch-sub">Track ${it.index}</span>
+                  </div>
+                  <div class="pl-track-btns">
+                    <button type="button" onclick="previewJumpTrack(${cid}, ${it.msg_id})" title="Preview Cover & Details">👁 Details</button>
+                    <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id}, true)">▶ Play</button>
+                    <button type="button" onclick="copyText('${it.msg_id}', 'Msg ID')" title="Copy Msg ID">📋</button>
+                  </div>
+                </div>
+              `;
+            }).join("")
+          : '<div class="pl-empty-state">📭 No matching tracks found in this playlist.</div>';
       } catch (e) { if (!silent) showToast("❌ " + e.message); }
     }
 
