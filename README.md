@@ -4,7 +4,7 @@
 
 **Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player & Interactive Admin Console**
 
-[![Version](https://img.shields.io/badge/version-v3.2.0-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
+[![Version](https://img.shields.io/badge/version-v3.3.0-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&logo=fastapi&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](tgstream/__init__.py)
@@ -225,7 +225,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 51 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, Jump picker ranges (10k+ IDs), `/seek` & seek callbacks, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 52 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, Jump picker ranges (10k+ IDs), `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -237,7 +237,7 @@ Includes 51 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v3.2.0), loop & controller init
+│   ├── __init__.py                 # Version metadata (v3.3.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
 │   ├── logger.py                   # ConsoleAdaptiveFormatter + log.txt truncation/rotation

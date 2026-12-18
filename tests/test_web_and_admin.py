@@ -18,6 +18,7 @@ import uvicorn
 
 from tgstream.config import Telegram
 from tgstream.helpers import admin_web, web_server
+from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import _file_handler
 
 
@@ -282,6 +283,20 @@ class TestWebAndAdmin(unittest.TestCase):
                 ("play_now", cid, 10, 90.0),
             ],
         )
+
+    def test_client_manager_creates_missing_session_directory(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_dir = os.path.join(tmpdir, "nested", "session")
+            self.assertFalse(os.path.exists(missing_dir))
+            orig_dir = ClientManager.SESSION_DIR
+            try:
+                ClientManager.SESSION_DIR = missing_dir
+                with patch.object(Telegram, "API_ID", 12345), patch.object(Telegram, "API_HASH", "0123456789abcdef"):
+                    client = ClientManager._make_live_client("tgStream-Test", "12345:TEST")
+                self.assertTrue(os.path.isdir(missing_dir))
+                self.assertEqual(client.name, f"{missing_dir}/tgStream-Test")
+            finally:
+                ClientManager.SESSION_DIR = orig_dir
 
 
 if __name__ == "__main__":

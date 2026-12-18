@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from asyncio import gather, sleep
 from time import time
 from typing import AsyncGenerator, Dict, Iterable, List, Optional, Union
@@ -80,6 +81,7 @@ class TokenParser:
 
 
 class ClientManager:
+    SESSION_DIR: str = "session"
     bot: Optional[Client] = None
     user: Optional[Client] = None
     helper: Optional[LiveTgClient] = None
@@ -98,9 +100,15 @@ class ClientManager:
     _lock: asyncio.Lock = asyncio.Lock()
 
     @classmethod
+    def _ensure_session_dir(cls) -> str:
+        os.makedirs(cls.SESSION_DIR, exist_ok=True)
+        return cls.SESSION_DIR
+
+    @classmethod
     def _make_live_client(cls, name: str, bot_token: str, **extra) -> LiveTgClient:
+        session_dir = cls._ensure_session_dir()
         return LiveTgClient(
-            f"session/{name}",
+            f"{session_dir}/{name}",
             api_id=Telegram.API_ID,
             api_hash=Telegram.API_HASH,
             bot_token=bot_token,
@@ -114,8 +122,9 @@ class ClientManager:
             if cls.bot:
                 return
 
+            session_dir = cls._ensure_session_dir()
             cls.bot = Client(
-                "session/tgStream-Main",
+                f"{session_dir}/tgStream-Main",
                 api_id=Telegram.API_ID,
                 api_hash=Telegram.API_HASH,
                 bot_token=Telegram.BOT_TOKEN,
@@ -159,8 +168,9 @@ class ClientManager:
             if cls.user or not Telegram.USER_SESSION:
                 return
 
+            session_dir = cls._ensure_session_dir()
             cls.user = Client(
-                "session/tgStream-User",
+                f"{session_dir}/tgStream-User",
                 api_id=Telegram.API_ID,
                 api_hash=Telegram.API_HASH,
                 session_string=Telegram.USER_SESSION,
