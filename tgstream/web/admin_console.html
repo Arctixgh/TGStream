@@ -86,44 +86,115 @@
     .shell {
       width: 100%;
       max-width: var(--container-max);
-      margin: 14px auto 0;
-      padding: 0 clamp(12px, 2.2vw, 20px);
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+      margin: 16px auto 0;
+      padding: 0 clamp(12px, 2.2vw, 22px);
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
     }
     .nav-strip {
+      position: sticky;
+      top: 76px;
       background: var(--surface);
+      backdrop-filter: blur(var(--glass-blur));
+      -webkit-backdrop-filter: blur(var(--glass-blur));
       border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 5px;
+      border-radius: 18px;
+      padding: 10px;
       box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .nav-rail-lbl {
+      font-size: 0.65rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--dim);
+      padding: 2px 8px 0;
     }
     .nav-tabs {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
       width: 100%;
     }
     .tab-btn {
       width: 100%;
       min-width: 0;
-      justify-content: center;
-      padding: 8px 10px;
-      border-radius: var(--radius-sm);
+      justify-content: flex-start;
+      padding: 10px 12px;
+      border-radius: 12px;
       border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
       font-weight: 650;
-      font-size: 0.82rem;
-      min-height: 38px;
+      font-size: 0.84rem;
+      min-height: 41px;
       overflow: hidden;
+      gap: 10px;
+      box-shadow: none !important;
     }
-    .tab-btn:hover { background: var(--surface-2); color: var(--text); }
+    .tab-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--border); }
     .tab-btn.active {
       background: linear-gradient(135deg, var(--accent-soft), var(--accent-soft-2));
       border-color: var(--border-hi);
       color: var(--text);
+    }
+    .tab-lbl { flex: 1 1 auto; text-align: left; }
+    .nav-cnt {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 750;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+    }
+    .tab-btn.active .nav-cnt {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--emerald);
+    }
+    .nav-rail-foot {
+      margin-top: 2px;
+      padding: 10px 11px;
+      border-radius: 13px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+    .nav-rail-foot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+    }
+    .nav-rail-foot-row b { color: var(--text); }
+    .rail-pulse {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 0.7rem; font-weight: 750; color: var(--emerald);
+      text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .rail-pulse-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--emerald); box-shadow: 0 0 8px var(--emerald);
+    }
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .nav-strip { position: static; padding: 5px; border-radius: var(--radius-md); }
+      .nav-rail-lbl, .nav-rail-foot, .nav-cnt { display: none; }
+      .nav-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+      .tab-btn { justify-content: center; padding: 8px 6px; min-height: 38px; gap: 6px; }
+      .tab-lbl { flex: 0 1 auto; text-align: center; }
     }
 
     .main-pane { min-width: 0; width: 100%; display: flex; flex-direction: column; gap: 14px; }
@@ -896,15 +967,21 @@
   </header>
 
   <div class="shell">
-    <div class="nav-strip">
+    <aside class="nav-strip">
+      <div class="nav-rail-lbl">Studio Console</div>
       <nav class="nav-tabs">
-        <button type="button" class="tab-btn active" data-tab="channels" onclick="switchTab('channels', this)"><span>🎛</span><span class="tab-lbl">Channels</span></button>
+        <button type="button" class="tab-btn active" data-tab="channels" onclick="switchTab('channels', this)"><span>🎛</span><span class="tab-lbl">Channels</span><span class="nav-cnt" id="nav-cnt-channels">0</span></button>
         <button type="button" class="tab-btn" data-tab="playlists" onclick="switchTab('playlists', this)"><span>📋</span><span class="tab-lbl">Playlists</span></button>
-        <button type="button" class="tab-btn" data-tab="workers" onclick="switchTab('workers', this)"><span>⚖️</span><span class="tab-lbl">Workers</span></button>
+        <button type="button" class="tab-btn" data-tab="workers" onclick="switchTab('workers', this)"><span>⚖️</span><span class="tab-lbl">Workers</span><span class="nav-cnt" id="nav-cnt-workers">0</span></button>
         <button type="button" class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)"><span>📄</span><span class="tab-lbl">Logs</span></button>
         <button type="button" class="tab-btn" data-tab="setup" onclick="switchTab('setup', this)"><span>🛠</span><span class="tab-lbl">Setup</span></button>
       </nav>
-    </div>
+      <div class="nav-rail-foot">
+        <span class="rail-pulse"><span class="rail-pulse-dot"></span>3s Live Sync</span>
+        <div class="nav-rail-foot-row"><span>Active Load</span><b id="rail-load">0</b></div>
+        <div class="nav-rail-foot-row"><span>Version</span><b>__APP_VERSION__</b></div>
+      </div>
+    </aside>
 
     <main class="main-pane">
       <section class="stats-grid">
@@ -1408,15 +1485,23 @@
     function renderOverview() {
       if (!overviewData) return;
       const sys = overviewData.system;
+      const chList = overviewData.channels || [];
       document.getElementById("st-main").textContent = "@" + sys.main_bot;
       document.getElementById("st-helper").textContent = "@" + sys.helper_bot;
       document.getElementById("st-workers").textContent = `${sys.worker_count} workers / ${sys.total_load} active`;
       document.getElementById("st-net").textContent = (sys.network_base || sys.local_base) + "/";
 
-      renderChannels(overviewData.channels || []);
-      renderPlaylistSelector(overviewData.channels || []);
+      const cntCh = document.getElementById("nav-cnt-channels");
+      if (cntCh) cntCh.textContent = String(chList.length);
+      const cntWk = document.getElementById("nav-cnt-workers");
+      if (cntWk) cntWk.textContent = String(sys.worker_count ?? 0);
+      const railLoad = document.getElementById("rail-load");
+      if (railLoad) railLoad.textContent = String(sys.total_load ?? 0);
+
+      renderChannels(chList);
+      renderPlaylistSelector(chList);
       renderWorkers(overviewData.workers || []);
-      renderAccessMatrix(overviewData.channels || []);
+      renderAccessMatrix(chList);
     }
 
     const chBreakdownOpen = new Map();

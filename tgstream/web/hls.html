@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
-  <title>__APP_TITLE__ • Studio Live Player</title>
+  <title>__APP_TITLE__ • Live HLS Studio Player</title>
   <script>
     (() => {
       try {
@@ -45,9 +45,10 @@
   <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VER__" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
   <style>
-    :root { --radius: 16px; }
+    :root { --radius: 18px; }
     body { min-height: 100vh; padding-bottom: 56px; }
 
+    /* Floating Studio Navbar */
     .navbar {
       position: sticky; top: 0; z-index: 40;
       background: var(--surface-glass);
@@ -57,31 +58,30 @@
     }
     .nav-inner {
       width: 100%; max-width: var(--container-max); margin: 0 auto;
-      padding: clamp(10px, 1.6vw, 13px) clamp(12px, 2.2vw, 20px);
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
+      padding: clamp(10px, 1.5vw, 14px) clamp(12px, 2.2vw, 22px);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
       min-width: 0;
     }
-    .brand { gap: 12px; }
-    .logo { width: 40px; height: 40px; border-radius: 12px; font-size: 19px; }
+    .logo { width: 42px; height: 42px; border-radius: 13px; font-size: 20px; }
     .brand-meta { min-width: 0; }
     .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    h1 { font-size: 1.12rem; font-weight: 800; letter-spacing: -0.02em; }
+    h1 { font-size: 1.14rem; font-weight: 800; letter-spacing: -0.02em; }
     .ver {
-      font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.68rem; font-weight: 750; padding: 2px 8px; border-radius: 999px;
       background: var(--accent-soft); color: var(--emerald);
-      border: 1px solid var(--accent-border);
+      border: 1px solid var(--accent-border); font-family: var(--font-mono);
     }
-    .sub { font-size: 0.78rem; color: var(--muted); }
+    .sub { font-size: 0.76rem; color: var(--muted); }
 
     .nav-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
     .telemetry { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .chip {
       display: inline-flex; align-items: center; gap: 6px;
-      padding: 6px 10px; border-radius: 999px;
+      padding: 6px 11px; border-radius: 999px;
       background: var(--surface-2); border: 1px solid var(--border);
-      font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums;
+      font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums;
     }
-    .chip b { color: var(--text); font-weight: 700; }
+    .chip b { color: var(--text); font-weight: 750; }
     .pulse-dot {
       width: 7px; height: 7px; border-radius: 50%;
       background: var(--emerald); box-shadow: 0 0 8px var(--emerald);
@@ -92,67 +92,60 @@
       50% { opacity: 0.45; transform: scale(0.82); }
     }
 
-    .wrap { width: 100%; max-width: var(--container-max); margin: 0 auto; padding: clamp(12px, 2vw, 18px) clamp(12px, 2.2vw, 20px) 36px; min-width: 0; }
+    .wrap {
+      width: 100%; max-width: var(--container-max); margin: 0 auto;
+      padding: clamp(14px, 2vw, 22px) clamp(12px, 2.2vw, 22px) 40px; min-width: 0;
+    }
 
+    /* Studio Hero Strip (LAN + Quick Stats) */
     .lan-banner {
-      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
-      background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--emerald);
-      border-radius: var(--radius-md); padding: 10px 14px; margin-bottom: 16px;
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px;
+      background:
+        linear-gradient(135deg, var(--accent-soft-2), transparent 55%),
+        var(--surface);
+      border: 1px solid var(--border); border-left: 3px solid var(--emerald);
+      border-radius: var(--radius-md); padding: 11px 15px; margin-bottom: 16px;
       box-shadow: var(--shadow); min-width: 0; max-width: 100%;
     }
     .lan-banner.active { display: flex; }
     .lan-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; flex: 1 1 260px; min-width: 0; max-width: 100%; }
-    .lan-label { font-size: 0.74rem; font-weight: 750; color: var(--emerald); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+    .lan-label {
+      font-size: 0.72rem; font-weight: 800; color: var(--emerald);
+      text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap;
+    }
     .lan-input {
-      flex: 1 1 180px; width: 0; min-width: 0; max-width: 100%;
+      flex: 1 1 190px; width: 0; min-width: 0; max-width: 100%;
       font-family: var(--font-mono); font-size: 0.8rem;
-      padding: 7px 10px; border-radius: 9px;
+      padding: 7px 11px; border-radius: 10px;
     }
 
-    .toolbar {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-      margin-bottom: 18px; min-width: 0;
-    }
-    .search-box { position: relative; flex: 1 1 240px; max-width: 400px; min-width: 0; }
-    .search-box input {
-      width: 100%; background: var(--surface);
-      border-radius: 12px; padding: 10px 14px 10px 36px; font-size: 0.86rem;
-    }
-    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 0.85rem; pointer-events: none; }
-
-    .filter-tabs {
-      display: flex; flex-wrap: wrap; gap: 4px; padding: 4px;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-      max-width: 100%;
-    }
-    .tab {
-      padding: 6px 12px; min-height: 30px; border-radius: 8px; font-size: 0.78rem; font-weight: 650;
-      background: transparent; border: none; color: var(--muted);
-    }
-    .tab.active {
-      background: var(--surface-3); color: var(--text);
-      box-shadow: inset 0 0 0 1px var(--border-hi);
-    }
-
+    /* Cinema Theater Stage */
     .player-panel {
-      display: none; background: var(--surface); border: 1px solid var(--border-hi);
-      border-radius: var(--radius); overflow: hidden; margin-bottom: 20px; box-shadow: var(--shadow);
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border-hi);
+      border-radius: 22px;
+      overflow: hidden;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
     }
     .player-panel.active { display: block; }
     .player-bar {
       display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
-      padding: 12px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+      padding: 13px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border);
     }
-    .player-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; flex-wrap: wrap; }
-    .player-title { font-weight: 700; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .player-title-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; flex-wrap: wrap; }
+    .player-title { font-weight: 750; font-size: 0.94rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .player-ends {
-      font-size: 0.74rem; font-weight: 650; color: var(--cyan);
+      font-size: 0.74rem; font-weight: 700; color: var(--cyan);
       font-family: var(--font-mono); white-space: nowrap;
+      padding: 3px 9px; border-radius: 999px; background: var(--cyan-soft); border: 1px solid var(--cyan-border);
     }
+    .player-ends:empty { display: none; }
     .player-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .audio-select {
       display: none; background: var(--surface);
-      border-radius: 8px; padding: 6px 10px; font-size: 0.78rem; font-weight: 600;
+      border-radius: 9px; padding: 6px 10px; font-size: 0.78rem; font-weight: 600;
     }
     .audio-select.show { display: inline-block; }
     .player-error {
@@ -160,75 +153,120 @@
       background: var(--rose-soft); border-bottom: 1px solid var(--rose-border);
     }
     .player-error.show { display: block; }
-    video { width: 100%; max-height: 70vh; background: var(--media-bg); display: block; }
+    video { width: 100%; max-height: 72vh; background: #000000; display: block; }
 
+    /* Unified Command Bar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 18px; padding: 10px 12px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+      box-shadow: var(--shadow); min-width: 0;
+    }
+    .search-box { position: relative; flex: 1 1 240px; max-width: 440px; min-width: 0; }
+    .search-box input {
+      width: 100%; background: var(--surface-2);
+      border-radius: 11px; padding: 9px 14px 9px 36px; font-size: 0.86rem;
+    }
+    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 0.85rem; pointer-events: none; }
+
+    .filter-tabs {
+      display: flex; flex-wrap: wrap; gap: 4px; padding: 4px;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+      max-width: 100%;
+    }
+    .tab {
+      padding: 6px 12px; min-height: 31px; border-radius: 9px; font-size: 0.77rem; font-weight: 700;
+      background: transparent; border: none; color: var(--muted); box-shadow: none !important;
+    }
+    .tab.active {
+      background: var(--accent-grad); color: var(--on-accent);
+    }
+
+    /* Broadcast Channel Deck Grid */
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
-      gap: clamp(10px, 1.8vw, 16px); min-width: 0;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr));
+      gap: clamp(12px, 1.8vw, 18px); min-width: 0;
     }
     .card {
       position: relative;
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: clamp(13px, 2vw, 16px); display: flex; flex-direction: column; gap: 12px;
-      min-width: 0; max-width: 100%; overflow: hidden; box-shadow: var(--shadow);
-      transition: border-color 0.2s, transform 0.2s;
+      background: var(--surface);
+      backdrop-filter: blur(var(--glass-blur));
+      -webkit-backdrop-filter: blur(var(--glass-blur));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: clamp(14px, 2vw, 18px);
+      display: flex; flex-direction: column; gap: 13px;
+      min-width: 0; max-width: 100%; overflow: hidden;
+      box-shadow: var(--shadow);
+      transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card::before {
+      content: ""; position: absolute; inset: 0 0 auto 0; height: 2px;
+      background: var(--border-subtle); transition: background 0.2s ease;
     }
     .card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+    .card:hover::before { background: var(--accent-grad-h); }
+    .card.is-watching { border-color: var(--emerald); }
+    .card.is-watching::before { background: var(--accent-grad-h); height: 3px; }
+
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
     .ch-ident { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1 1 0%; }
     .ch-avatar {
-      width: 40px; height: 40px; flex-shrink: 0; border-radius: 11px; position: relative; overflow: hidden;
+      width: 44px; height: 44px; flex-shrink: 0; border-radius: 13px; position: relative; overflow: hidden;
       background: linear-gradient(135deg, var(--accent-soft), var(--accent-soft-2));
       border: 1px solid var(--border-hi);
-      display: grid; place-items: center; font-weight: 800; font-size: 0.95rem; color: var(--emerald);
+      display: grid; place-items: center; font-weight: 800; font-size: 1rem; color: var(--emerald);
     }
     .ch-avatar img {
       position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit;
     }
     .ch-meta { min-width: 0; }
-    .ch-name { font-size: 1rem; font-weight: 750; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ch-id { font-size: 0.74rem; color: var(--muted); font-family: var(--font-mono); margin-top: 2px; }
+    .ch-name { font-size: 1.02rem; font-weight: 800; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ch-id { font-size: 0.73rem; color: var(--muted); font-family: var(--font-mono); margin-top: 2px; }
 
     .now-playing {
-      background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
-      padding: 10px 12px; min-width: 0; max-width: 100%; overflow: hidden;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px;
+      padding: 11px 13px; min-width: 0; max-width: 100%; overflow: hidden;
     }
     .np-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .np-label { font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-    .np-track { font-size: 0.74rem; font-weight: 750; color: var(--cyan); font-family: var(--font-mono); }
+    .np-label { font-size: 0.68rem; font-weight: 750; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .np-track {
+      font-size: 0.72rem; font-weight: 750; color: var(--cyan); font-family: var(--font-mono);
+      padding: 2px 8px; border-radius: 999px; background: var(--cyan-soft); border: 1px solid var(--cyan-border);
+    }
     .np-file {
-      font-size: 0.84rem; font-family: var(--font-mono); margin-top: 5px;
-      color: var(--text); white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+      font-size: 0.84rem; font-family: var(--font-mono); margin-top: 6px;
+      color: var(--text); white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.38;
     }
 
     .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
     .meta-row {
       display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px;
-      font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums;
+      font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums;
     }
 
     .url-box {
       display: flex; align-items: center; gap: 6px;
-      background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px;
-      padding: 4px 4px 4px 10px; min-width: 0; max-width: 100%;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+      padding: 4px 5px 4px 11px; min-width: 0; max-width: 100%;
     }
     .url-input {
       flex: 1 1 0%; width: 0; min-width: 0; border: none !important; background: transparent !important;
-      box-shadow: none !important; color: var(--muted); font-family: var(--font-mono); font-size: 0.75rem;
+      box-shadow: none !important; color: var(--muted); font-family: var(--font-mono); font-size: 0.74rem;
     }
 
     .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: auto; }
-    .actions-wide { grid-column: span 2; }
+    .actions-wide { grid-column: span 2; min-height: 42px; font-size: 0.86rem; }
 
     .empty {
-      text-align: center; padding: 54px 20px; color: var(--muted);
+      text-align: center; padding: 56px 20px; color: var(--muted);
       background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
     }
 
     .modal {
-      width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border-hi);
-      border-radius: var(--radius-lg); padding: 18px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow);
+      width: 100%; max-width: 460px; background: var(--surface-solid); border: 1px solid var(--border-hi);
+      border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow);
     }
     .modal h3 { font-size: 1rem; font-weight: 750; }
     .modal p { font-size: 0.82rem; color: var(--muted); }
@@ -244,7 +282,7 @@
       .lan-input { width: 100%; flex: none; }
       .search-box { flex: 1 1 100%; max-width: 100%; }
       .filter-tabs { width: 100%; }
-      .tab { flex: 1 1 auto; text-align: center; padding: 7px 8px; }
+      .tab { flex: 1 1 auto; text-align: center; padding: 7px 6px; font-size: 0.74rem; }
       .player-title-wrap { flex: 1 1 100%; }
       .player-actions { width: 100%; }
       .player-actions button, .player-actions .btn, .player-actions select { flex: 1 1 auto; }
@@ -268,13 +306,13 @@
       <div class="nav-right">
         <div class="telemetry">
           <span class="chip"><span class="pulse-dot"></span>Live 3s</span>
-          <span class="chip">Channels: <b id="stat-channels">0</b></span>
-          <span class="chip">Workers: <b id="stat-workers">0</b></span>
-          <span class="chip">Load: <b id="stat-load">0</b></span>
+          <span class="chip">Channels <b id="stat-channels">0</b></span>
+          <span class="chip">Workers <b id="stat-workers">0</b></span>
+          <span class="chip">Load <b id="stat-load">0</b></span>
         </div>
-        <button class="btn-sm" type="button" id="theme-btn" onclick="TgUI.toggleTheme()" title="Toggle Light/Dark">☀️</button>
-        <button class="btn-sm" type="button" onclick="fetchStreams(true)">🔄</button>
-        <a class="btn btn-sm" href="/admin">🔐 Admin</a>
+        <button class="btn-sm" type="button" id="theme-btn" onclick="TgUI.toggleTheme()" title="Choose Theme (54 Presets)">☀️</button>
+        <button class="btn-sm" type="button" onclick="fetchStreams(true)" title="Refresh Streams">🔄</button>
+        <a class="btn btn-sm btn-primary" href="/admin">🔐 Admin</a>
         __ADMIN_TG_LINK__
       </div>
     </div>
@@ -292,19 +330,6 @@
       </div>
     </section>
 
-    <section class="toolbar">
-      <div class="search-box">
-        <span class="search-icon">🔍</span>
-        <input id="search-input" type="search" placeholder="Search channels, ID, or episode..." oninput="applyFilter()" />
-      </div>
-      <div class="filter-tabs" id="filter-tabs">
-        <button type="button" class="tab active" data-state="all" onclick="setFilter('all', this)">All</button>
-        <button type="button" class="tab" data-state="live" onclick="setFilter('live', this)">🟢 Live</button>
-        <button type="button" class="tab" data-state="buffering" onclick="setFilter('buffering', this)">🔵 Buffering</button>
-        <button type="button" class="tab" data-state="paused" onclick="setFilter('paused', this)">🟡 Paused</button>
-      </div>
-    </section>
-
     <section id="player-panel" class="player-panel">
       <div class="player-bar">
         <div class="player-title-wrap">
@@ -316,11 +341,24 @@
           <select id="audio-track-select" class="audio-select" onchange="changeAudioTrack(this.value)" title="Select Audio Track"></select>
           <button type="button" class="btn-sm" onclick="copyActivePlayerUrl(this)">📋 Copy Stream</button>
           <a class="btn btn-sm" id="player-raw-link" href="#" target="_blank">📄 .m3u8</a>
-          <button type="button" class="btn-sm" onclick="closePlayer()">✖ Close</button>
+          <button type="button" class="btn-sm btn-danger" onclick="closePlayer()">✖ Close</button>
         </div>
       </div>
       <div id="player-error" class="player-error"></div>
       <video id="video" controls autoplay playsinline></video>
+    </section>
+
+    <section class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input id="search-input" type="search" placeholder="Search channels, ID, or episode..." oninput="applyFilter()" />
+      </div>
+      <div class="filter-tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-state="all" onclick="setFilter('all', this)">All</button>
+        <button type="button" class="tab" data-state="live" onclick="setFilter('live', this)">🟢 Live</button>
+        <button type="button" class="tab" data-state="buffering" onclick="setFilter('buffering', this)">🔵 Buffering</button>
+        <button type="button" class="tab" data-state="paused" onclick="setFilter('paused', this)">🟡 Paused</button>
+      </div>
     </section>
 
     <main id="grid" class="grid"></main>
@@ -492,6 +530,7 @@
       } else {
         showPlayerError("⚠️ HLS playback is not supported in this browser. Copy the stream URL into VLC or MPV.");
       }
+      renderGrid();
       panel.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
@@ -512,6 +551,7 @@
       const endsEl = document.getElementById("player-ends");
       if (endsEl) endsEl.textContent = "";
       panel.classList.remove("active");
+      renderGrid();
     }
 
     function setFilter(state, btn) {
@@ -561,9 +601,10 @@
           ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
           : "";
         const endInfo = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle");
+        const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
         return `
-          <article class="card">
+          <article class="card${isWatching ? " is-watching" : ""}">
             <div class="card-top">
               <div class="ch-ident">
                 <div class="ch-avatar">${esc(initial)}${logoImg}</div>
@@ -601,7 +642,7 @@
             </div>
 
             <div class="actions">
-              <button type="button" class="btn-primary actions-wide" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">▶ Watch Live</button>
+              <button type="button" class="btn-primary actions-wide" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">${isWatching ? "📺 Watching Now" : "▶ Watch Live"}</button>
               <button type="button" onclick="copyUrl('${cidAttr}', false, this)">📋 Copy URL</button>
               <a class="btn" href="${esc(ch.hls_url)}" target="_blank">📄 Open .m3u8</a>
             </div>

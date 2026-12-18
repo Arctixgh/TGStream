@@ -88,13 +88,22 @@ html, body {
 
 body {
   font-family: var(--font-sans);
-  background:
-    radial-gradient(840px 440px at 90% -8%, var(--bg-glow-1), transparent 60%),
-    radial-gradient(720px 400px at -8% 12%, var(--bg-glow-2), transparent 60%),
-    var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(900px 460px at 88% -6%, var(--bg-glow-1), transparent 60%),
+    radial-gradient(760px 420px at -6% 14%, var(--bg-glow-2), transparent 60%),
+    radial-gradient(circle at 1px 1px, var(--border-subtle) 1px, transparent 0);
+  background-size: auto, auto, 24px 24px;
   color: var(--text);
-  line-height: 1.44;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
 }
+
+/* Custom Scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-hi); }
 
 /* Shared Brand & Buttons */
 .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
@@ -113,7 +122,7 @@ button, .btn {
   font-size: 0.81rem;
   font-weight: 650;
   border-radius: var(--radius-sm);
-  padding: 8px 12px;
+  padding: 8px 13px;
   min-height: 38px;
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -125,10 +134,14 @@ button, .btn {
   gap: 6px;
   white-space: nowrap;
   user-select: none;
-  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
 }
-button:hover, .btn:hover { background: var(--surface-3); border-color: var(--border-hi); }
-button:active, .btn:active { transform: scale(0.985); }
+button:hover, .btn:hover {
+  background: var(--surface-3);
+  border-color: var(--border-hi);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+}
+button:active, .btn:active { transform: scale(0.975); }
 button:disabled, .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
 
 .btn-primary {
