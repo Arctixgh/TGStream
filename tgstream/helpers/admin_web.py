@@ -147,6 +147,22 @@ def require_admin(request: Request) -> str:
     return Telegram.ADMIN_USERNAME
 
 
+def _schedule_admin_action_failed(action: str, error: object, cid: Optional[int] = None) -> None:
+    details = [
+        ("Action", action),
+        ("Error", str(error)[:180]),
+    ]
+    if cid is not None:
+        details.insert(1, ("Channel", cid))
+    schedule_log_alert(
+        "Admin Action Failed",
+        details,
+        level="ERROR",
+        key=f"admin_action_failed:{action}:{cid or 'global'}",
+        cooldown=60.0,
+    )
+
+
 def _ctrl():
     from tgstream import controller
 
@@ -370,7 +386,11 @@ async def admin_add_channel(payload: AddChannelPayload, _: str = Depends(require
     try:
         await controller.add_channel(cid, start_now=payload.start_now)
     except ValueError as e:
+        _schedule_admin_action_failed("add-channel", e, cid)
         raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        _schedule_admin_action_failed("add-channel", e, cid)
+        raise HTTPException(status_code=500, detail=f"Failed adding channel: {e}")
     return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
 
 
@@ -378,6 +398,7 @@ async def admin_add_channel(payload: AddChannelPayload, _: str = Depends(require
 async def admin_remove_channel(cid: int, _: str = Depends(require_admin)):
     controller = _ctrl()
     if not await controller.remove_channel(cid):
+        _schedule_admin_action_failed("remove-channel", "Channel not found", cid)
         raise HTTPException(status_code=404, detail=f"Channel {cid} not found")
     return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
 
@@ -386,26 +407,34 @@ async def admin_remove_channel(cid: int, _: str = Depends(require_admin)):
 async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_admin)):
     controller = _ctrl()
     _get_pm(cid)
-    if action == "start":
-        await controller.start(cid)
-    elif action == "stop":
-        await controller.stop(cid)
-    elif action == "pause":
-        controller.pause(cid)
-    elif action == "resume":
-        controller.resume(cid)
-    elif action == "next":
-        controller.next_video(cid)
-    elif action == "prev":
-        controller.previous_video(cid)
-    elif action == "skip":
-        controller.skip(cid)
-    elif action == "restart":
-        await controller.restart(cid)
-    elif action == "reset":
-        await controller.reset(cid)
-    else:
-        raise HTTPException(status_code=400, detail=f"Unsupported stream action: {action}")
+    try:
+        if action == "start":
+            await controller.start(cid)
+        elif action == "stop":
+            await controller.stop(cid)
+        elif action == "pause":
+            controller.pause(cid)
+        elif action == "resume":
+            controller.resume(cid)
+        elif action == "next":
+            controller.next_video(cid)
+        elif action == "prev":
+            controller.previous_video(cid)
+        elif action == "skip":
+            controller.skip(cid)
+        elif action == "restart":
+            await controller.restart(cid)
+        elif action == "reset":
+            await controller.reset(cid)
+        else:
+            error = f"Unsupported stream action: {action}"
+            _schedule_admin_action_failed("stream-action", error, cid)
+            raise HTTPException(status_code=400, detail=error)
+    except HTTPException:
+        raise
+    except Exception as e:
+        _schedule_admin_action_failed(f"stream-{action}", e, cid)
+        raise HTTPException(status_code=500, detail=f"Stream action failed: {e}")
     return JSONResponse({"ok": True, "cid": cid, "action": action, "overview": _build_overview()})
 
 
@@ -424,6 +453,7 @@ async def admin_channel_jump(cid: int, payload: JumpPayload, _: str = Depends(re
         try:
             start_sec = parse_seek_spec(pos_text, current_sec=0.0, duration_sec=dur)
         except ValueError as e:
+            _schedule_admin_action_failed("jump", e, cid)
             raise HTTPException(status_code=400, detail=str(e))
     elif payload.start_at is not None:
         start_sec = max(0.0, float(payload.start_at))
@@ -434,6 +464,7 @@ async def admin_channel_jump(cid: int, payload: JumpPayload, _: str = Depends(re
         else controller.play_now(cid, payload.msg_id)
     )
     if not ok:
+        _schedule_admin_action_failed("jump", f"Message ID {payload.msg_id} not found", cid)
         raise HTTPException(status_code=404, detail=f"Message ID {payload.msg_id} not found in playlist")
     return JSONResponse({
         "ok": True,
@@ -465,6 +496,7 @@ async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(re
         else:
             raise HTTPException(status_code=400, detail="Provide position, seconds, or delta")
     except ValueError as e:
+        _schedule_admin_action_failed("seek", e, cid)
         raise HTTPException(status_code=400, detail=str(e))
 
     return JSONResponse({
@@ -479,22 +511,30 @@ async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(re
 @admin_router.post("/api/admin/channel/{cid}/playlist/{action}")
 async def admin_channel_playlist(cid: int, action: str, _: str = Depends(require_admin)):
     pm = _get_pm(cid)
-    if action == "start":
-        await pm.start()
-    elif action == "stop":
-        await pm.stop()
-    elif action == "restart":
-        await pm.restart()
-    elif action == "pause":
-        pm.pause()
-    elif action == "resume":
-        pm.resume()
-    elif action == "scan":
-        pm.force_update()
-    elif action == "clear":
-        pm.clear()
-    else:
-        raise HTTPException(status_code=400, detail=f"Unsupported playlist action: {action}")
+    try:
+        if action == "start":
+            await pm.start()
+        elif action == "stop":
+            await pm.stop()
+        elif action == "restart":
+            await pm.restart()
+        elif action == "pause":
+            pm.pause()
+        elif action == "resume":
+            pm.resume()
+        elif action == "scan":
+            pm.force_update()
+        elif action == "clear":
+            pm.clear()
+        else:
+            error = f"Unsupported playlist action: {action}"
+            _schedule_admin_action_failed("playlist-action", error, cid)
+            raise HTTPException(status_code=400, detail=error)
+    except HTTPException:
+        raise
+    except Exception as e:
+        _schedule_admin_action_failed(f"playlist-{action}", e, cid)
+        raise HTTPException(status_code=500, detail=f"Playlist action failed: {e}")
     schedule_log_alert(
         "Admin Playlist Action",
         [("Channel", cid), ("Action", action)],
@@ -941,6 +981,7 @@ async def admin_user_session_add_workers(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        _schedule_admin_action_failed("add-workers", e, payload.chat_id)
         raise HTTPException(status_code=400, detail=f"Failed adding workers: {e}")
 
     results = outcome.get("results", []) or []

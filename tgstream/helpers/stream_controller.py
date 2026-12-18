@@ -44,6 +44,7 @@ class StreamController:
         self.manual_jump: Dict[int, bool] = {}
         self.pending_seek: Dict[int, float] = {}
         self._interrupt_events: Dict[int, asyncio.Event] = {}
+        self._buffering_channels: Set[int] = set()
 
     def load_channels(self, env_channels: Iterable[int]) -> List[int]:
         """Merge .env CHANNELS with persisted playlist/channels.json state."""
@@ -159,6 +160,7 @@ class StreamController:
         self.skip_flags.pop(cid, None)
         self.manual_jump.pop(cid, None)
         self._interrupt_events.pop(cid, None)
+        self._buffering_channels.discard(cid)
         self.last_client.pop(cid, None)
         self.byte_streamers.pop(cid, None)
         ClientManager.channel_membership.pop(cid, None)
@@ -640,7 +642,22 @@ class StreamController:
                 LOGGER.warning(f"[{cid}] Prebuffer job stop error: {e}")
 
     async def _prepare_job(self, cid: int, msg_id: int, seek_sec: float = 0.0) -> VideoSegmentJob:
+        previous_worker = self.last_client.get(cid)
         client_index, client = self._get_next_client(cid)
+        if previous_worker is not None and previous_worker != client_index:
+            schedule_log_alert(
+                "Worker Switched",
+                [
+                    ("Channel", cid),
+                    ("Msg ID", msg_id),
+                    ("Previous Worker", f"#{previous_worker}"),
+                    ("Selected Worker", f"#{client_index}"),
+                    ("Reason", "Round-robin / ready-worker selection"),
+                ],
+                level="INFO",
+                key=f"worker_switch:{cid}:{previous_worker}:{client_index}",
+                cooldown=30.0,
+            )
         job = VideoSegmentJob(
             cid=cid,
             msg_id=msg_id,
@@ -651,8 +668,21 @@ class StreamController:
         try:
             await job.prepare()
             return job
-        except Exception:
+        except Exception as e:
             await job.stop()
+            if previous_worker is not None:
+                schedule_log_alert(
+                    "Worker Lost Mid-Stream",
+                    [
+                        ("Channel", cid),
+                        ("Msg ID", msg_id),
+                        ("Worker", f"#{client_index}"),
+                        ("Reason", str(e)[:140]),
+                    ],
+                    level="ERROR",
+                    key=f"worker_lost:{cid}:{client_index}",
+                    cooldown=120.0,
+                )
             raise
 
     async def _runner(self, cid: int):
@@ -802,8 +832,22 @@ class StreamController:
                                 f"[{cid}] Segment stall (>60s) on msg_id={msg_id} "
                                 f"(bytes_fed={current_job._bytes_fed}, stderr={current_job.last_stderr() or 'none'}); advancing"
                             )
+                            self._buffering_channels.add(cid)
                             schedule_log_alert(
-                                "Segment Stall (>60s)",
+                                "Stream Buffering",
+                                [
+                                    ("Channel", cid),
+                                    ("Msg ID", msg_id),
+                                    ("Client", f"#{current_job.client_index}"),
+                                    ("Wait", "60s"),
+                                    ("Status", "Waiting for FFmpeg segments"),
+                                ],
+                                level="WARNING",
+                                key=f"buffer:{cid}",
+                                cooldown=120.0,
+                            )
+                            schedule_log_alert(
+                                "Stream Timeout",
                                 [
                                     ("Channel", cid),
                                     ("Msg ID", msg_id),
@@ -853,6 +897,20 @@ class StreamController:
                         if not published:
                             skipped = True
                             break
+                        if cid in self._buffering_channels:
+                            self._buffering_channels.discard(cid)
+                            schedule_log_alert(
+                                "Stream Buffer Recovered",
+                                [
+                                    ("Channel", cid),
+                                    ("Msg ID", msg_id),
+                                    ("Client", f"#{current_job.client_index}"),
+                                    ("Status", "Streaming resumed"),
+                                ],
+                                level="INFO",
+                                key=f"buffer_recovered:{cid}",
+                                cooldown=30.0,
+                            )
 
                         is_first_segment_of_video = False
                         first_video_of_session = False

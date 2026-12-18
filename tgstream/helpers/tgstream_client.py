@@ -421,6 +421,20 @@ class ClientManager:
                 "missing": missing,
             }
             cls.channel_membership[cid] = summary
+            if missing:
+                from tgstream.helpers.alerts import schedule_log_alert
+
+                schedule_log_alert(
+                    "Channel Membership Lost",
+                    [
+                        ("Channel", f"{title or cid} ({cid})" if title else cid),
+                        ("Missing", ", ".join(missing[:8]) or "None"),
+                        ("Ready Workers", f"{len(ready_workers)}/{len(worker_ids)}"),
+                    ],
+                    level="WARNING",
+                    key=f"membership_lost:{cid}",
+                    cooldown=300.0,
+                )
             results[cid] = summary
 
             if missing:

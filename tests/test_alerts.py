@@ -155,6 +155,25 @@ class TestRemoteAlerts(unittest.TestCase):
         self.assertEqual(calls[0][1], "WARNING")
         self.assertEqual(calls[0][3]["Source IP"], "10.0.0.9")
 
+    def test_admin_action_failed_emits_alert(self):
+        calls = []
+
+        def _cap(title, details, level="WARNING", key=None, cooldown=120.0):
+            calls.append((title, level, dict(details)))
+
+        with patch.object(admin_web, "schedule_log_alert", _cap):
+            admin_web._schedule_admin_action_failed(
+                "seek",
+                "Invalid seek target",
+                -1001719899162,
+            )
+
+        self.assertEqual(calls[0][0], "Admin Action Failed")
+        self.assertEqual(calls[0][1], "ERROR")
+        self.assertEqual(calls[0][2]["Action"], "seek")
+        self.assertEqual(calls[0][2]["Channel"], -1001719899162)
+        self.assertEqual(calls[0][2]["Error"], "Invalid seek target")
+
     def test_playlist_update_emits_alert_when_new_videos_added(self):
         import tempfile
 

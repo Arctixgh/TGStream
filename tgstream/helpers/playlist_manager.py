@@ -368,6 +368,18 @@ class PlaylistManager:
                 key=f"pl_build:{self.chat_id}",
                 cooldown=60.0,
             )
+            schedule_log_alert(
+                "Playlist Scan Completed",
+                [
+                    ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                    ("New Videos", len(self.playlist)),
+                    ("Total Videos", len(self.playlist)),
+                    ("Latest ID", self.latest_id),
+                ],
+                level="INFO",
+                key=f"pl_scan:{self.chat_id}",
+                cooldown=60.0,
+            )
         finally:
             self._scanning = False
 
@@ -390,6 +402,18 @@ class PlaylistManager:
                         local_latest = max(local_latest, msg.id)
 
                 if not new_ids:
+                    schedule_log_alert(
+                        "Playlist Scan Completed",
+                        [
+                            ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                            ("New Videos", 0),
+                            ("Total Videos", len(self.playlist)),
+                            ("Latest ID", self.latest_id),
+                        ],
+                        level="INFO",
+                        key=f"pl_scan:{self.chat_id}",
+                        cooldown=60.0,
+                    )
                     return
 
                 cur_id = (
@@ -418,6 +442,18 @@ class PlaylistManager:
                     ],
                     level="INFO",
                     key=f"pl_upd:{self.chat_id}",
+                    cooldown=60.0,
+                )
+                schedule_log_alert(
+                    "Playlist Scan Completed",
+                    [
+                        ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                        ("New Videos", len(new_ids)),
+                        ("Total Videos", len(self.playlist)),
+                        ("Latest ID", self.latest_id),
+                    ],
+                    level="INFO",
+                    key=f"pl_scan:{self.chat_id}",
                     cooldown=60.0,
                 )
             finally:
