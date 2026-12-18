@@ -177,40 +177,42 @@ def _channel_list_keyboard() -> InlineKeyboardMarkup:
 
 
 def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMarkup:
-    cid     = str(channel_id)
+    cid = str(channel_id)
     running = pm.running
-    paused  = pm._paused
+    paused = pm._paused
 
-    start_lbl  = "▶️ Start ✓"  if running and not paused else "▶️ Start"
-    stop_lbl   = "🛑 Stop ✓"   if not running            else "🛑 Stop"
-    pause_lbl  = "⏸ Pause ✓"  if paused                 else "⏸ Pause"
+    start_lbl = "▶️ Start ✓" if running and not paused else "▶️ Start"
+    stop_lbl = "🛑 Stop ✓" if not running else "🛑 Stop"
+    pause_lbl = "⏸ Pause ✓" if paused else "⏸ Pause"
     resume_lbl = "▶ Resume"
-    auto_lbl   = "⏱ Auto ✅"   if auto                   else "⏱ Auto"
+    auto_lbl = "⏱ Auto ✅" if auto else "⏱ Auto"
     auto_style = ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY
 
     return InlineKeyboardMarkup([
         [
-            Button(start_lbl,    callback_data=f"ppl|start|{cid}", style=ButtonStyle.SUCCESS),
-            Button(stop_lbl,     callback_data=f"ppl|stop|{cid}", style=ButtonStyle.DANGER),
-            Button("🔄 Restart", callback_data=f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY),
+            Button(start_lbl, callback_data=f"ppl|start|{cid}", style=ButtonStyle.SUCCESS),
+            Button(stop_lbl, callback_data=f"ppl|stop|{cid}", style=ButtonStyle.DANGER),
         ],
         [
-            Button(pause_lbl,    callback_data=f"ppl|pause|{cid}", style=ButtonStyle.PRIMARY),
-            Button(resume_lbl,   callback_data=f"ppl|resume|{cid}", style=ButtonStyle.SUCCESS),
-            Button("🔍 Scan",    callback_data=f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY),
+            Button(pause_lbl, callback_data=f"ppl|pause|{cid}", style=ButtonStyle.PRIMARY),
+            Button(resume_lbl, callback_data=f"ppl|resume|{cid}", style=ButtonStyle.SUCCESS),
         ],
         [
+            Button("🔍 Scan", callback_data=f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY),
             Button("🔄 Refresh", callback_data=f"ppl|refresh|{cid}", style=ButtonStyle.PRIMARY),
-            Button(auto_lbl,     callback_data=f"ppl|auto|{cid}", style=auto_style),
-            Button("📊 Status",  callback_data=f"ppl|status|{cid}", style=ButtonStyle.PRIMARY),
         ],
         [
-            Button("🧹 Clear",   callback_data=f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER),
-            Button("⬅️ Back",    callback_data=f"ppl|back|{cid}", style=ButtonStyle.DANGER),
-            Button("❌ Close",   callback_data=f"ppl|close|{cid}", style=ButtonStyle.DANGER),
+            Button("🔄 Restart", callback_data=f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY),
+            Button(auto_lbl, callback_data=f"ppl|auto|{cid}", style=auto_style),
+        ],
+        [
+            Button("🧹 Clear Playlist", callback_data=f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER),
+        ],
+        [
+            Button("⬅️ Back", callback_data=f"ppl|back|{cid}", style=ButtonStyle.DANGER),
+            Button("❌ Close", callback_data=f"ppl|close|{cid}", style=ButtonStyle.DANGER),
         ],
     ])
-
 
 def _confirm_keyboard(action: str, channel_id: int) -> InlineKeyboardMarkup:
     cid = str(channel_id)
@@ -522,9 +524,6 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
             )
             toast = "⏱ Auto-refresh ON (3s)"
         await refresh_panel(toast)
-
-    elif action == "status":
-        await refresh_panel()
 
     elif action == "clear_ask":
         _cancel_panel_auto(key)
