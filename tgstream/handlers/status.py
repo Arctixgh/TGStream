@@ -14,7 +14,15 @@ from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button_build import ButtonBuilder
-from tgstream.utils.pro import new_task, SetInterval, event_handler, get_thumb_download_target, is_media
+from tgstream.utils.pro import (
+    SetInterval,
+    event_handler,
+    format_seek_ts,
+    get_thumb_download_target,
+    is_media,
+    new_task,
+    parse_seek_spec,
+)
 from tgstream.utils.rich_styles import (
     B,
     BlockAlignment,
@@ -54,6 +62,7 @@ log_intervals: dict    = {}   # (chat_id, msg_id) → SetInterval  (live log vie
 log_states: dict       = {}   # (chat_id, msg_id) → (mode, page)
 confirm_locks: set     = set()   # (chat_id, msg_id) blocked during confirm dialogs
 jump_sessions: dict    = {}   # (chat_id, msg_id) → interactive jump state
+seek_sessions: dict    = {}   # (chat_id, msg_id) → interactive seek prompt state
 remote_cover_cache: dict = {} # (cid, msg_id) → uploaded file_id | temp jpg path | "__NONE__"
 remote_panel_state: dict = {} # (chat_id, msg_id) → {"cid": int|None, "gen": int, "track_mid": int}
 remote_cover_tasks: dict = {} # (chat_id, msg_id) → asyncio.Task
@@ -507,6 +516,9 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     btn.data_button("⏸ Pause", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("⏮ Prev", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("⏭ Next", f"remote_next:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏪ -30s", f"remote_seek:{cid}:-30", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏩ +30s", f"remote_seek:{cid}:30", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏱ Seek…", f"remote_seek_prompt:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("🎯 Jump To", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("🔁 Restart", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("💥 Hard Reset", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
@@ -980,6 +992,7 @@ def _cleanup_message(chat_id: int, msg_id: int):
     _invalidate_remote_panel(key)
     remote_panel_state.pop(key, None)
     _cleanup_jump_session(key)
+    _cleanup_seek_session(key)
 
 
 # ──────────────────────────────────────────
@@ -1245,6 +1258,7 @@ async def _fetch_video_preview(client, cid: int, target_id: int) -> dict:
         "file_name": f"Message #{target_id}",
         "file_size": "Unknown",
         "duration": "—",
+        "duration_sec": 0.0,
         "resolution": "—",
         "mime_type": "—",
         "caption": "",
@@ -1280,6 +1294,7 @@ async def _fetch_video_preview(client, cid: int, target_id: int) -> dict:
         meta["file_size"] = fmt_size(size_val) if size_val else "Unknown"
         dur_val = getattr(media, "duration", 0) or 0
         meta["duration"] = fmt_duration(dur_val) if dur_val else "—"
+        meta["duration_sec"] = float(dur_val or 0.0)
         w = getattr(media, "width", 0) or 0
         h = getattr(media, "height", 0) or 0
         if w and h:
@@ -1340,13 +1355,27 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
         blocks.append(QUOTE(meta["caption"], credit=f"Caption • Msg {target_id}"))
     if not meta.get("found"):
         blocks.append(P(I("⚠️ Metadata/cover unavailable from Telegram; you can still attempt to play it.")))
-    blocks.append(FOOTER(f"Tap ▶ Play It to switch immediately • Timeout: {remaining}s"))
+    dur_sec = float(meta.get("duration_sec") or 0.0)
+    footer_hint = (
+        f"Tap ▶ Play It or type start time (e.g. 05:30 or 50%) • Timeout: {remaining}s"
+        if dur_sec > 0
+        else f"Tap ▶ Play It or type start time (e.g. 05:30) • Timeout: {remaining}s"
+    )
+    blocks.append(FOOTER(footer_hint))
 
     btn = ButtonBuilder()
     btn.data_button("▶ Play It", f"remote_jump_play:{cid}:{target_id}", style=ButtonStyle.SUCCESS)
+    if dur_sec >= 30:
+        for pct in (25, 50, 75):
+            start_s = int(round(dur_sec * (pct / 100.0)))
+            btn.data_button(
+                f"⏱ @{pct}% ({format_seek_ts(start_s)})",
+                f"remote_jump_play:{cid}:{target_id}:{start_s}",
+                style=ButtonStyle.PRIMARY,
+            )
     btn.data_button("⬅️ Back to IDs", f"remote_jump_page:{cid}:{page}", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
-    return MESSAGE(*blocks), btn.build_menu(b_cols=1, f_cols=2)
+    return MESSAGE(*blocks), btn.build_menu(b_cols=1 if dur_sec < 30 else 2, f_cols=2)
 
 
 async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, target_id: int, page: int) -> None:
@@ -1560,6 +1589,28 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
             msg.stop_propagation()
             return
 
+        if active.get("view") == "preview" and active.get("selected_id") is not None:
+            ts_candidate = raw_txt[3:].strip() if raw_txt.lower().startswith("at ") else raw_txt
+            if any(ch in ts_candidate for ch in (":", "%", "s", "S", "m", "M", "h", "H")) or raw_txt.lower().startswith("at "):
+                sel_id = int(active["selected_id"])
+                p_meta = active.get("preview_meta") or {}
+                dur_sec = float(p_meta.get("duration_sec") or 0.0)
+                try:
+                    start_sec = parse_seek_spec(ts_candidate, current_sec=0.0, duration_sec=dur_sec)
+                except ValueError as exc:
+                    await reply_rich(
+                        msg,
+                        MESSAGE(
+                            H("❌ Invalid Start Timestamp", size=3),
+                            QUOTE(str(exc)),
+                        ),
+                    )
+                    msg.stop_propagation()
+                    return
+                await _execute_jump_play(c, active["message"], key, cid, sel_id, start_at=start_sec)
+                msg.stop_propagation()
+                return
+
         try:
             target = int(raw_txt)
         except (ValueError, AttributeError):
@@ -1710,21 +1761,23 @@ async def handle_jump_select(client, query: CallbackQuery, cid: int, target_id: 
     await _show_jump_preview(client, query.message, key, cid, target_id, page)
 
 
-async def handle_jump_play(client, query: CallbackQuery, cid: int, target_id: int):
-    chat_id = query.message.chat.id
-    msg_id = query.message.id
-    key = (chat_id, msg_id)
+async def _execute_jump_play(client, message, key: tuple[int, int], cid: int, target_id: int, start_at: float = 0.0):
+    chat_id, msg_id = key
     sess = _cleanup_jump_session(key)
     if sess:
         sess["version"] += 1
     was_auto = sess["was_auto"] if sess else (key in remote_intervals)
 
-    ok = controller.play_now(cid, target_id)
+    ok = (
+        controller.play_now(cid, target_id, start_at=start_at)
+        if start_at > 0
+        else controller.play_now(cid, target_id)
+    )
     lock = sess["edit_lock"] if sess else asyncio.Lock()
     async with lock:
         if not ok:
             await safe_edit(
-                query.message,
+                message,
                 MESSAGE(
                     H("❌ Track Not Found", size=2),
                     QUOTE(CONCAT("Message ", CODE(target_id), " was not found in the playlist for ", CODE(cid), ".")),
@@ -1741,7 +1794,12 @@ async def handle_jump_play(client, query: CallbackQuery, cid: int, target_id: in
             )
 
         auto = key in remote_intervals
-        await _edit_channel_page(client, query.message, cid, auto)
+        await _edit_channel_page(client, message, cid, auto)
+
+
+async def handle_jump_play(client, query: CallbackQuery, cid: int, target_id: int, start_at: float = 0.0):
+    key = (query.message.chat.id, query.message.id)
+    await _execute_jump_play(client, query.message, key, cid, target_id, start_at=start_at)
 
 
 async def handle_jump_cancel(client, query: CallbackQuery, cid: int):
@@ -2037,6 +2095,192 @@ async def skip_cmd(_, message: Message):
         message,
         _build_playback_action_rich("Skip Requested", "⏭", cid, "Skipping current video"),
     )
+
+
+@new_task
+async def seek_cmd(_, message: Message):
+    args = (message.text or "").split()
+    if len(args) == 2:
+        cid = await _resolve_target_channel(message, None, "/seek <channel_id> <mm:ss | +30s | -30s | 50%>")
+        raw_pos = args[1]
+    elif len(args) == 3:
+        cid = await _resolve_target_channel(message, args[1], "/seek <channel_id> <mm:ss | +30s | -30s | 50%>")
+        raw_pos = args[2]
+    else:
+        return await reply_rich(
+            message,
+            MESSAGE(
+                H("❌ Invalid Usage", size=2),
+                PRE("/seek <mm:ss | +30s | -30s | 50%>  or  /seek <channel_id> <pos>", language="text"),
+                FOOTER("TG Stream Control"),
+            ),
+        )
+
+    if cid is None:
+        return
+
+    st = controller.status(cid)
+    pb = st.get("playback") or {}
+    cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+    duration_sec = float(pb.get("duration_sec") or 0.0)
+
+    try:
+        target_sec = parse_seek_spec(raw_pos, current_sec=cur_elapsed, duration_sec=duration_sec)
+        seeked_sec = controller.seek(cid, seconds=target_sec)
+    except (ValueError, KeyError) as exc:
+        return await reply_rich(
+            message,
+            MESSAGE(
+                H("❌ Invalid Seek Target", size=2),
+                QUOTE(str(exc)),
+                FOOTER(f"Channel {cid} • TG Stream Control"),
+            ),
+        )
+
+    label = format_seek_ts(seeked_sec)
+    if duration_sec > 0:
+        label += f" / {format_seek_ts(duration_sec)}"
+    await reply_rich(
+        message,
+        _build_playback_action_rich("Stream Seeked", "⏩", cid, f"Seeking playback to {label}"),
+    )
+
+
+def _cleanup_seek_session(key: tuple[int, int]) -> dict | None:
+    sess = seek_sessions.pop(key, None)
+    if not sess:
+        return None
+    msg_h = sess.get("msg_handler")
+    client = sess.get("client")
+    if msg_h is not None and client is not None and hasattr(client, "remove_handler"):
+        try:
+            client.remove_handler(msg_h, group=-1)
+        except Exception:
+            pass
+    timer = sess.get("timeout_task")
+    if timer and not timer.done():
+        timer.cancel()
+    return sess
+
+
+def _build_seek_prompt(cid: int):
+    st = controller.status(cid)
+    pb = st.get("playback") or {}
+    cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+    duration_sec = float(pb.get("duration_sec") or 0.0)
+    stream = st.get("stream") or {}
+    pm = controller.playlist_managers.get(cid)
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
+
+    pos_str = (
+        f"{format_seek_ts(cur_elapsed)} / {format_seek_ts(duration_sec)}"
+        if duration_sec > 0
+        else f"{format_seek_ts(cur_elapsed)} played"
+    )
+    rows = [
+        KV_ROW("Channel", ch_name),
+        KV_ROW("Current Pos", CODE(pos_str)),
+        KV_ROW("File", CODE(fmt_name(stream.get("file_name", "—"), 42))),
+    ]
+    rich = MESSAGE(
+        H("⏱ Seek Playback Position", size=2),
+        TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
+        QUOTE("Type a timestamp (`05:30`, `1:10:00`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
+        FOOTER(f"Channel {cid} • Auto-cancels in 60s"),
+    )
+
+    btn = ButtonBuilder()
+    btn.data_button("🔄 0:00", f"remote_seek_abs:{cid}:0", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏪ -30s", f"remote_seek:{cid}:-30", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏩ +30s", f"remote_seek:{cid}:30", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏭ +2m", f"remote_seek:{cid}:120", style=ButtonStyle.PRIMARY)
+    if duration_sec >= 20:
+        for pct in (25, 50, 75):
+            sec = int(round(duration_sec * (pct / 100.0)))
+            btn.data_button(f"{pct}% ({format_seek_ts(sec)})", f"remote_seek_abs:{cid}:{sec}", style=ButtonStyle.PRIMARY)
+    btn.data_button("✖ Cancel", f"remote_seek_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+    return rich, btn.build_menu(b_cols=2, f_cols=1)
+
+
+async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
+    chat_id = query.message.chat.id
+    msg_id = query.message.id
+    key = (chat_id, msg_id)
+    _invalidate_remote_panel(key)
+    _cleanup_jump_session(key)
+    prev = _cleanup_seek_session(key)
+    was_auto = prev["was_auto"] if prev else (key in remote_intervals)
+    if key in remote_intervals:
+        _cancel_interval(remote_intervals, key)
+
+    user_id = query.from_user.id if (query.from_user and not query.from_user.is_bot) else None
+
+    async def on_typed_seek(c, msg: Message):
+        active = seek_sessions.get(key)
+        if not active:
+            return
+        raw_txt = (msg.text or "").strip()
+        st = controller.status(cid)
+        pb = st.get("playback") or {}
+        cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+        duration_sec = float(pb.get("duration_sec") or 0.0)
+        try:
+            target_sec = parse_seek_spec(raw_txt, current_sec=cur_elapsed, duration_sec=duration_sec)
+        except ValueError as exc:
+            await reply_rich(
+                msg,
+                MESSAGE(
+                    H("❌ Invalid Seek Timestamp", size=3),
+                    QUOTE(str(exc)),
+                ),
+            )
+            msg.stop_propagation()
+            return
+
+        _cleanup_seek_session(key)
+        controller.seek(cid, seconds=target_sec)
+        if active.get("was_auto") and cid in controller.playlist_managers:
+            remote_intervals[key] = SetInterval(3, auto_update_remote, c, chat_id, msg_id, cid)
+        auto = key in remote_intervals
+        await _edit_channel_page(c, active["message"], cid, auto)
+        msg.stop_propagation()
+
+    async def seek_filter(_, __, event):
+        if not seek_sessions.get(key):
+            return False
+        if not getattr(event, "text", None) or event.chat.id != chat_id:
+            return False
+        sender = event.from_user or event.sender_chat
+        if user_id and (not sender or sender.id != user_id):
+            return False
+        return True
+
+    msg_handler = None
+    if hasattr(client, "add_handler"):
+        msg_handler = MessageHandler(on_typed_seek, filters=filters.create(seek_filter))
+        client.add_handler(msg_handler, group=-1)
+
+    async def expire_seek():
+        await asyncio.sleep(60.0)
+        expired = _cleanup_seek_session(key)
+        if not expired:
+            return
+        if expired.get("was_auto") and cid in controller.playlist_managers:
+            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
+        if cid in controller.playlist_managers:
+            await _edit_channel_page(client, expired["message"], cid, key in remote_intervals)
+
+    sess = {
+        "cid": cid,
+        "was_auto": was_auto,
+        "client": client,
+        "message": query.message,
+        "msg_handler": msg_handler,
+        "timeout_task": asyncio.create_task(expire_seek()),
+    }
+    seek_sessions[key] = sess
+    rich, markup = _build_seek_prompt(cid)
+    await safe_edit(query.message, rich, reply_markup=markup)
 
 
 @new_task
@@ -2339,6 +2583,7 @@ async def control_callback(client, query: CallbackQuery):
     if data == "remote_dashboard":
         _cancel_interval(remote_intervals, key)
         _cancel_interval(status_intervals, key)
+        _cleanup_seek_session(key)
         _invalidate_remote_panel(key)
         text, markup = build_dashboard()
         return await safe_edit(query.message, text, reply_markup=markup)
@@ -2346,6 +2591,7 @@ async def control_callback(client, query: CallbackQuery):
     # ── switch to status panel ──────────────
     if data == "remote_status":
         _cancel_interval(remote_intervals, key)
+        _cleanup_seek_session(key)
         _invalidate_remote_panel(key)
         auto = key in status_intervals
         return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
@@ -2393,6 +2639,34 @@ async def control_callback(client, query: CallbackQuery):
         cid = int(data.split(":")[1])
         controller.previous_video(cid)
 
+    elif data.startswith("remote_seek:"):
+        _, raw_cid, raw_delta = data.split(":")
+        cid = int(raw_cid)
+        sess = _cleanup_seek_session(key)
+        if sess and sess.get("was_auto") and cid in controller.playlist_managers:
+            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
+        controller.seek(cid, delta=float(raw_delta))
+
+    elif data.startswith("remote_seek_abs:"):
+        _, raw_cid, raw_sec = data.split(":")
+        cid = int(raw_cid)
+        sess = _cleanup_seek_session(key)
+        if sess and sess.get("was_auto") and cid in controller.playlist_managers:
+            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
+        controller.seek(cid, seconds=float(raw_sec))
+
+    elif data.startswith("remote_seek_prompt:"):
+        cid = int(data.split(":")[1])
+        return await handle_seek_prompt(client, query, cid)
+
+    elif data.startswith("remote_seek_cancel:"):
+        cid = int(data.split(":")[1])
+        sess = _cleanup_seek_session(key)
+        if sess and sess.get("was_auto") and cid in controller.playlist_managers:
+            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
+        auto = key in remote_intervals
+        return await _edit_channel_page(client, query.message, cid, auto)
+
     # ── destructive actions (confirm first) ─
     elif data.startswith("remote_confirm:"):
         parts = data.split(":")
@@ -2439,8 +2713,10 @@ async def control_callback(client, query: CallbackQuery):
         return await handle_jump_select(client, query, int(raw_cid), int(raw_mid), int(raw_page))
 
     elif data.startswith("remote_jump_play:"):
-        _, raw_cid, raw_mid = data.split(":")
-        return await handle_jump_play(client, query, int(raw_cid), int(raw_mid))
+        parts = data.split(":")
+        raw_cid, raw_mid = parts[1], parts[2]
+        start_at = float(parts[3]) if len(parts) > 3 else 0.0
+        return await handle_jump_play(client, query, int(raw_cid), int(raw_mid), start_at=start_at)
 
     elif data.startswith("remote_jump_cancel:"):
         cid = int(data.split(":")[1])

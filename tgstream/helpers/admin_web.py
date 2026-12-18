@@ -14,7 +14,7 @@ from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
-from tgstream.utils.pro import get_thumb_download_target, is_media
+from tgstream.utils.pro import format_seek_ts, get_thumb_download_target, is_media, parse_seek_spec
 from tgstream.web import get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.admin_web")
@@ -37,6 +37,15 @@ class LoginPayload(BaseModel):
 
 class JumpPayload(BaseModel):
     msg_id: int
+    start_at: Optional[float] = None
+    position: Optional[str] = None
+    duration_sec: Optional[float] = None
+
+
+class SeekPayload(BaseModel):
+    seconds: Optional[float] = None
+    delta: Optional[float] = None
+    position: Optional[str] = None
 
 
 class AddChannelPayload(BaseModel):
@@ -404,10 +413,67 @@ async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_a
 async def admin_channel_jump(cid: int, payload: JumpPayload, _: str = Depends(require_admin)):
     controller = _ctrl()
     _get_pm(cid)
-    ok = controller.play_now(cid, payload.msg_id)
+    start_sec = 0.0
+    pos_text = (payload.position or "").strip()
+    if pos_text:
+        dur = float(payload.duration_sec or 0.0)
+        if dur <= 0:
+            st = controller.status(cid)
+            if (st.get("stream") or {}).get("msg_id") == payload.msg_id:
+                dur = float((st.get("playback") or {}).get("duration_sec") or 0.0)
+        try:
+            start_sec = parse_seek_spec(pos_text, current_sec=0.0, duration_sec=dur)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    elif payload.start_at is not None:
+        start_sec = max(0.0, float(payload.start_at))
+
+    ok = (
+        controller.play_now(cid, payload.msg_id, start_at=start_sec)
+        if start_sec > 0
+        else controller.play_now(cid, payload.msg_id)
+    )
     if not ok:
         raise HTTPException(status_code=404, detail=f"Message ID {payload.msg_id} not found in playlist")
-    return JSONResponse({"ok": True, "cid": cid, "msg_id": payload.msg_id, "overview": _build_overview()})
+    return JSONResponse({
+        "ok": True,
+        "cid": cid,
+        "msg_id": payload.msg_id,
+        "start_at": round(start_sec, 1),
+        "overview": _build_overview(),
+    })
+
+
+@admin_router.post("/api/admin/channel/{cid}/seek")
+async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    st = controller.status(cid)
+    pb = st.get("playback") or {}
+    cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+    duration_sec = float(pb.get("duration_sec") or 0.0)
+
+    pos_text = (payload.position or "").strip()
+    try:
+        if pos_text:
+            target_sec = parse_seek_spec(pos_text, current_sec=cur_elapsed, duration_sec=duration_sec)
+            target_sec = controller.seek(cid, seconds=target_sec)
+        elif payload.delta is not None:
+            target_sec = controller.seek(cid, delta=payload.delta)
+        elif payload.seconds is not None:
+            target_sec = controller.seek(cid, seconds=payload.seconds)
+        else:
+            raise HTTPException(status_code=400, detail="Provide position, seconds, or delta")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return JSONResponse({
+        "ok": True,
+        "cid": cid,
+        "seek_sec": target_sec,
+        "seek_label": format_seek_ts(target_sec),
+        "overview": _build_overview(),
+    })
 
 
 @admin_router.post("/api/admin/channel/{cid}/playlist/{action}")

@@ -300,3 +300,105 @@ class SetInterval:
         for inst in list(cls._instances):
             inst.cancel()
         cls._instances.clear()
+
+
+def _parse_time_span(token: str) -> float:
+    """Parse an unsigned duration token (`90`, `90s`, `2m`, `1.5h`, `mm:ss`, `hh:mm:ss`) into seconds."""
+    text = token.strip().lower()
+    if not text:
+        raise ValueError("Empty time value")
+
+    if ":" in text:
+        parts = text.split(":")
+        if len(parts) not in (2, 3) or any(not p.strip() for p in parts):
+            raise ValueError(f"Invalid timestamp '{token}'. Use mm:ss or hh:mm:ss")
+        try:
+            nums = [float(p) for p in parts]
+        except ValueError as exc:
+            raise ValueError(f"Invalid timestamp '{token}'") from exc
+        if any(n < 0 for n in nums):
+            raise ValueError("Timestamp parts cannot be negative")
+        if len(nums) == 2:
+            mins, secs = nums
+            if secs >= 60:
+                raise ValueError("Seconds in mm:ss must be under 60")
+            return mins * 60.0 + secs
+        hrs, mins, secs = nums
+        if mins >= 60 or secs >= 60:
+            raise ValueError("Minutes and seconds in hh:mm:ss must be under 60")
+        return hrs * 3600.0 + mins * 60.0 + secs
+
+    mult = 1.0
+    if text.endswith("s"):
+        text = text[:-1].strip()
+    elif text.endswith("m"):
+        text = text[:-1].strip()
+        mult = 60.0
+    elif text.endswith("h"):
+        text = text[:-1].strip()
+        mult = 3600.0
+
+    try:
+        val = float(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid seek format '{token}'. Try 05:30, 1:05:00, 90s, +30s, -30s, or 50%."
+        ) from exc
+    if val < 0:
+        raise ValueError("Seek value cannot be negative")
+    return val * mult
+
+
+def clamp_seek_seconds(target_sec: float, duration_sec: float = 0.0) -> float:
+    """Clamp a seek target within playable track bounds."""
+    target = max(0.0, float(target_sec))
+    dur = float(duration_sec or 0.0)
+    if dur > 2.0:
+        target = min(target, dur - 2.0)
+    elif dur > 0.5:
+        target = min(target, dur - 0.5)
+    return round(target, 1)
+
+
+def parse_seek_spec(
+    raw: object,
+    current_sec: float = 0.0,
+    duration_sec: float = 0.0,
+) -> float:
+    """Parse absolute (`mm:ss`, `hh:mm:ss`, `90s`), relative (`+30s`, `-30`), or `%` (`50%`) seek target."""
+    if raw is None:
+        raise ValueError("Seek value cannot be empty")
+    text = str(raw).strip()
+    if not text:
+        raise ValueError("Seek value cannot be empty")
+
+    cur = max(0.0, float(current_sec or 0.0))
+    dur = max(0.0, float(duration_sec or 0.0))
+
+    if text.endswith("%"):
+        if dur <= 0:
+            raise ValueError("Track duration is unknown; percentage seek is unavailable")
+        try:
+            pct = float(text[:-1].strip())
+        except ValueError as exc:
+            raise ValueError(f"Invalid percentage '{text}'") from exc
+        if pct < 0 or pct > 100:
+            raise ValueError("Percentage must be between 0% and 100%")
+        return clamp_seek_seconds(dur * (pct / 100.0), dur)
+
+    if text[0] in ("+", "-"):
+        sign = 1.0 if text[0] == "+" else -1.0
+        span = _parse_time_span(text[1:])
+        return clamp_seek_seconds(cur + sign * span, dur)
+
+    return clamp_seek_seconds(_parse_time_span(text), dur)
+
+
+def format_seek_ts(seconds: float) -> str:
+    """Format a seek offset or duration in seconds as `M:SS` or `H:MM:SS`."""
+    total = max(0, int(round(float(seconds or 0.0))))
+    hrs, rem = divmod(total, 3600)
+    mins, secs = divmod(rem, 60)
+    if hrs > 0:
+        return f"{hrs}:{mins:02d}:{secs:02d}"
+    return f"{mins}:{secs:02d}"

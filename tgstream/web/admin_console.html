@@ -316,6 +316,21 @@
 
     .jump-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; align-items: center; }
     .jump-row input { width: 0; flex: 1 1 120px; min-width: 0; }
+    .seek-meta {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 0.72rem; color: var(--muted); font-family: var(--font-mono); margin-bottom: -4px;
+    }
+    .progress-track.seekable { cursor: pointer; height: 9px; }
+    .progress-track.seekable:hover { filter: brightness(1.16); }
+    .seek-row { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; align-items: center; }
+    .seek-row input { width: 0; flex: 1 1 110px; min-width: 0; }
+    .jm-start-row {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      padding: 9px 11px; border-radius: 12px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .jm-start-row label { font-size: 0.76rem; font-weight: 600; color: var(--text-soft); white-space: nowrap; }
+    .jm-start-row input { flex: 1 1 130px; min-width: 0; }
 
     .table-wrap {
       width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
@@ -634,6 +649,8 @@
       .btn-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .jump-row .jump-input { flex: 1 1 100%; width: 100%; }
       .jump-row button { flex: 1 1 0%; }
+      .seek-row .seek-input { flex: 1 1 100%; width: 100%; }
+      .seek-row button { flex: 1 1 0%; }
       .modal-backdrop { padding: 10px; }
       .modal-card { padding: 14px; border-radius: var(--radius-lg); max-height: 90dvh; }
       .id-pick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1153,6 +1170,10 @@
           </div>
         </div>
         <div id="jm-caption" class="preview-caption-box" style="display:none"></div>
+        <div class="jm-start-row">
+          <label for="jm-start-at">⏱ Start At (optional):</label>
+          <input id="jm-start-at" type="text" placeholder="e.g. 05:30, 90s, or 50% (leave empty for 0:00)" />
+        </div>
         <div class="modal-actions">
           <button type="button" id="jm-back-btn" onclick="backToJumpPicker()">⬅️ Back to IDs</button>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1386,9 +1407,21 @@
                 </div>
               </details>
 
-              <div class="progress-track"><div class="progress-fill" data-slot="progress" style="width:0%"></div></div>
+              <div class="seek-meta">
+                <span data-slot="time-elapsed">0:00</span>
+                <span data-slot="time-dur">—</span>
+              </div>
+              <div class="progress-track" data-slot="progress-track" onclick="seekFromBar(event, ${ch.cid})" title="Click bar to seek"><div class="progress-fill" data-slot="progress" style="width:0%"></div></div>
 
               <div class="btn-grid-3" data-slot="actions"></div>
+
+              <div class="seek-row">
+                <button type="button" onclick="seekDelta(${ch.cid}, -30)" title="Rewind 30 seconds">⏪ -30s</button>
+                <button type="button" onclick="seekDelta(${ch.cid}, 30)" title="Forward 30 seconds">⏩ +30s</button>
+                <button type="button" onclick="seekDelta(${ch.cid}, 120)" title="Forward 2 minutes">⏭ +2m</button>
+                <input id="seek-${ch.cid}" class="seek-input" type="text" placeholder="Seek mm:ss or 50%..." onkeydown="if(event.key==='Enter')seekTo(${ch.cid})" />
+                <button type="button" class="btn-primary" onclick="seekTo(${ch.cid})">⏱ Seek</button>
+              </div>
 
               <div class="jump-row">
                 <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID..." />
@@ -1459,6 +1492,18 @@
           `;
         }
 
+        const durSec = Number((ch.playback && ch.playback.duration_sec) || (ch.stream && ch.stream.duration) || 0);
+        const elapSec = Number((ch.playback && ch.playback.elapsed_sec) || 0);
+        card.dataset.duration = String(durSec);
+        const elapEl = card.querySelector('[data-slot="time-elapsed"]');
+        if (elapEl) elapEl.textContent = fmtDurSec(elapSec) !== "—" ? fmtDurSec(elapSec) : "0:00";
+        const durEl = card.querySelector('[data-slot="time-dur"]');
+        if (durEl) durEl.textContent = durStr;
+        const trackWrap = card.querySelector('[data-slot="progress-track"]');
+        if (trackWrap) {
+          trackWrap.classList.toggle("seekable", durSec > 0);
+          trackWrap.title = durSec > 0 ? "Click progress bar to seek" : "";
+        }
         const progEl = card.querySelector('[data-slot="progress"]');
         if (progEl) progEl.style.width = `${pct}%`;
 
@@ -1802,6 +1847,9 @@
       const statsGrid = document.getElementById("jm-stats-grid");
       const capBox = document.getElementById("jm-caption");
       const playBtn = document.getElementById("jm-play-btn");
+      const startAtInp = document.getElementById("jm-start-at");
+      if (startAtInp) startAtInp.value = "";
+      playBtn.dataset.duration = "0";
       coverBox.innerHTML = '<span class="spinner" style="width:26px;height:26px;border-width:3px"></span>';
       nameBox.textContent = `Loading Msg ${msgId}…`;
       statsGrid.innerHTML = "";
@@ -1845,6 +1893,7 @@
           capBox.style.display = "block";
           capBox.innerHTML = `<b style="color:var(--text)">Caption:</b> ${esc(res.caption)}`;
         }
+        playBtn.dataset.duration = String(Number(res.duration || 0));
         playBtn.disabled = !res.in_playlist;
         playBtn.innerHTML = res.in_playlist ? "▶ Play It" : "⚠️ Not in Playlist";
       } catch (e) {
@@ -1856,18 +1905,60 @@
     async function playJumpPreview() {
       if (!jmCid || !jmSelectedMsgId) return;
       const btn = document.getElementById("jm-play-btn");
+      const startVal = (document.getElementById("jm-start-at")?.value || "").trim();
+      const durSec = Number(btn.dataset.duration || 0);
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Switching…';
       try {
-        await jumpTo(jmCid, jmSelectedMsgId, true);
-        closeJumpModal();
+        const ok = await jumpTo(jmCid, jmSelectedMsgId, true, startVal, durSec);
+        if (ok) closeJumpModal();
       } finally {
         btn.disabled = false;
         btn.innerHTML = "▶ Play It";
       }
     }
 
-    async function jumpTo(cid, explicitId = null, skipPreview = false) {
+    async function seekTo(cid, positionOverride = null) {
+      const inp = document.getElementById(`seek-${cid}`);
+      const raw = positionOverride !== null ? String(positionOverride).trim() : (inp ? inp.value.trim() : "");
+      if (!raw) return showToast("⚠️ Enter seek position (e.g. 05:30, +30s, or 50%)");
+      try {
+        const res = await api(`/api/admin/channel/${cid}/seek`, {
+          method: "POST",
+          body: JSON.stringify({ position: raw })
+        });
+        overviewData = res.overview;
+        renderOverview();
+        if (inp && positionOverride === null) inp.value = "";
+        showToast(`⏱ Seeked ${cid} → ${res.seek_label}`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function seekDelta(cid, deltaSec) {
+      try {
+        const res = await api(`/api/admin/channel/${cid}/seek`, {
+          method: "POST",
+          body: JSON.stringify({ delta: Number(deltaSec) })
+        });
+        overviewData = res.overview;
+        renderOverview();
+        showToast(`⏱ Seeked ${cid} → ${res.seek_label}`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    function seekFromBar(ev, cid) {
+      const track = ev.currentTarget;
+      const card = track && track.closest("article.card");
+      const durSec = Number((card && card.dataset && card.dataset.duration) || 0);
+      if (!durSec || durSec <= 0) return;
+      const rect = track.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const sec = Math.round(ratio * durSec);
+      seekTo(cid, String(sec));
+    }
+
+    async function jumpTo(cid, explicitId = null, skipPreview = false, startPosition = "", previewDurSec = 0) {
       const inp = document.getElementById(`jump-${cid}`);
       if (explicitId === null && !skipPreview) {
         const typed = Number(inp ? inp.value : 0);
@@ -1875,17 +1966,29 @@
         return previewJumpTrack(cid, typed);
       }
       const msgId = explicitId !== null ? explicitId : Number(inp ? inp.value : 0);
-      if (!msgId) return showToast("⚠️ Enter a valid message ID");
+      if (!msgId) {
+        showToast("⚠️ Enter a valid message ID");
+        return false;
+      }
+      const payload = { msg_id: msgId };
+      if (startPosition) {
+        payload.position = startPosition;
+        if (previewDurSec > 0) payload.duration_sec = previewDurSec;
+      }
       try {
         const res = await api(`/api/admin/channel/${cid}/jump`, {
           method: "POST",
-          body: JSON.stringify({ msg_id: msgId })
+          body: JSON.stringify(payload)
         });
         overviewData = res.overview;
         renderOverview();
         if (inp) inp.value = "";
-        showToast(`🎯 Jumped ${cid} → ${msgId}`);
-      } catch (e) { showToast("❌ " + e.message); }
+        showToast(res.start_at > 0 ? `🎯 Jumped ${cid} → ${msgId} (${fmtDurSec(res.start_at)})` : `🎯 Jumped ${cid} → ${msgId}`);
+        return true;
+      } catch (e) {
+        showToast("❌ " + e.message);
+        return false;
+      }
     }
 
     async function playlistAction(cid, action, needConfirm = false) {

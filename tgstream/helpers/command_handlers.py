@@ -32,6 +32,7 @@ from tgstream.handlers.status import (
     prev_cmd,
     skip_cmd,
     jump_cmd,
+    seek_cmd,
     log_cmd,
     log_callback,
     addchannel_cmd,
@@ -69,6 +70,7 @@ class BotCommands:
     PrevCommand = "prev"
     SkipCommand = "skip"
     JumpCommand = "jump"
+    SeekCommand = "seek"
     SpeedCommand = "speed"
     LoadCommand = "load"
     LogCommand = "log"
@@ -101,6 +103,7 @@ def add_handlers():
         "prev_main": (main, prev_cmd, BotCommands.PrevCommand, CustomFilters.authorized),
         "skip_main": (main, skip_cmd, BotCommands.SkipCommand, CustomFilters.authorized),
         "jump_main": (main, jump_cmd, BotCommands.JumpCommand, CustomFilters.authorized),
+        "seek_main": (main, seek_cmd, BotCommands.SeekCommand, CustomFilters.authorized),
         "addchannel_main": (main, addchannel_cmd, BotCommands.AddChannelCommand, CustomFilters.owner),
         "removechannel_main": (main, removechannel_cmd, BotCommands.RemoveChannelCommand, CustomFilters.owner),
         "check_main": (main, check_cmd, BotCommands.CheckCommand, CustomFilters.authorized),
@@ -177,6 +180,7 @@ async def register_bot_commands() -> None:
         types.BotCommand("prev", "Jump to previous video"),
         types.BotCommand("skip", "Skip current video"),
         types.BotCommand("jump", "Jump to message ID"),
+        types.BotCommand("seek", "Seek playback time [cid] <pos>"),
         types.BotCommand("addchannel", "Add & start a channel (Owner)"),
         types.BotCommand("removechannel", "Stop & remove a channel (Owner)"),
         types.BotCommand("check", "Verify bots & workers in channels"),

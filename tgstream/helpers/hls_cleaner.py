@@ -21,6 +21,7 @@ from tgstream.helpers.web_server import (
     web_server_ready,
 )
 from tgstream.logger import get_logger
+from tgstream.utils.pro import clamp_seek_seconds
 
 LOGGER = get_logger("tgstream.hls_cleaner")
 
@@ -47,6 +48,7 @@ class VideoSegmentJob:
         output_root: str = "hls",
         hls_time: int = 2,
         max_buffered_segments: int = 8,
+        start_offset_sec: float = 0.0,
     ):
         self.cid = cid
         self.msg_id = msg_id
@@ -54,6 +56,7 @@ class VideoSegmentJob:
         self.client_index = client_index
         self.hls_time = hls_time
         self.max_buffered_segments = max_buffered_segments
+        self.start_offset_sec: float = max(0.0, float(start_offset_sec or 0.0))
 
         self.job_id = f"{abs(cid)}_{msg_id}_{uuid.uuid4().hex[:8]}"
         self.staging_dir = os.path.join(output_root, str(cid), "_staging", self.job_id)
@@ -78,8 +81,18 @@ class VideoSegmentJob:
         self._probe_proc: Optional[asyncio.subprocess.Process] = None
         self._stderr_lines: deque[str] = deque(maxlen=40)
         self._bytes_fed = 0
+        self._seek_base_bytes = 0
+        self._active_cursor_bytes = 0
+        self._probing = False
         self._start_time = 0.0
         self.segments_produced = 0
+
+    def _refresh_seek_baseline(self) -> None:
+        if self.start_offset_sec > 0.05 and self.duration > 0 and self.file_size > 0:
+            ratio = max(0.0, min(0.99, self.start_offset_sec / self.duration))
+            self._seek_base_bytes = int(self.file_size * ratio)
+        else:
+            self._seek_base_bytes = 0
 
     async def prepare(self) -> None:
         """Resolve Telegram file metadata and start background segment production."""
@@ -95,16 +108,21 @@ class VideoSegmentJob:
         self.file_name = meta.get("file_name", f"video_{self.cid}_{self.msg_id}.mp4")
         self.mime_type = meta.get("mime_type") or "application/octet-stream"
         self.duration = float(meta.get("duration") or 0)
+        if self.start_offset_sec > 0 and self.duration > 0:
+            self.start_offset_sec = clamp_seek_seconds(self.start_offset_sec, self.duration)
+        self._refresh_seek_baseline()
         chunk_size = ByteStreamer.CHUNK_SIZE
         self.part_count = max(1, (self.file_size + chunk_size - 1) // chunk_size)
+        init_bytes = min(self._seek_base_bytes, self.file_size) if self._seek_base_bytes else 0
+        init_part = min((init_bytes + chunk_size - 1) // chunk_size, self.part_count) if init_bytes else 0
 
         self.streamer._status.update({
             "running": True,
             "file_name": self.file_name,
             "msg_id": self.msg_id,
-            "current_part": 0,
+            "current_part": init_part,
             "total_parts": self.part_count,
-            "bytes_sent": 0,
+            "bytes_sent": init_bytes,
             "file_size": self.file_size,
             "speed": 0,
             "duration": self.duration,
@@ -131,9 +149,39 @@ class VideoSegmentJob:
             self._slot_event.clear()
             await self._slot_event.wait()
 
-    def on_bytes_fed(self, byte_count: int) -> None:
+    def on_bytes_fed(
+        self,
+        byte_count: int,
+        byte_pos: Optional[int] = None,
+        req_start: int = 0,
+        req_sent: int = 0,
+    ) -> None:
+        if self._probing:
+            return
+
         self._bytes_fed += byte_count
-        shown_bytes = min(self._bytes_fed, self.file_size) if self.file_size else self._bytes_fed
+        if self.start_offset_sec > 0.05:
+            is_eof_moov = (
+                self.file_size > 8 * 1024 * 1024
+                and req_start >= self.file_size - 3 * 1024 * 1024
+                and self._seek_base_bytes < self.file_size - 6 * 1024 * 1024
+            )
+            if (
+                byte_pos is not None
+                and req_sent >= 1024 * 1024
+                and not is_eof_moov
+                and (req_start > 0 or self._seek_base_bytes == 0)
+            ):
+                self._active_cursor_bytes = max(self._active_cursor_bytes, int(byte_pos))
+            raw_shown = (
+                self._active_cursor_bytes
+                if self._active_cursor_bytes > 0
+                else (self._seek_base_bytes + self._bytes_fed)
+            )
+        else:
+            raw_shown = self._bytes_fed
+
+        shown_bytes = min(raw_shown, self.file_size) if self.file_size else raw_shown
         chunk_size = ByteStreamer.CHUNK_SIZE
         current_part = min(
             (shown_bytes + chunk_size - 1) // chunk_size,
@@ -169,6 +217,7 @@ class VideoSegmentJob:
             "-of", "json",
             input_url,
         ]
+        self._probing = True
         try:
             self._probe_proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -187,6 +236,7 @@ class VideoSegmentJob:
             return "", "", 0.0
         finally:
             self._probe_proc = None
+            self._probing = False
 
         try:
             data = json.loads(stdout.decode("utf-8", errors="ignore") or "{}")
@@ -214,6 +264,9 @@ class VideoSegmentJob:
         if self.duration <= 0 and probed_dur > 0:
             self.duration = probed_dur
             self.streamer._status["duration"] = probed_dur
+            if self.start_offset_sec > 0:
+                self.start_offset_sec = clamp_seek_seconds(self.start_offset_sec, self.duration)
+            self._refresh_seek_baseline()
 
         if mode == "h264":
             return True
@@ -231,6 +284,16 @@ class VideoSegmentJob:
 
     async def _launch_ffmpeg(self, transcode_video: bool = False) -> tuple[int, str]:
         self._bytes_fed = 0
+        self._active_cursor_bytes = 0
+        self.reset_stats_clock()
+        self._refresh_seek_baseline()
+        if self._seek_base_bytes > 0:
+            chunk_size = ByteStreamer.CHUNK_SIZE
+            init_bytes = min(self._seek_base_bytes, self.file_size) if self.file_size else self._seek_base_bytes
+            self.streamer._status.update({
+                "bytes_sent": init_bytes,
+                "current_part": min((init_bytes + chunk_size - 1) // chunk_size, self.part_count) if self.part_count else 0,
+            })
         seg_pattern = Path(self.staging_dir, "seg_%06d.ts").as_posix()
         out_m3u8 = Path(self.playlist_path).as_posix()
         input_url = f"http://127.0.0.1:{web_server.ACTIVE_PORT}/_internal/media/{self.job_id}"
@@ -249,6 +312,12 @@ class VideoSegmentJob:
             else ["-c:v", "copy"]
         )
 
+        seek_args = (
+            ["-ss", f"{self.start_offset_sec:.3f}"]
+            if self.start_offset_sec > 0.05
+            else []
+        )
+
         cmd = [
             "ffmpeg",
             "-hide_banner",
@@ -256,6 +325,7 @@ class VideoSegmentJob:
             "-err_detect", "ignore_err",
             "-fflags", "+genpts+igndts",
             "-avoid_negative_ts", "make_zero",
+            *seek_args,
             "-i", input_url,
             "-map", "0:v:0",
             "-map", "0:a?",

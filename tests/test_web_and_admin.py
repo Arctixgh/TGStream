@@ -1,3 +1,4 @@
+import asyncio
 import http.cookiejar
 import json
 import os
@@ -10,6 +11,8 @@ import unittest
 import urllib.error
 import urllib.request
 from logging.handlers import RotatingFileHandler
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import uvicorn
 
@@ -182,6 +185,10 @@ class TestWebAndAdmin(unittest.TestCase):
             self.assertIn("syncChannelAvatar", body)
             self.assertIn("pl-avatar", body)
             self.assertIn("pl-auto-btn", body)
+            self.assertIn("seekTo", body)
+            self.assertIn("seekDelta", body)
+            self.assertIn("seekFromBar", body)
+            self.assertIn("jm-start-at", body)
 
         with opener.open(self.base + "/api/admin/overview") as r:
             ov = json.loads(r.read().decode("utf-8"))
@@ -214,6 +221,67 @@ class TestWebAndAdmin(unittest.TestCase):
 
             res_err = admin_web._read_log_page(log_file, mode="err", page=0, per_page=20)
             self.assertEqual(len(res_err["lines"]), 2)
+
+    def test_admin_seek_and_jump_start_at_endpoints(self):
+        cid = -100555
+        recorded = []
+
+        class _FakeCtrl:
+            playlist_managers = {cid: SimpleNamespace(channel_name="SeekCh")}
+
+            def status(self, _cid):
+                return {
+                    "playback": {"elapsed_sec": 45.0, "duration_sec": 300.0},
+                    "stream": {"msg_id": 10},
+                }
+
+            def seek(self, _cid, seconds=None, delta=None):
+                recorded.append(("seek", _cid, seconds, delta))
+                if delta is not None:
+                    return 45.0 + float(delta)
+                return float(seconds or 0.0)
+
+            def play_now(self, _cid, msg_id, start_at=0.0):
+                recorded.append(("play_now", _cid, msg_id, start_at))
+                return msg_id == 10
+
+        fake_ctrl = _FakeCtrl()
+
+        async def run():
+            with (
+                patch.object(admin_web, "_ctrl", lambda: fake_ctrl),
+                patch.object(admin_web, "_build_overview", lambda: {"ok": True}),
+            ):
+                r1 = await admin_web.admin_channel_seek(
+                    cid, admin_web.SeekPayload(position="50%"), "admin"
+                )
+                d1 = json.loads(r1.body.decode("utf-8"))
+                self.assertEqual(d1["seek_sec"], 150.0)
+                self.assertEqual(d1["seek_label"], "2:30")
+
+                r2 = await admin_web.admin_channel_seek(
+                    cid, admin_web.SeekPayload(delta=-30.0), "admin"
+                )
+                d2 = json.loads(r2.body.decode("utf-8"))
+                self.assertEqual(d2["seek_sec"], 15.0)
+
+                r3 = await admin_web.admin_channel_jump(
+                    cid,
+                    admin_web.JumpPayload(msg_id=10, position="01:30", duration_sec=300.0),
+                    "admin",
+                )
+                d3 = json.loads(r3.body.decode("utf-8"))
+                self.assertEqual(d3["start_at"], 90.0)
+
+        asyncio.run(run())
+        self.assertEqual(
+            recorded,
+            [
+                ("seek", cid, 150.0, None),
+                ("seek", cid, None, -30.0),
+                ("play_now", cid, 10, 90.0),
+            ],
+        )
 
 
 if __name__ == "__main__":

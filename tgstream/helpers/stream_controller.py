@@ -12,6 +12,7 @@ from tgstream.helpers.playlist_manager import PlaylistManager
 from tgstream.helpers.playlist_player import PlaylistPlayer
 from tgstream.helpers.hls_session import HLSStreamSession
 from tgstream.helpers.hls_cleaner import VideoSegmentJob
+from tgstream.utils.pro import clamp_seek_seconds, format_seek_ts
 
 LOGGER = get_logger("tgstream.controller")
 
@@ -41,6 +42,7 @@ class StreamController:
         # control flags
         self.skip_flags: Dict[int, bool] = {}
         self.manual_jump: Dict[int, bool] = {}
+        self.pending_seek: Dict[int, float] = {}
         self._interrupt_events: Dict[int, asyncio.Event] = {}
 
     def load_channels(self, env_channels: Iterable[int]) -> List[int]:
@@ -229,6 +231,7 @@ class StreamController:
             LOGGER.info(f"[{target_cid}] Controller started")
 
     async def _stop_channel(self, target_cid: int) -> None:
+        self.pending_seek.pop(target_cid, None)
         if target_cid in self.states:
             self.states[target_cid]["running"] = False
             self.states[target_cid]["paused"] = False
@@ -370,7 +373,15 @@ class StreamController:
                 return str(job.file_name).strip()[:80]
         return ""
 
-    def _emit_track_switch_alert(self, cid: int, title: str, key_prefix: str, prev: dict, target_id=None) -> None:
+    def _emit_track_switch_alert(
+        self,
+        cid: int,
+        title: str,
+        key_prefix: str,
+        prev: dict,
+        target_id=None,
+        start_at: float = 0.0,
+    ) -> None:
         cur = self._player_snap(cid)
         msg_id = target_id if target_id is not None else cur.get("id")
         total = cur.get("total", 0)
@@ -384,6 +395,8 @@ class StreamController:
         ]
         if playing_file:
             details.append(("Playing File", playing_file))
+        if start_at and start_at > 0:
+            details.append(("Start At", format_seek_ts(start_at)))
         details.extend([
             ("Track", f"{pos}/{total}" if total else "—"),
             (
@@ -410,6 +423,7 @@ class StreamController:
 
     def next_video(self, cid: int):
         prev = self._player_snap(cid)
+        self.pending_seek.pop(cid, None)
         self.playlist_players[cid].next()
         self.manual_jump[cid] = True
         self.skip(cid)
@@ -419,6 +433,7 @@ class StreamController:
 
     def previous_video(self, cid: int):
         prev = self._player_snap(cid)
+        self.pending_seek.pop(cid, None)
         self.playlist_players[cid].previous()
         self.manual_jump[cid] = True
         self.skip(cid)
@@ -429,29 +444,111 @@ class StreamController:
     def push(self, cid: int, msg_id: int):
         return self.playlist_players[cid].set_current_by_id(msg_id)
 
-    def play_now(self, cid: int, msg_id: int):
+    def play_now(self, cid: int, msg_id: int, start_at: float = 0.0):
         prev = self._player_snap(cid)
         if self.push(cid, msg_id):
+            offset = max(0.0, float(start_at or 0.0))
+            if offset > 0.05:
+                self.pending_seek[cid] = round(offset, 1)
+            else:
+                self.pending_seek.pop(cid, None)
             self.manual_jump[cid] = True
             self.skip(cid)
-            LOGGER.info(f"[{cid}] Jumped to {msg_id}")
-            self._emit_track_switch_alert(cid, "Manual Track Jump", "jump", prev, target_id=msg_id)
+            LOGGER.info(
+                f"[{cid}] Jumped to {msg_id}"
+                + (f" at {format_seek_ts(offset)}" if offset > 0.05 else "")
+            )
+            self._emit_track_switch_alert(
+                cid,
+                "Manual Track Jump",
+                "jump",
+                prev,
+                target_id=msg_id,
+                start_at=offset,
+            )
             return True
 
         LOGGER.warning(f"[{cid}] msg_id {msg_id} not found")
         return False
+
+    def seek(
+        self,
+        cid: int,
+        seconds: Optional[float] = None,
+        delta: Optional[float] = None,
+    ) -> float:
+        """Seek the active track for `cid` to an absolute timestamp or relative offset."""
+        if cid not in self.playlist_players:
+            raise KeyError(f"Channel {cid} not found")
+
+        st = self.status(cid)
+        pb = st.get("playback") or {}
+        cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+        duration_sec = float(pb.get("duration_sec") or 0.0)
+
+        if delta is not None:
+            raw_target = cur_elapsed + float(delta)
+        elif seconds is not None:
+            raw_target = float(seconds)
+        else:
+            raise ValueError("Seek requires seconds or delta")
+
+        target = clamp_seek_seconds(raw_target, duration_sec)
+        msg_id = self.playlist_players[cid].get_current()
+
+        self.manual_jump[cid] = True
+        self.pending_seek[cid] = target
+        self.skip(cid)
+
+        playing_file = self._known_file_name(cid, msg_id)
+        client_idx = self.last_client.get(cid)
+        LOGGER.info(
+            f"[{cid}] ⏩ Seek requested on msg_id={msg_id}: "
+            f"{format_seek_ts(cur_elapsed)} → {format_seek_ts(target)}"
+        )
+
+        details = [
+            ("Channel", cid),
+            ("Msg ID", msg_id if msg_id is not None else "—"),
+        ]
+        if playing_file:
+            details.append(("Playing File", playing_file))
+        seek_label = format_seek_ts(target)
+        if duration_sec > 0:
+            seek_label += f" / {format_seek_ts(duration_sec)}"
+        details.extend([
+            ("Seek To", seek_label),
+            ("From", format_seek_ts(cur_elapsed)),
+            ("Worker", f"#{client_idx}" if client_idx is not None else "—"),
+        ])
+        schedule_log_alert(
+            "Stream Seeked",
+            details,
+            level="INFO",
+            key=f"seek:{cid}",
+            cooldown=2.0,
+        )
+        return target
 
     def status(self, cid: int):
         ctrl = self.states.get(cid)
         streamer = self.byte_streamers.get(cid)
         stream = streamer.get_status() if streamer else {}
         hls = self.hls_sessions.get(cid)
+        active = self.active_jobs.get(cid)
 
+        start_offset = float(getattr(active, "start_offset_sec", 0.0) or 0.0)
+        if active is None and cid in self.pending_seek:
+            start_offset = float(self.pending_seek.get(cid) or 0.0)
         duration_sec = float(stream.get("duration") or 0.0)
-        elapsed_sec = float(hls.current_job_published_sec) if (hls and hls.running) else 0.0
+        published_sec = float(hls.current_job_published_sec) if (hls and hls.running) else 0.0
+        elapsed_sec = start_offset + published_sec
         if duration_sec > 0:
             elapsed_sec = min(elapsed_sec, duration_sec)
             remaining_sec: Optional[float] = max(0.0, duration_sec - elapsed_sec)
+            if start_offset > 0:
+                stream = dict(stream)
+                stream["progress"] = round(min((elapsed_sec / duration_sec) * 100.0, 100.0), 2)
         else:
             remaining_sec = None
 
@@ -469,6 +566,7 @@ class StreamController:
             "playback": {
                 "duration_sec": round(duration_sec, 1),
                 "elapsed_sec": round(elapsed_sec, 1),
+                "start_offset_sec": round(start_offset, 1),
                 "remaining_sec": round(remaining_sec, 1) if remaining_sec is not None else None,
                 "ends_at_ts": ends_at_ts,
             },
@@ -522,13 +620,14 @@ class StreamController:
             except Exception as e:
                 LOGGER.warning(f"[{cid}] Prebuffer job stop error: {e}")
 
-    async def _prepare_job(self, cid: int, msg_id: int) -> VideoSegmentJob:
+    async def _prepare_job(self, cid: int, msg_id: int, seek_sec: float = 0.0) -> VideoSegmentJob:
         client_index, client = self._get_next_client(cid)
         job = VideoSegmentJob(
             cid=cid,
             msg_id=msg_id,
             client=client,
             client_index=client_index,
+            start_offset_sec=max(0.0, float(seek_sec or 0.0)),
         )
         try:
             await job.prepare()
@@ -606,14 +705,19 @@ class StreamController:
                         pass
                     prebuffer_task = None
 
+                seek_sec = float(self.pending_seek.pop(cid, 0.0) or 0.0)
                 current_job = self.prebuffer_jobs.pop(cid, None)
-                if current_job and (current_job.msg_id != msg_id or current_job.stopped):
+                if current_job and (
+                    current_job.msg_id != msg_id
+                    or current_job.stopped
+                    or abs(float(getattr(current_job, "start_offset_sec", 0.0) or 0.0) - seek_sec) > 0.5
+                ):
                     await current_job.stop()
                     current_job = None
 
                 if current_job is None:
                     try:
-                        current_job = await self._prepare_job(cid, msg_id)
+                        current_job = await self._prepare_job(cid, msg_id, seek_sec=seek_sec)
                     except asyncio.CancelledError:
                         raise
                     except Exception as e:

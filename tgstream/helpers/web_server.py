@@ -182,6 +182,7 @@ async def internal_media_stream(job_id: str, request: Request):
             start=start,
             end=end,
         )
+        req_sent = 0
         try:
             async for chunk in raw_gen:
                 if source.stopped:
@@ -191,7 +192,14 @@ async def internal_media_stream(job_id: str, request: Request):
                 if source.stopped:
                     await asyncio.sleep(0.3)
                     return
-                source.on_bytes_fed(len(chunk))
+                n = len(chunk)
+                req_sent += n
+                source.on_bytes_fed(
+                    n,
+                    byte_pos=start + req_sent,
+                    req_start=start,
+                    req_sent=req_sent,
+                )
                 yield chunk
         except asyncio.CancelledError:
             raise

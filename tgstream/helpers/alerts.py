@@ -206,7 +206,7 @@ async def _enrich_track_switch_details(
     title: str,
     details: Sequence[Tuple[str, object]],
 ) -> Sequence[Tuple[str, object]]:
-    if title not in ("Next Track", "Previous Track", "Manual Track Jump"):
+    if title not in ("Next Track", "Previous Track", "Manual Track Jump", "Stream Seeked"):
         return details
     if any(str(k).strip().lower() == "playing file" for k, _ in details):
         return details

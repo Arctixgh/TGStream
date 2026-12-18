@@ -3,10 +3,14 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from tgstream.handlers.status import fmt_playback_end
+from tgstream.helpers.hls_cleaner import VideoSegmentJob
 from tgstream.helpers.hls_session import HLSStreamSession
+from tgstream.helpers import stream_controller as sc_mod
 from tgstream.helpers.stream_controller import StreamController
+from tgstream.utils.pro import format_seek_ts, parse_seek_spec
 from tests.test_hls_pts import (
     _build_pat_packet,
     _build_pes_pts_packet,
@@ -80,6 +84,151 @@ class TestPlaybackETA(unittest.TestCase):
         _, ends_paused, compact_paused = fmt_playback_end(st_paused["controller"], st_paused["playback"])
         self.assertIn("Paused", ends_paused)
         self.assertEqual(compact_paused, "Paused")
+
+    def test_parse_seek_spec_variants(self):
+        self.assertEqual(parse_seek_spec("90", 10.0, 200.0), 90.0)
+        self.assertEqual(parse_seek_spec("02:30", 0.0, 300.0), 150.0)
+        self.assertEqual(parse_seek_spec("1:05:10", 0.0, 5000.0), 3910.0)
+        self.assertEqual(parse_seek_spec("+30s", 40.0, 200.0), 70.0)
+        self.assertEqual(parse_seek_spec("-25", 10.0, 200.0), 0.0)
+        self.assertEqual(parse_seek_spec("+2m", 60.0, 100.0), 98.0)  # clamped to dur - 2.0
+        self.assertEqual(parse_seek_spec("50%", 0.0, 240.0), 120.0)
+        self.assertEqual(format_seek_ts(3910.0), "1:05:10")
+        self.assertEqual(format_seek_ts(95.0), "1:35")
+        with self.assertRaises(ValueError):
+            parse_seek_spec("50%", 0.0, 0.0)
+        with self.assertRaises(ValueError):
+            parse_seek_spec("bad:xx:00", 0.0, 100.0)
+
+    def test_ffmpeg_launch_places_ss_before_input_and_controller_tracks_offset(self):
+        captured_cmds = []
+
+        class _FakeProc:
+            pid = 9991
+            returncode = 0
+            stderr = SimpleNamespace(readline=AsyncMock(return_value=b""))
+
+            async def wait(self):
+                return 0
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                pass
+
+        async def _fake_exec(*cmd, **_kwargs):
+            captured_cmds.append(list(cmd))
+            return _FakeProc()
+
+        async def run():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                job = VideoSegmentJob(
+                    cid=-100555,
+                    msg_id=42,
+                    client=SimpleNamespace(),
+                    client_index=0,
+                    output_root=tmpdir,
+                    start_offset_sec=95.0,
+                )
+                os.makedirs(job.staging_dir, exist_ok=True)
+                with patch("asyncio.create_subprocess_exec", _fake_exec):
+                    rc, _ = await job._launch_ffmpeg(transcode_video=False)
+                self.assertEqual(rc, 0)
+
+        asyncio.run(run())
+        self.assertEqual(len(captured_cmds), 1)
+        cmd = captured_cmds[0]
+        self.assertIn("-ss", cmd)
+        ss_idx = cmd.index("-ss")
+        i_idx = cmd.index("-i")
+        self.assertLess(ss_idx, i_idx)
+        self.assertEqual(cmd[ss_idx + 1], "95.000")
+
+        # Verify StreamController.seek() + offset-aware status() & Stream Seeked alert
+        ctrl = StreamController(loop=None, channels_file="unused.json")
+        cid = -100555
+        ctrl.states[cid] = {"running": True, "paused": False}
+        ctrl.last_client[cid] = 1
+        ctrl.skip_flags[cid] = False
+        ctrl.manual_jump[cid] = False
+        ctrl._interrupt_events[cid] = asyncio.Event()
+        ctrl.active_jobs[cid] = SimpleNamespace(msg_id=42, file_name="Ep42.mkv", start_offset_sec=90.0)
+        ctrl.byte_streamers[cid] = _DummyStreamer(duration=300.0)
+        ctrl.hls_sessions[cid] = SimpleNamespace(
+            running=True,
+            current_job_published_sec=15.0,
+            interrupt_wait=lambda: None,
+        )
+        ctrl.playlist_managers[cid] = SimpleNamespace(status=lambda: {"channel_name": "Test"})
+        ctrl.playlist_players[cid] = SimpleNamespace(
+            status=lambda: {"current_index": 0, "playlist_size": 1},
+            get_current=lambda: 42,
+            set_current_by_id=lambda mid: mid == 42,
+            next=lambda: None,
+            previous=lambda: None,
+        )
+
+        st = ctrl.status(cid)
+        self.assertEqual(st["playback"]["start_offset_sec"], 90.0)
+        self.assertEqual(st["playback"]["elapsed_sec"], 105.0)
+        self.assertEqual(st["playback"]["remaining_sec"], 195.0)
+        self.assertEqual(st["stream"]["progress"], 35.0)
+
+        alerts_captured = []
+        with patch.object(sc_mod, "schedule_log_alert", lambda title, details, **kw: alerts_captured.append((title, dict(details), kw))):
+            target = ctrl.seek(cid, delta=30.0)
+        self.assertEqual(target, 135.0)
+        self.assertEqual(ctrl.pending_seek[cid], 135.0)
+        self.assertTrue(ctrl.manual_jump[cid])
+        self.assertTrue(ctrl._interrupt_events[cid].is_set())
+        self.assertEqual(alerts_captured[-1][0], "Stream Seeked")
+        self.assertEqual(alerts_captured[-1][1]["Playing File"], "Ep42.mkv")
+        self.assertIn("2:15", alerts_captured[-1][1]["Seek To"])
+
+    def test_seek_bytes_sent_aligns_with_seek_offset_and_ignores_probes(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                job = VideoSegmentJob(
+                    cid=-100555,
+                    msg_id=43,
+                    client=SimpleNamespace(),
+                    client_index=0,
+                    output_root=tmpdir,
+                    start_offset_sec=150.0,
+                )
+                job.duration = 300.0
+                job.file_size = 200 * 1024 * 1024
+                job.part_count = 200
+                job._refresh_seek_baseline()
+                job._start_time = asyncio.get_running_loop().time() - 2.0
+
+                # Probe traffic must not alter bytes_sent
+                job._probing = True
+                job.on_bytes_fed(1024 * 1024, byte_pos=1024 * 1024, req_start=0, req_sent=1024 * 1024)
+                job._probing = False
+                self.assertEqual(job._bytes_fed, 0)
+
+                # Small header/moov probes keep Size near estimated 50% baseline (100 MB)
+                job.on_bytes_fed(256 * 1024, byte_pos=256 * 1024, req_start=0, req_sent=256 * 1024)
+                job.on_bytes_fed(512 * 1024, byte_pos=200 * 1024 * 1024, req_start=199 * 1024 * 1024, req_sent=512 * 1024)
+                self.assertAlmostEqual(
+                    job.streamer._status["bytes_sent"],
+                    100 * 1024 * 1024 + 768 * 1024,
+                    delta=4096,
+                )
+
+                # Main sequential range at VBR offset 108 MB -> Size locks onto actual cursor
+                job.on_bytes_fed(
+                    2 * 1024 * 1024,
+                    byte_pos=110 * 1024 * 1024,
+                    req_start=108 * 1024 * 1024,
+                    req_sent=2 * 1024 * 1024,
+                )
+                self.assertEqual(job.streamer._status["bytes_sent"], 110 * 1024 * 1024)
+                self.assertEqual(job.streamer._status["current_part"], 110)
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from tgstream.handlers import status as status_mod
 class TestInteractiveJumpPicker(unittest.TestCase):
     def setUp(self):
         status_mod.jump_sessions.clear()
+        status_mod.seek_sessions.clear()
         status_mod.remote_intervals.clear()
         status_mod.remote_cover_cache.clear()
         status_mod.remote_panel_state.clear()
@@ -24,6 +25,8 @@ class TestInteractiveJumpPicker(unittest.TestCase):
     def tearDown(self):
         for k in list(status_mod.jump_sessions.keys()):
             status_mod._cleanup_jump_session(k)
+        for k in list(status_mod.seek_sessions.keys()):
+            status_mod._cleanup_seek_session(k)
         status_mod.remote_intervals.clear()
         for t in list(status_mod.remote_cover_tasks.values()):
             if t and not t.done():
@@ -950,6 +953,93 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             ppl_mod.panel_view_state.clear()
             ppl_mod.panel_logo_tasks.clear()
             ClientManager.channel_logos.clear()
+
+    def test_seek_cmd_control_buttons_and_jump_preview_start_at(self):
+        cid = -100777111
+        ctrl = status_mod.controller
+        orig_pms = ctrl.playlist_managers
+        orig_status = ctrl.status
+        orig_seek = ctrl.seek
+        orig_play_now = ctrl.play_now
+
+        seek_calls = []
+        play_calls = []
+        replies = []
+        edits = []
+
+        ctrl.playlist_managers = {
+            cid: SimpleNamespace(
+                channel_name="SeekBotCh",
+                playlist=[101, 102],
+                status=lambda: {"channel_name": "SeekBotCh", "state": "idle", "next_scan_in": 10},
+            )
+        }
+        ctrl.status = lambda _cid: {
+            "controller": {"running": True, "paused": False, "client_index": 0},
+            "stream": {"msg_id": 101, "file_name": "Ep101.mp4", "duration": 240.0, "progress": 25.0},
+            "playback": {"elapsed_sec": 60.0, "duration_sec": 240.0, "remaining_sec": 180.0},
+            "playlist": {"state": "idle", "next_scan_in": 10},
+            "player": {"current_index": 1, "playlist_size": 2, "current_id": 101, "next_id": 102},
+        }
+        ctrl.seek = lambda _cid, seconds=None, delta=None: (
+            seek_calls.append((_cid, seconds, delta)) or (60.0 + float(delta) if delta is not None else float(seconds or 0.0))
+        )
+        ctrl.play_now = lambda _cid, mid, start_at=0.0: (play_calls.append((_cid, mid, start_at)) or True)
+
+        async def _fake_reply(_msg, rich_msg, **_kw):
+            replies.append(rich_msg)
+
+        async def _fake_edit(_msg, rich_msg, reply_markup=None):
+            edits.append((rich_msg, reply_markup))
+            return True
+
+        fake_msg = SimpleNamespace(chat=SimpleNamespace(id=5050), id=88, text="/seek 01:45")
+        fake_client = SimpleNamespace()
+        key = (5050, 88)
+
+        async def run():
+            with (
+                patch.object(status_mod, "reply_rich", AsyncMock(side_effect=_fake_reply)),
+                patch.object(status_mod, "safe_edit", AsyncMock(side_effect=_fake_edit)),
+            ):
+                await status_mod.seek_cmd.__wrapped__(fake_client, fake_msg)
+
+                btn_markup = status_mod.build_channel_buttons(cid, auto=False)
+                btn_cbs = [b.callback_data for row in btn_markup.inline_keyboard for b in row]
+                self.assertIn(f"remote_seek:{cid}:-30", btn_cbs)
+                self.assertIn(f"remote_seek:{cid}:30", btn_cbs)
+                self.assertIn(f"remote_seek_prompt:{cid}", btn_cbs)
+
+                cq_delta = SimpleNamespace(data=f"remote_seek:{cid}:30", message=fake_msg, answer=AsyncMock())
+                await status_mod.control_callback.__wrapped__(fake_client, cq_delta)
+
+                cq_prompt = SimpleNamespace(
+                    data=f"remote_seek_prompt:{cid}",
+                    message=fake_msg,
+                    from_user=SimpleNamespace(id=1, is_bot=False),
+                    answer=AsyncMock(),
+                )
+                await status_mod.control_callback.__wrapped__(fake_client, cq_prompt)
+                self.assertIn(key, status_mod.seek_sessions)
+
+                cq_abs = SimpleNamespace(data=f"remote_seek_abs:{cid}:120", message=fake_msg, answer=AsyncMock())
+                await status_mod.control_callback.__wrapped__(fake_client, cq_abs)
+                self.assertNotIn(key, status_mod.seek_sessions)
+
+                cq_jump_at = SimpleNamespace(data=f"remote_jump_play:{cid}:102:180", message=fake_msg, answer=AsyncMock())
+                await status_mod.control_callback.__wrapped__(fake_client, cq_jump_at)
+
+        try:
+            asyncio.run(run())
+            self.assertEqual(seek_calls, [(cid, 105.0, None), (cid, None, 30.0), (cid, 120.0, None)])
+            self.assertEqual(play_calls, [(cid, 102, 180.0)])
+            self.assertEqual(len(replies), 1)
+        finally:
+            status_mod._cleanup_seek_session(key)
+            ctrl.playlist_managers = orig_pms
+            ctrl.status = orig_status
+            ctrl.seek = orig_seek
+            ctrl.play_now = orig_play_now
 
 
 if __name__ == "__main__":
