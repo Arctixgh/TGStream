@@ -2,7 +2,7 @@ from pyrogram.enums import ButtonStyle
 
 from tgstream import handler_dict
 from tgstream.utils.button_build import ButtonBuilder
-from tgstream.utils.pro import new_task, event_handler, is_media
+from tgstream.utils.pro import delete_message, new_task, event_handler, is_media
 from tgstream.utils.rich_styles import CODE, CONCAT, H, MESSAGE, P, reply_rich
 
 
@@ -29,15 +29,7 @@ async def name_handler(client, message):
         )
         handler_dict[chat_id] = False
 
-        try:
-            await qm.delete()
-        except Exception:
-            pass
-
-        try:
-            await msg.delete()
-        except Exception:
-            pass
+        await delete_message(qm, msg)
 
     async def on_timeout():
         await reply_rich(
@@ -47,10 +39,7 @@ async def name_handler(client, message):
                 P("No response received. Try again."),
             ),
         )
-        try:
-            await qm.delete()
-        except Exception:
-            pass
+        await delete_message(qm)
 
     await event_handler(
         client,
@@ -89,10 +78,7 @@ async def upload_handler(client, message):
                 ),
             )
         handler_dict[chat_id] = False
-        try:
-            await msg.delete()
-        except Exception:
-            pass
+        await delete_message(msg)
 
     async def on_timeout():
         await reply_rich(
@@ -102,6 +88,7 @@ async def upload_handler(client, message):
                 P("No file was sent in time."),
             ),
         )
+        await delete_message(qm)
 
     await event_handler(
         client,

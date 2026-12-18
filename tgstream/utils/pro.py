@@ -1,20 +1,37 @@
 import asyncio
 from time import time
-from asyncio import sleep as asleep
+from asyncio import gather, sleep as asleep
 from pyrogram.file_id import FileId
 from traceback import format_exc
 from tgstream.logger import get_logger
 from tgstream.utils.rich_styles import FOOTER, MESSAGE, P, edit_rich
 from pyrogram import Client, enums, raw, filters
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
-from pyrogram.errors import MessageIdInvalid
-from pyrogram.errors import MessageNotModified
+from pyrogram.errors import MessageDeleteForbidden, MessageIdInvalid, MessageNotModified
+from pyrogram.types import Message
 from tgstream.helpers.tgstream_client import ClientManager
 from typing import Optional
 from functools import wraps
 
 
 LOGGER = get_logger("tgstream.utils.pro")
+
+
+async def delete_message(*args):
+    tasks = [msg.delete() for msg in args if isinstance(msg, Message)]
+    if not tasks:
+        return
+    results = await gather(*tasks, return_exceptions=True)
+    for result in results:
+        if isinstance(result, MessageDeleteForbidden):
+            continue
+        if isinstance(result, Exception):
+            LOGGER.error(str(result))
+
+
+async def auto_delete_message(*args, stime=90):
+    await asleep(stime)
+    await delete_message(*args)
 
 def is_media(message):
     return next((getattr(message, attr) for attr in ["document", "photo", "video", "audio", "voice", "video_note", "sticker", "animation"] if getattr(message, attr)), None)

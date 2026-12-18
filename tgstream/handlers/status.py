@@ -16,6 +16,7 @@ from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import (
     SetInterval,
+    delete_message,
     event_handler,
     format_seek_ts,
     get_thumb_download_target,
@@ -1543,12 +1544,6 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
             return
         raw_txt = (msg.text or "").strip()
 
-        async def delete_typed_message() -> None:
-            try:
-                await msg.delete()
-            except Exception:
-                pass
-
         cur_pm = controller.playlist_managers.get(cid)
         cur_pl = list(getattr(cur_pm, "playlist", []) or [])
 
@@ -1574,7 +1569,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                             rich, markup = _build_jump_picker(cid, req_page, rem_now)
                             await safe_edit(active["message"], rich, reply_markup=markup)
                             active["last_tick"] = monotonic()
-            await msg.delete()
+            await delete_message(msg)
             msg.stop_propagation()
             return
 
@@ -1589,13 +1584,13 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                         QUOTE(CONCAT("Track ", CODE(f"#{track_num}"), " is outside ", CODE(f"1..{len(cur_pl)}"), ".")),
                     ),
                 )
-                await delete_typed_message()
+                await delete_message(msg)
                 msg.stop_propagation()
                 return
             target = cur_pl[track_num - 1]
             target_page = (track_num - 1) // JUMP_PER_PAGE
             await _show_jump_preview(c, active["message"], key, cid, target, target_page)
-            await msg.delete()
+            await delete_message(msg)
             msg.stop_propagation()
             return
 
@@ -1615,11 +1610,11 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                             QUOTE(str(exc)),
                         ),
                     )
-                    await delete_typed_message()
+                    await delete_message(msg)
                     msg.stop_propagation()
                     return
                 await _execute_jump_play(c, active["message"], key, cid, sel_id, start_at=start_sec)
-                await msg.delete()
+                await delete_message(msg)
                 msg.stop_propagation()
                 return
 
@@ -1633,7 +1628,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                     P("Send a Msg ID (e.g. 245), a track number (#500), or a page (p 12)."),
                 ),
             )
-            await delete_typed_message()
+            await delete_message(msg)
             msg.stop_propagation()
             return
 
@@ -1645,13 +1640,13 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                     QUOTE(CONCAT("Message ", CODE(target), " was not found in the playlist for ", CODE(cid), ".")),
                 ),
             )
-            await delete_typed_message()
+            await delete_message(msg)
             msg.stop_propagation()
             return
 
         target_page = cur_pl.index(target) // JUMP_PER_PAGE
         await _show_jump_preview(c, active["message"], key, cid, target, target_page)
-        await msg.delete()
+        await delete_message(msg)
         msg.stop_propagation()
 
     async def typed_filter(_, __, event):
@@ -2247,12 +2242,6 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
             return
         raw_txt = (msg.text or "").strip()
 
-        async def delete_typed_message() -> None:
-            try:
-                await msg.delete()
-            except Exception:
-                pass
-
         st = controller.status(cid)
         pb = st.get("playback") or {}
         cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
@@ -2267,13 +2256,13 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
                     QUOTE(str(exc)),
                 ),
             )
-            await delete_typed_message()
+            await delete_message(msg)
             msg.stop_propagation()
             return
 
         _cleanup_seek_session(key)
         controller.seek(cid, seconds=target_sec)
-        await msg.delete()
+        await delete_message(msg)
         if active.get("was_auto") and cid in controller.playlist_managers:
             remote_intervals[key] = SetInterval(3, auto_update_remote, c, chat_id, msg_id, cid)
         auto = key in remote_intervals
@@ -2539,7 +2528,8 @@ async def log_callback(client, query: CallbackQuery):
     if data == "log_cb:close":
         _cleanup_message(chat_id, msg_id)
         await query.answer("Closed.")
-        return await query.message.delete()
+        await delete_message(query.message)
+        return
 
     if data == "log_cb:file":
         log_path = "log.txt"
@@ -2585,7 +2575,8 @@ async def status_callback(client, query: CallbackQuery):
 
     if data == "status_close":
         _cleanup_message(chat_id, msg_id)
-        return await query.message.delete()
+        await delete_message(query.message)
+        return
 
     if data == "status_refresh":
         auto = key in status_intervals
@@ -2612,7 +2603,8 @@ async def control_callback(client, query: CallbackQuery):
     # ── close ──────────────────────────────
     if data == "remote_close":
         _cleanup_message(chat_id, msg_id)
-        return await query.message.delete()
+        await delete_message(query.message)
+        return
 
     # ── dashboard ──────────────────────────
     if data == "remote_dashboard":
@@ -3092,7 +3084,8 @@ async def check_cmd(_, message: Message):
 async def check_callback(_, query: CallbackQuery):
     if query.data == "check_cb:close":
         await query.answer("Closed.")
-        return await query.message.delete()
+        await delete_message(query.message)
+        return
     if query.data == "check_cb:refresh" or query.data.startswith("check_cb:refresh:"):
         await query.answer("🔄 Checking channel membership…")
         target_cids: list[int] | None = None

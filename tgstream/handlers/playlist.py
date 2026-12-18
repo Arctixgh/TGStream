@@ -10,7 +10,7 @@ from pyrogram.types import (
 )
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button import Button
-from tgstream.utils.pro import SetInterval, new_task
+from tgstream.utils.pro import SetInterval, delete_message, new_task
 from tgstream.utils.rich_styles import (
     B,
     CELL,
@@ -422,7 +422,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
         await cq.answer("Panel closed.")
-        await cq.message.delete()
+        await delete_message(cq.message)
 
     elif action == "start":
         pm = require_pm()

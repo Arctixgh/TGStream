@@ -8,7 +8,7 @@ from pyrogram.errors import MessageNotModified
 
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button_build import ButtonBuilder
-from tgstream.utils.pro import new_task, SetInterval
+from tgstream.utils.pro import delete_message, new_task, SetInterval
 from tgstream.utils.rich_styles import (
     B,
     CELL,
@@ -170,4 +170,4 @@ async def close_load_handler(_: Client, query: CallbackQuery):
     if interval:
         interval.cancel()
     await query.answer("Closed.")
-    await query.message.delete()
+    await delete_message(query.message)
