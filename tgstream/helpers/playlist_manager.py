@@ -3,7 +3,7 @@ import json
 import os
 from traceback import format_exc
 from typing import AsyncGenerator, Dict, List, Optional
-from pyrogram.errors import FloodWait
+from pyrogram.errors import FloodWait, MessageIdInvalid
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
@@ -50,6 +50,8 @@ class PlaylistManager:
         self._next_scan_at: Optional[float] = None
         self._force_update_now = False
         self._saved_remaining: Optional[float] = None
+        
+        self._scan_count = 0
 
     async def start(self):
         loaded = self.load()
@@ -187,7 +189,56 @@ class PlaylistManager:
             return True
         LOGGER.warning(f"[{self.chat_id}] message_id={message_id} not found in playlist.")
         return False
+   
+    async def prune_dead_ids(self) -> int:
+        async with self._lock:
+            ids = list(self.playlist)
+            if not ids:
+                return 0
+            alive: set[int] = set()
+            try:
+                _, client = ClientManager.get_least_loaded()
+                for i in range(0, len(ids), 200):
+                    msgs = await client.get_messages(self.chat_id, ids[i:i + 200])
+                    if not isinstance(msgs, list):
+                        msgs = [msgs]
+                    alive.update(m.id for m in msgs if m and not getattr(m, "empty", False))
+            except Exception:
+                LOGGER.error(f"[{self.chat_id}] Prune check failed:\n{format_exc()}")
+                return 0
 
+            dead = [mid for mid in ids if mid not in alive]
+            if not dead:
+                return 0
+
+            dead_set = set(dead)
+            cur_id = self.playlist[self.current_index] if 0 <= self.current_index < len(self.playlist) else None
+            self.playlist = [mid for mid in self.playlist if mid not in dead_set]
+            if cur_id is not None and cur_id in self.playlist:
+                self.current_index = self.playlist.index(cur_id)
+            else:
+                self.current_index = max(0, min(self.current_index, len(self.playlist) - 1)) if self.playlist else 0
+            self.save()
+
+            LOGGER.info_debug(
+                f"[{self.chat_id}] Pruned {len(dead)} deleted video(s) from playlist",
+                chat_id=self.chat_id,
+                removed=len(dead),
+            )
+            schedule_log_alert(
+                "Deleted Videos Pruned",
+                [
+                    ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
+                    ("Removed", len(dead)),
+                    ("Dead IDs", ", ".join(str(d) for d in dead[:20]) + (" ..." if len(dead) > 20 else "")),
+                    ("Playlist Size", len(self.playlist)),
+                ],
+                level="WARNING",
+                key=f"pl_prune:{self.chat_id}",
+                cooldown=60.0,
+            )
+            return len(dead)
+    
     def status(self) -> Dict:
         if self._paused:
             state = "paused"
@@ -253,6 +304,9 @@ class PlaylistManager:
                 if self._force_update_now or not self._paused:
                     self._force_update_now = False
                     await self.update_playlist()
+                    self._scan_count += 1
+                    if self._scan_count % 6 == 0:
+                        await self.prune_dead_ids()
 
         except asyncio.CancelledError:
             pass

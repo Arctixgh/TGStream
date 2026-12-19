@@ -3,6 +3,7 @@ import json
 import os
 from time import time
 from typing import Dict, Iterable, List, Optional, Set
+from pyrogram.errors import MessageIdInvalid
 
 from tgstream.logger import get_logger
 from tgstream.helpers.alerts import schedule_log_alert
@@ -749,8 +750,8 @@ class StreamController:
                     or abs(float(getattr(current_job, "start_offset_sec", 0.0) or 0.0) - seek_sec) > 0.5
                 ):
                     await current_job.stop()
-                    current_job = None
-
+                    current_job = None                    
+                    
                 if current_job is None:
                     try:
                         current_job = await self._prepare_job(cid, msg_id, seek_sec=seek_sec)
@@ -769,7 +770,23 @@ class StreamController:
                             key=f"prepare:{cid}",
                             cooldown=120.0,
                         )
-                        player.next()
+                        removed = False
+                        if isinstance(e, MessageIdInvalid) or "MESSAGE_ID_INVALID" in str(e):
+                            removed = self.playlist_managers[cid].remove_id(msg_id)
+                            if removed:
+                                schedule_log_alert(
+                                    "Deleted Video Removed",
+                                    [
+                                        ("Channel", cid),
+                                        ("Msg ID", msg_id),
+                                        ("Source", "Playback hit unreadable message"),
+                                    ],
+                                    level="WARNING",
+                                    key=f"pl_dead_play:{cid}",
+                                    cooldown=30.0,
+                                )
+                        if not removed:
+                            player.next()
                         _record_failure(msg_id)
                         await asyncio.sleep(1.0)
                         continue
