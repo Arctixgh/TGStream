@@ -3,13 +3,13 @@ import os
 import shutil
 import time
 import uuid
+from contextlib import suppress
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 
 from pyrogram import Client
 
 from tgstream.helpers.byteStreamer import ByteStreamer
-from tgstream.utils.pro import is_media
 
 
 _PREVIEW_LOCKS: Dict[tuple[int, int, int], asyncio.Lock] = {}
@@ -18,6 +18,7 @@ _PREVIEW_CACHE_TTL_SEC = 30 * 60
 _PREVIEW_STREAMERS: Dict[int, ByteStreamer] = {}
 _PREVIEW_OWNED_STREAMERS: set[int] = set()
 _PREVIEW_STREAMER_LOCK = asyncio.Lock()
+_PREVIEW_CLEANER_TASK: Optional[asyncio.Task] = None
 
 
 class PreviewMediaSource:
@@ -48,6 +49,39 @@ def _cleanup_preview_cache() -> None:
                 path.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+async def _seek_preview_cache_cleaner(interval_seconds: float) -> None:
+    while True:
+        await asyncio.sleep(interval_seconds)
+        _cleanup_preview_cache()
+
+
+async def start_seek_preview_cache_cleaner(interval_seconds: Optional[float] = None) -> None:
+    global _PREVIEW_CLEANER_TASK
+    if _PREVIEW_CLEANER_TASK is not None and not _PREVIEW_CLEANER_TASK.done():
+        return
+
+    interval = (
+        max(1.0, float(_PREVIEW_CACHE_TTL_SEC))
+        if interval_seconds is None
+        else max(0.01, float(interval_seconds))
+    )
+    _PREVIEW_CLEANER_TASK = asyncio.create_task(
+        _seek_preview_cache_cleaner(interval),
+        name="seek-preview-cache-cleaner",
+    )
+
+
+async def stop_seek_preview_cache_cleaner() -> None:
+    global _PREVIEW_CLEANER_TASK
+    task = _PREVIEW_CLEANER_TASK
+    _PREVIEW_CLEANER_TASK = None
+    if task is None:
+        return
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
 
 
 async def clear_seek_preview_cache() -> None:

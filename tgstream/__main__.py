@@ -24,7 +24,11 @@ from tgstream.helpers.command_handlers import add_handlers, register_bot_command
 from tgstream.helpers.alerts import send_log_alert
 from tgstream.helpers.bootup import send_bootup_notification
 from tgstream.helpers.channel_setup import close_all_user_sessions
-from tgstream.helpers.seek_preview import clear_seek_preview_cache
+from tgstream.helpers.seek_preview import (
+    clear_seek_preview_cache,
+    start_seek_preview_cache_cleaner,
+    stop_seek_preview_cache_cleaner,
+)
 from tgstream.utils.pro import SetInterval
 
 
@@ -51,6 +55,8 @@ async def start_services() -> None:
         # 🔹 Web server
         loop.create_task(start_web_server())
         await asyncio.sleep(1.2)
+
+        await start_seek_preview_cache_cleaner()
         
         add_handlers()
         await register_bot_commands()
@@ -133,6 +139,7 @@ async def stop_services() -> None:
         except asyncio.TimeoutError:
             LOGGER.warning("Timed out stopping web server")
 
+        await stop_seek_preview_cache_cleaner()
         await clear_seek_preview_cache()
 
         try:

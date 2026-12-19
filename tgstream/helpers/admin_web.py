@@ -545,13 +545,6 @@ async def admin_channel_seek_preview(
             seek_seconds=seconds,
             client_index=worker_index,
         )
-        LOGGER.info_debug(
-            f"[{cid}] Seek preview created at {format_seek_ts(seconds)} for msg_id={active_msg_id}",
-            channel_id=cid,
-            message_id=active_msg_id,
-            seek_seconds=round(seconds, 3),
-            worker=worker_index,
-        )
         schedule_log_alert(
             "Seek Preview Created",
             [

@@ -190,7 +190,7 @@ def build_alert_rich(
             blocks.append(
                 DETAILS(
                     "Seek Preview",
-                    [PHOTO(preview_path, caption="Generated seek-preview frame")],
+                    [PHOTO(preview_path, caption="Seek preview snapshot")],
                     is_open=False,
                 )
             )
