@@ -1006,9 +1006,17 @@ class TestInteractiveJumpPicker(unittest.TestCase):
 
                 btn_markup = status_mod.build_channel_buttons(cid, auto=False)
                 btn_cbs = [b.callback_data for row in btn_markup.inline_keyboard for b in row]
+                self.assertIn(f"remote_pause:{cid}", btn_cbs)
+                self.assertNotIn(f"remote_resume:{cid}", btn_cbs)
                 self.assertIn(f"remote_seek:{cid}:-30", btn_cbs)
                 self.assertIn(f"remote_seek:{cid}:30", btn_cbs)
                 self.assertIn(f"remote_seek_prompt:{cid}", btn_cbs)
+
+                ctrl.states[cid] = {"paused": True}
+                paused_cbs = [b.callback_data for row in status_mod.build_channel_buttons(cid, auto=True).inline_keyboard for b in row]
+                self.assertIn(f"remote_resume:{cid}", paused_cbs)
+                self.assertNotIn(f"remote_pause:{cid}", paused_cbs)
+                ctrl.states.pop(cid, None)
 
                 cq_delta = SimpleNamespace(data=f"remote_seek:{cid}:30", message=fake_msg, answer=AsyncMock())
                 await status_mod.control_callback.__wrapped__(fake_client, cq_delta)

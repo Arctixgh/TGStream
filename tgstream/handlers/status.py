@@ -7,12 +7,13 @@ from time import monotonic
 from pyrogram import filters
 from pyrogram.enums import ButtonStyle
 from pyrogram.handlers import MessageHandler
-from pyrogram.types import Message, CallbackQuery
+from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from tgstream import controller, handler_dict, timezone
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.utils.button import Button
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import (
     SetInterval,
@@ -331,6 +332,11 @@ def build_dashboard() -> tuple[object, object]:
             btn.data_button(
                 f"{icon} {ch_name}  [{track}/{total}]",
                 f"remote_open:{cid}",
+                style=(
+                    ButtonStyle.SUCCESS
+                    if (ctrl and ctrl.get("running") and not ctrl.get("paused"))
+                    else (ButtonStyle.PRIMARY if (ctrl and ctrl.get("paused")) else None)
+                ),
             )
 
         rich = MESSAGE(
@@ -339,8 +345,8 @@ def build_dashboard() -> tuple[object, object]:
             TABLE("Channels Overview", rows, bordered=True, striped=True, compact=True),
         )
 
-    btn.data_button("📡 Status", "remote_status", "footer")
-    btn.data_button("✖ Close",  "remote_close",  "footer")
+    btn.data_button("📡 Status", "remote_status", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button("✖ Close", "remote_close", "footer", style=ButtonStyle.DANGER)
 
     return rich, btn.build_menu(1)
 
@@ -504,8 +510,16 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
 
 
 def build_channel_buttons(cid: int, auto: bool = False) -> object:
-    btn = ButtonBuilder()
+    states = getattr(controller, "states", None)
+    ctrl = states.get(cid) if isinstance(states, dict) else None
+    if ctrl is None and hasattr(controller, "status"):
+        try:
+            ctrl = (controller.status(cid) or {}).get("controller")
+        except Exception:
+            ctrl = None
+    is_paused = bool((ctrl or {}).get("paused"))
 
+    btn = ButtonBuilder()
     btn.data_button("🔄 Refresh", f"remote_refresh:{cid}", "header", style=ButtonStyle.PRIMARY)
     btn.data_button(
         "⏱ Auto ✅" if auto else "⏱ Auto",
@@ -514,21 +528,28 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
 
-    btn.data_button("▶️ Resume", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
-    btn.data_button("⏸ Pause", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)
+    if is_paused:
+        btn.data_button("▶️ Resume", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
+    else:
+        btn.data_button("⏸ Pause", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("⏮ Prev", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("⏭ Next", f"remote_next:{cid}", style=ButtonStyle.PRIMARY)
+
+    btn.new_row()
     btn.data_button("⏪ -30s", f"remote_seek:{cid}:-30", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏩ +30s", f"remote_seek:{cid}:30", style=ButtonStyle.PRIMARY)
     btn.data_button("⏱ Seek…", f"remote_seek_prompt:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏩ +30s", f"remote_seek:{cid}:30", style=ButtonStyle.PRIMARY)
+
+    btn.new_row()
     btn.data_button("🎯 Jump To", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
+
+    btn.new_row()
     btn.data_button("🔁 Restart", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("💥 Hard Reset", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
 
     btn.data_button("🏠 Dashboard", "remote_dashboard", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button("✖ Close", "remote_close", "footer", style=ButtonStyle.DANGER)
-
-    return btn.build_menu(2)
+    return btn.build_menu(3)
 
 
 def build_channel_page(
@@ -2211,7 +2232,7 @@ def _build_seek_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
     rich = MESSAGE(
         H("⏱ Seek Playback Position", size=2),
         TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
-        QUOTE("Type a timestamp (`05:30`, `1:10:00`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
+        QUOTE("Type a timestamp (`05:30`, `1:10:00`), seconds/units (`90`, `90s`, `2m`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
         FOOTER(f"Channel {cid} • Auto-cancels in {max(0, int(remaining))}s"),
     )
 
