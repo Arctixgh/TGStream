@@ -545,11 +545,17 @@ async def admin_channel_seek_preview(
             seek_seconds=seconds,
             client_index=worker_index,
         )
+        media = is_media(msg)
+        file_name = (
+            getattr(media, "file_name", None)
+            or f"video_{cid}_{active_msg_id}.mp4"
+        )
         schedule_log_alert(
             "Seek Preview Created",
             [
                 ("Channel", cid),
                 ("Msg ID", active_msg_id),
+                ("File", file_name),
                 ("Timestamp", format_seek_ts(seconds)),
                 ("Worker", f"#{worker_index}" if worker_index >= 0 else "Main/Helper"),
             ],

@@ -1,20 +1,33 @@
 import asyncio
+import logging
 import os
 import shutil
 import time
 import uuid
 from contextlib import suppress
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from pyrogram import Client
 
 from tgstream.helpers.byteStreamer import ByteStreamer
 
+log = logging.getLogger(__name__)
 
-_PREVIEW_LOCKS: Dict[tuple[int, int, int], asyncio.Lock] = {}
 _PREVIEW_CACHE_DIR = Path("hls") / "_seek_previews"
 _PREVIEW_CACHE_TTL_SEC = 30 * 60
+_PREVIEW_MEDIA_INFO_TTL_SEC = 10 * 60
+_PREVIEW_SEEK_BUCKET_SEC = 2
+_PREVIEW_MAX_CONCURRENT_FFMPEG = max(2, (os.cpu_count() or 2))
+
+_PREVIEW_LOCKS: Dict[tuple, asyncio.Lock] = {}
+_PREVIEW_LOCK_REFS: Dict[tuple, int] = {}
+_PREVIEW_LOCKS_GUARD = asyncio.Lock()
+
+_PREVIEW_MEDIA_INFO: Dict[Tuple[int, int], Tuple[float, object, dict]] = {}
+
+_PREVIEW_FFMPEG_SEM = asyncio.Semaphore(_PREVIEW_MAX_CONCURRENT_FFMPEG)
+
 _PREVIEW_STREAMERS: Dict[int, ByteStreamer] = {}
 _PREVIEW_OWNED_STREAMERS: set[int] = set()
 _PREVIEW_STREAMER_LOCK = asyncio.Lock()
@@ -32,7 +45,7 @@ class PreviewMediaSource:
         self._slot_event = asyncio.Event()
         self._slot_event.set()
 
-    async def wait_buffer_slot(self):
+    async def wait_buffer_slot(self) -> None:
         await self._slot_event.wait()
 
     def on_bytes_fed(self, count: int, **kwargs):
@@ -40,21 +53,24 @@ class PreviewMediaSource:
 
 
 def _cleanup_preview_cache() -> None:
-    now = time.time()
     if not _PREVIEW_CACHE_DIR.exists():
         return
+    now = time.time()
     for path in _PREVIEW_CACHE_DIR.glob("*.jpg"):
         try:
             if now - path.stat().st_mtime > _PREVIEW_CACHE_TTL_SEC:
                 path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        except OSError as exc:
+            log.debug("Could not remove preview %s: %s", path, exc)
 
 
 async def _seek_preview_cache_cleaner(interval_seconds: float) -> None:
     while True:
         await asyncio.sleep(interval_seconds)
-        _cleanup_preview_cache()
+        try:
+            _cleanup_preview_cache()
+        except Exception:
+            log.exception("Seek preview cache cleanup failed")
 
 
 async def start_seek_preview_cache_cleaner(interval_seconds: Optional[float] = None) -> None:
@@ -89,24 +105,34 @@ async def clear_seek_preview_cache() -> None:
         if _PREVIEW_CACHE_DIR.exists():
             shutil.rmtree(_PREVIEW_CACHE_DIR, ignore_errors=True)
         _PREVIEW_LOCKS.clear()
+        _PREVIEW_LOCK_REFS.clear()
+        _PREVIEW_MEDIA_INFO.clear()
 
-        streamers = [
-            streamer
-            for streamer in _PREVIEW_STREAMERS.values()
-            if id(streamer) in _PREVIEW_OWNED_STREAMERS
-        ]
-        _PREVIEW_STREAMERS.clear()
-        _PREVIEW_OWNED_STREAMERS.clear()
-        await asyncio.gather(*(streamer.stop() for streamer in streamers), return_exceptions=True)
+        async with _PREVIEW_STREAMER_LOCK:
+            streamers = [
+                streamer
+                for streamer in _PREVIEW_STREAMERS.values()
+                if id(streamer) in _PREVIEW_OWNED_STREAMERS
+            ]
+            _PREVIEW_STREAMERS.clear()
+            _PREVIEW_OWNED_STREAMERS.clear()
+
+        results = await asyncio.gather(
+            *(streamer.stop() for streamer in streamers), return_exceptions=True
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                log.warning("Failed to stop preview streamer: %s", result)
     except Exception:
-        pass
+        log.exception("Failed to clear seek preview cache")
 
 
-async def _get_preview_streamer(
-    client: Client,
-    client_index: int,
-) -> ByteStreamer:
+async def _get_preview_streamer(client: Client, client_index: int) -> ByteStreamer:
     pool_key = client_index if client_index >= 0 else id(client)
+
+    pooled = _PREVIEW_STREAMERS.get(pool_key)
+    if pooled is not None and getattr(pooled, "_running", False):
+        return pooled
 
     async with _PREVIEW_STREAMER_LOCK:
         if client_index >= 0:
@@ -128,6 +154,39 @@ async def _get_preview_streamer(
         return streamer
 
 
+async def _get_media_info(streamer: ByteStreamer, cid: int, msg_id: int):
+    key = (cid, msg_id)
+    now = time.monotonic()
+    cached = _PREVIEW_MEDIA_INFO.get(key)
+    if cached is not None and now - cached[0] < _PREVIEW_MEDIA_INFO_TTL_SEC:
+        return cached[1], cached[2]
+
+    file_id, metadata = await streamer.get_media_info(cid, msg_id)
+    _PREVIEW_MEDIA_INFO[key] = (now, file_id, metadata)
+    return file_id, metadata
+
+
+async def _acquire_preview_lock(key: tuple) -> asyncio.Lock:
+    async with _PREVIEW_LOCKS_GUARD:
+        lock = _PREVIEW_LOCKS.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _PREVIEW_LOCKS[key] = lock
+            _PREVIEW_LOCK_REFS[key] = 0
+        _PREVIEW_LOCK_REFS[key] += 1
+    return lock
+
+
+async def _release_preview_lock(key: tuple) -> None:
+    async with _PREVIEW_LOCKS_GUARD:
+        refs = _PREVIEW_LOCK_REFS.get(key, 1) - 1
+        if refs <= 0:
+            _PREVIEW_LOCK_REFS.pop(key, None)
+            _PREVIEW_LOCKS.pop(key, None)
+        else:
+            _PREVIEW_LOCK_REFS[key] = refs
+
+
 async def extract_seek_preview(
     client: Client,
     cid: int,
@@ -146,74 +205,107 @@ async def extract_seek_preview(
         await asyncio.wait_for(web_server.web_server_ready.wait(), timeout=5.0)
 
     seek_seconds = max(0.0, float(seek_seconds))
-    cache_key = (int(cid), int(msg_id), int(round(seek_seconds)))
+    bucket = _PREVIEW_SEEK_BUCKET_SEC
+    bucketed = int(seek_seconds // bucket) * bucket
+
     _PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    _cleanup_preview_cache()
-    output_path = _PREVIEW_CACHE_DIR / f"{cid}_{msg_id}_{cache_key[2]}.jpg"
+    output_path = _PREVIEW_CACHE_DIR / f"{cid}_{msg_id}_{bucketed}.jpg"
 
-    lock = _PREVIEW_LOCKS.setdefault(cache_key, asyncio.Lock())
-    async with lock:
-        if output_path.is_file() and output_path.stat().st_size > 0:
+    # Fast path: cache hit, no lock or Telegram access needed.
+    if output_path.is_file() and output_path.stat().st_size > 0:
+        with suppress(OSError):
             os.utime(output_path, None)
-            return output_path
+        return output_path
 
-        streamer = await _get_preview_streamer(client, client_index)
-        job_id = f"preview_{cid}_{msg_id}_{uuid.uuid4().hex}"
-        try:
-            file_id, metadata = await streamer.get_media_info(cid, msg_id)
-            file_size = int(getattr(file_id, "file_size", 0) or metadata.get("file_size", 0) or 0)
-            if file_size <= 0:
-                raise RuntimeError("Telegram returned an empty or unknown file size")
+    lock_key = (cid, msg_id, bucketed)
+    lock = await _acquire_preview_lock(lock_key)
+    try:
+        async with lock:
+            # Re-check after acquiring the lock in case another request just finished.
+            if output_path.is_file() and output_path.stat().st_size > 0:
+                with suppress(OSError):
+                    os.utime(output_path, None)
+                return output_path
 
-            duration = float(metadata.get("duration") or 0.0)
-            if duration > 0:
-                seek_seconds = max(0.0, min(seek_seconds, duration))
-
-            source = PreviewMediaSource(
-                streamer=streamer,
-                file_id=file_id,
-                file_size=file_size,
-                mime_type=metadata.get("mime_type") or "application/octet-stream",
-            )
-            web_server.register_media_source(job_id, source)
-            input_url = f"http://127.0.0.1:{web_server.ACTIVE_PORT}/_internal/media/{job_id}"
-            tmp_path = output_path.with_suffix(".part.jpg")
-
-            command = [
-                ffmpeg,
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-ss",
-                f"{seek_seconds:.3f}",
-                "-i",
-                input_url,
-                "-map",
-                "0:v:0",
-                "-frames:v",
-                "1",
-                "-q:v",
-                "2",
-                "-an",
-                "-y",
-                str(tmp_path),
-            ]
-
-            process = await asyncio.create_subprocess_exec(
-                *command,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
-            if process.returncode != 0:
-                raise RuntimeError(
-                    stderr.decode("utf-8", "replace").strip()
-                    or "FFmpeg frame extraction failed"
+            streamer = await _get_preview_streamer(client, client_index)
+            job_id = f"preview_{cid}_{msg_id}_{uuid.uuid4().hex}"
+            try:
+                file_id, metadata = await _get_media_info(streamer, cid, msg_id)
+                file_size = int(
+                    getattr(file_id, "file_size", 0) or metadata.get("file_size", 0) or 0
                 )
-            if not tmp_path.is_file() or tmp_path.stat().st_size <= 0:
-                raise RuntimeError("FFmpeg produced no preview frame")
+                if file_size <= 0:
+                    raise RuntimeError("Telegram returned an empty or unknown file size")
 
-            os.replace(tmp_path, output_path)
-            return output_path
-        finally:
-            web_server.unregister_media_source(job_id)
+                duration = float(metadata.get("duration") or 0.0)
+                target = float(bucketed)
+                if duration > 0:
+                    target = max(0.0, min(target, duration))
+
+                source = PreviewMediaSource(
+                    streamer=streamer,
+                    file_id=file_id,
+                    file_size=file_size,
+                    mime_type=metadata.get("mime_type") or "application/octet-stream",
+                )
+                web_server.register_media_source(job_id, source)
+                input_url = (
+                    f"http://127.0.0.1:{web_server.ACTIVE_PORT}/_internal/media/{job_id}"
+                )
+                tmp_path = output_path.with_name(output_path.stem + f".{uuid.uuid4().hex}.part.jpg")
+
+                command = [
+                    ffmpeg,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    f"{target:.3f}",
+                    "-skip_frame",
+                    "nokey",
+                    "-i",
+                    input_url,
+                    "-map",
+                    "0:v:0",
+                    "-frames:v",
+                    "1",
+                    "-q:v",
+                    "2",
+                    "-an",
+                    "-y",
+                    str(tmp_path),
+                ]
+
+                async with _PREVIEW_FFMPEG_SEM:
+                    process = await asyncio.create_subprocess_exec(
+                        *command,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    try:
+                        _, stderr = await asyncio.wait_for(
+                            process.communicate(), timeout=timeout
+                        )
+                    except asyncio.TimeoutError:
+                        with suppress(ProcessLookupError):
+                            process.kill()
+                        await process.wait()
+                        raise
+
+                if process.returncode != 0:
+                    raise RuntimeError(
+                        stderr.decode("utf-8", "replace").strip()
+                        or "FFmpeg frame extraction failed"
+                    )
+                if not tmp_path.is_file() or tmp_path.stat().st_size <= 0:
+                    raise RuntimeError("FFmpeg produced no preview frame")
+
+                os.replace(tmp_path, output_path)
+                return output_path
+            finally:
+                web_server.unregister_media_source(job_id)
+                with suppress(OSError):
+                    if "tmp_path" in locals():
+                        tmp_path.unlink(missing_ok=True)
+    finally:
+        await _release_preview_lock(lock_key)
