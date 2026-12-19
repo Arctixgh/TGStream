@@ -24,6 +24,7 @@ from tgstream.helpers.command_handlers import add_handlers, register_bot_command
 from tgstream.helpers.alerts import send_log_alert
 from tgstream.helpers.bootup import send_bootup_notification
 from tgstream.helpers.channel_setup import close_all_user_sessions
+from tgstream.helpers.seek_preview import clear_seek_preview_cache
 from tgstream.utils.pro import SetInterval
 
 
@@ -131,6 +132,8 @@ async def stop_services() -> None:
             await asyncio.wait_for(stop_web_server(), timeout=4)
         except asyncio.TimeoutError:
             LOGGER.warning("Timed out stopping web server")
+
+        await asyncio.to_thread(clear_seek_preview_cache)
 
         try:
             await asyncio.wait_for(ClientManager.stop(), timeout=10)

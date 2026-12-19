@@ -487,15 +487,17 @@ class HLSStreamSession:
         return True
 
     async def stop(self) -> None:
-        if not self.running:
-            return
+        was_running = self.running
         self.running = False
         self.paused = False
         self._resume_event.set()
         self._interrupt_event.set()
         self.latest_playlist = ""
         self.current_job_published_sec = 0.0
-        LOGGER.info(f"[{self.cid}] Stopping Live HLS session")
+        if was_running:
+            LOGGER.info(f"[{self.cid}] Stopping Live HLS session")
+        else:
+            LOGGER.info(f"[{self.cid}] Cleaning stopped Live HLS session")
         await self.cleanup()
 
     async def cleanup(self) -> None:

@@ -47,6 +47,15 @@ def _cleanup_preview_cache() -> None:
             pass
 
 
+def clear_seek_preview_cache() -> None:
+    try:
+        if _PREVIEW_CACHE_DIR.exists():
+            shutil.rmtree(_PREVIEW_CACHE_DIR, ignore_errors=True)
+        _PREVIEW_LOCKS.clear()
+    except Exception:
+        pass
+
+
 async def extract_seek_preview(
     client: Client,
     cid: int,
