@@ -70,6 +70,7 @@ remote_cover_tasks: dict = {} # (chat_id, msg_id) → asyncio.Task
 
 JUMP_TIMEOUT = 120
 JUMP_PER_PAGE = 12
+SEEK_TIMEOUT = 60
 
 
 # ──────────────────────────────────────────
@@ -2184,7 +2185,11 @@ def _cleanup_seek_session(key: tuple[int, int]) -> dict | None:
     return sess
 
 
-def _build_seek_prompt(cid: int):
+def _seek_remaining(sess: dict) -> int:
+    return max(0, int(sess["expires_at"] - monotonic()))
+
+
+def _build_seek_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
     st = controller.status(cid)
     pb = st.get("playback") or {}
     cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
@@ -2207,7 +2212,7 @@ def _build_seek_prompt(cid: int):
         H("⏱ Seek Playback Position", size=2),
         TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
         QUOTE("Type a timestamp (`05:30`, `1:10:00`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
-        FOOTER(f"Channel {cid} • Auto-cancels in 60s"),
+        FOOTER(f"Channel {cid} • Auto-cancels in {max(0, int(remaining))}s"),
     )
 
     btn = ButtonBuilder()
@@ -2221,6 +2226,49 @@ def _build_seek_prompt(cid: int):
             btn.data_button(f"{pct}% ({format_seek_ts(sec)})", f"remote_seek_abs:{cid}:{sec}", style=ButtonStyle.PRIMARY)
     btn.data_button("✖ Cancel", f"remote_seek_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
     return rich, btn.build_menu(b_cols=2, f_cols=1)
+
+
+async def _seek_watcher(key: tuple[int, int]) -> None:
+    try:
+        while True:
+            await asyncio.sleep(1.0)
+            sess = seek_sessions.get(key)
+            if not sess:
+                return
+            now = monotonic()
+            rem = int(sess["expires_at"] - now)
+            if rem <= 0:
+                break
+            if (now - sess.get("last_tick", 0.0)) < 5.0:
+                continue
+
+            async with sess["edit_lock"]:
+                if seek_sessions.get(key) is not sess:
+                    continue
+                rem_now = _seek_remaining(sess)
+                if rem_now <= 0:
+                    break
+                try:
+                    rich, markup = _build_seek_prompt(sess["cid"], rem_now)
+                    await safe_edit(sess["message"], rich, reply_markup=markup)
+                except Exception:
+                    pass
+                sess["last_tick"] = monotonic()
+
+        expired = _cleanup_seek_session(key)
+        if not expired:
+            return
+        cid = expired["cid"]
+        chat_id, msg_id = key
+        async with expired["edit_lock"]:
+            if expired.get("was_auto") and cid in controller.playlist_managers:
+                remote_intervals[key] = SetInterval(3, auto_update_remote, expired["client"], chat_id, msg_id, cid)
+            if cid in controller.playlist_managers:
+                await _edit_channel_page(expired["client"], expired["message"], cid, key in remote_intervals)
+    except asyncio.CancelledError:
+        return
+    except Exception:
+        _cleanup_seek_session(key)
 
 
 async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
@@ -2263,10 +2311,11 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
         _cleanup_seek_session(key)
         controller.seek(cid, seconds=target_sec)
         await delete_message(msg)
-        if active.get("was_auto") and cid in controller.playlist_managers:
-            remote_intervals[key] = SetInterval(3, auto_update_remote, c, chat_id, msg_id, cid)
-        auto = key in remote_intervals
-        await _edit_channel_page(c, active["message"], cid, auto)
+        async with active["edit_lock"]:
+            if active.get("was_auto") and cid in controller.playlist_managers:
+                remote_intervals[key] = SetInterval(3, auto_update_remote, c, chat_id, msg_id, cid)
+            auto = key in remote_intervals
+            await _edit_channel_page(c, active["message"], cid, auto)
         msg.stop_propagation()
 
     async def seek_filter(_, __, event):
@@ -2284,27 +2333,25 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
         msg_handler = MessageHandler(on_typed_seek, filters=filters.create(seek_filter))
         client.add_handler(msg_handler, group=-1)
 
-    async def expire_seek():
-        await asyncio.sleep(60.0)
-        expired = _cleanup_seek_session(key)
-        if not expired:
-            return
-        if expired.get("was_auto") and cid in controller.playlist_managers:
-            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
-        if cid in controller.playlist_managers:
-            await _edit_channel_page(client, expired["message"], cid, key in remote_intervals)
-
     sess = {
         "cid": cid,
         "was_auto": was_auto,
         "client": client,
         "message": query.message,
         "msg_handler": msg_handler,
-        "timeout_task": asyncio.create_task(expire_seek()),
+        "edit_lock": asyncio.Lock(),
+        "expires_at": monotonic() + SEEK_TIMEOUT,
+        "last_tick": monotonic(),
+        "timeout_task": None,
     }
     seek_sessions[key] = sess
-    rich, markup = _build_seek_prompt(cid)
-    await safe_edit(query.message, rich, reply_markup=markup)
+
+    async with sess["edit_lock"]:
+        rich, markup = _build_seek_prompt(cid, SEEK_TIMEOUT)
+        await safe_edit(query.message, rich, reply_markup=markup)
+        sess["last_tick"] = monotonic()
+
+    sess["timeout_task"] = asyncio.create_task(_seek_watcher(key))
 
 
 @new_task
