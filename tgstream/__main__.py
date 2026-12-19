@@ -133,7 +133,7 @@ async def stop_services() -> None:
         except asyncio.TimeoutError:
             LOGGER.warning("Timed out stopping web server")
 
-        await asyncio.to_thread(clear_seek_preview_cache)
+        await clear_seek_preview_cache()
 
         try:
             await asyncio.wait_for(ClientManager.stop(), timeout=10)

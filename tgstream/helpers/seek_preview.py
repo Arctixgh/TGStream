@@ -15,6 +15,9 @@ from tgstream.utils.pro import is_media
 _PREVIEW_LOCKS: Dict[tuple[int, int, int], asyncio.Lock] = {}
 _PREVIEW_CACHE_DIR = Path("hls") / "_seek_previews"
 _PREVIEW_CACHE_TTL_SEC = 30 * 60
+_PREVIEW_STREAMERS: Dict[int, ByteStreamer] = {}
+_PREVIEW_OWNED_STREAMERS: set[int] = set()
+_PREVIEW_STREAMER_LOCK = asyncio.Lock()
 
 
 class PreviewMediaSource:
@@ -47,13 +50,48 @@ def _cleanup_preview_cache() -> None:
             pass
 
 
-def clear_seek_preview_cache() -> None:
+async def clear_seek_preview_cache() -> None:
     try:
         if _PREVIEW_CACHE_DIR.exists():
             shutil.rmtree(_PREVIEW_CACHE_DIR, ignore_errors=True)
         _PREVIEW_LOCKS.clear()
+
+        streamers = [
+            streamer
+            for streamer in _PREVIEW_STREAMERS.values()
+            if id(streamer) in _PREVIEW_OWNED_STREAMERS
+        ]
+        _PREVIEW_STREAMERS.clear()
+        _PREVIEW_OWNED_STREAMERS.clear()
+        await asyncio.gather(*(streamer.stop() for streamer in streamers), return_exceptions=True)
     except Exception:
         pass
+
+
+async def _get_preview_streamer(
+    client: Client,
+    client_index: int,
+) -> ByteStreamer:
+    pool_key = client_index if client_index >= 0 else id(client)
+
+    async with _PREVIEW_STREAMER_LOCK:
+        if client_index >= 0:
+            existing = ByteStreamer._instances.get(client_index)
+            if existing is not None and getattr(existing, "_running", False):
+                _PREVIEW_STREAMERS[pool_key] = existing
+                _PREVIEW_OWNED_STREAMERS.discard(id(existing))
+                return existing
+
+        pooled = _PREVIEW_STREAMERS.get(pool_key)
+        if pooled is not None and getattr(pooled, "_running", False):
+            return pooled
+        if pooled is not None:
+            _PREVIEW_OWNED_STREAMERS.discard(id(pooled))
+
+        streamer = ByteStreamer(client, client_index=client_index, prewarm=False)
+        _PREVIEW_STREAMERS[pool_key] = streamer
+        _PREVIEW_OWNED_STREAMERS.add(id(streamer))
+        return streamer
 
 
 async def extract_seek_preview(
@@ -85,7 +123,7 @@ async def extract_seek_preview(
             os.utime(output_path, None)
             return output_path
 
-        streamer = ByteStreamer(client, client_index=client_index, prewarm=False)
+        streamer = await _get_preview_streamer(client, client_index)
         job_id = f"preview_{cid}_{msg_id}_{uuid.uuid4().hex}"
         try:
             file_id, metadata = await streamer.get_media_info(cid, msg_id)
@@ -145,4 +183,3 @@ async def extract_seek_preview(
             return output_path
         finally:
             web_server.unregister_media_source(job_id)
-            await streamer.stop()
