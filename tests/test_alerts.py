@@ -1,4 +1,6 @@
 import asyncio
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -70,6 +72,30 @@ class TestRemoteAlerts(unittest.TestCase):
                 controller.playlist_managers.pop(-100123, None)
             else:
                 controller.playlist_managers[-100123] = orig_pm
+
+    def test_build_alert_rich_includes_seek_preview_details(self):
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as preview:
+            preview.write(b"\xff\xd8\xff")
+            preview_path = preview.name
+
+        try:
+            rich = alerts.build_alert_rich(
+                "Seek Preview Created",
+                [("Channel", -100123), ("Msg ID", 45), ("Timestamp", "03:20")],
+                level="INFO",
+                preview_path=preview_path,
+            )
+            details = [
+                block
+                for block in rich.blocks
+                if isinstance(block, types.InputRichBlockDetails)
+            ]
+            self.assertEqual(len(details), 1)
+            self.assertTrue(rich.write())
+            self.assertIsInstance(details[0].blocks[0], types.InputRichBlockPhoto)
+        finally:
+            if os.path.exists(preview_path):
+                os.unlink(preview_path)
 
     def test_send_log_alert_targets_log_channel_and_respects_cooldown(self):
         Telegram.LOG_CHANNEL = -100999888

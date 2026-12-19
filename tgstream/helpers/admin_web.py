@@ -545,10 +545,53 @@ async def admin_channel_seek_preview(
             seek_seconds=seconds,
             client_index=worker_index,
         )
+        LOGGER.info_debug(
+            f"[{cid}] Seek preview created at {format_seek_ts(seconds)} for msg_id={active_msg_id}",
+            channel_id=cid,
+            message_id=active_msg_id,
+            seek_seconds=round(seconds, 3),
+            worker=worker_index,
+        )
+        schedule_log_alert(
+            "Seek Preview Created",
+            [
+                ("Channel", cid),
+                ("Msg ID", active_msg_id),
+                ("Timestamp", format_seek_ts(seconds)),
+                ("Worker", f"#{worker_index}" if worker_index >= 0 else "Main/Helper"),
+            ],
+            level="INFO",
+            key=f"seek_preview_created:{cid}:{active_msg_id}:{int(round(seconds))}",
+            cooldown=30.0,
+            preview_path=str(preview_path),
+        )
     except asyncio.TimeoutError:
+        schedule_log_alert(
+            "Seek Preview Timed Out",
+            [
+                ("Channel", cid),
+                ("Msg ID", active_msg_id),
+                ("Timestamp", format_seek_ts(seconds)),
+            ],
+            level="WARNING",
+            key=f"seek_preview_timeout:{cid}:{active_msg_id}",
+            cooldown=60.0,
+        )
         raise HTTPException(status_code=504, detail="Seek preview timed out")
     except Exception as e:
         LOGGER.warning(f"[{cid}] Seek preview failed at {seconds:.3f}s: {e}")
+        schedule_log_alert(
+            "Seek Preview Failed",
+            [
+                ("Channel", cid),
+                ("Msg ID", active_msg_id),
+                ("Timestamp", format_seek_ts(seconds)),
+                ("Error", str(e)[:140]),
+            ],
+            level="ERROR",
+            key=f"seek_preview_failed:{cid}:{active_msg_id}",
+            cooldown=60.0,
+        )
         raise HTTPException(status_code=503, detail=f"Seek preview unavailable: {e}")
 
     return FileResponse(

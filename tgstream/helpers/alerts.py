@@ -1,4 +1,5 @@
 import asyncio
+import os
 from datetime import datetime
 import re
 from time import monotonic
@@ -8,7 +9,21 @@ from tgstream import __title__, __version__, timezone
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
-from tgstream.utils.rich_styles import B, CODE, CONCAT, FOOTER, H, KV_ROW, MESSAGE, TABLE, TEXT_MENTION, URL, send_rich
+from tgstream.utils.rich_styles import (
+    B,
+    CODE,
+    CONCAT,
+    DETAILS,
+    FOOTER,
+    H,
+    KV_ROW,
+    MESSAGE,
+    PHOTO,
+    TABLE,
+    TEXT_MENTION,
+    URL,
+    send_rich,
+)
 
 LOGGER = get_logger("tgstream.alerts")
 
@@ -144,6 +159,7 @@ def build_alert_rich(
     title: str,
     details: Sequence[Tuple[str, object]],
     level: str = "WARNING",
+    preview_path: Optional[str] = None,
 ):
     lvl = level.upper()
     icon = _ALERT_ICONS.get(lvl, "📢")
@@ -164,11 +180,22 @@ def build_alert_rich(
         disp_label, disp_val = _enrich_alert_detail(label, val, hint_msg_id=hint_msg_id)
         rows.append(KV_ROW(disp_label, CODE(disp_val) if not hasattr(disp_val, "write") else disp_val))
 
-    return MESSAGE(
+    blocks = [
         H(f"{icon} {title}", size=2),
         TABLE(f"{__title__} Alert", rows, bordered=True, striped=True, compact=True),
-        FOOTER(_build_alert_footer()),
-    )
+    ]
+    if preview_path:
+        preview_path = str(preview_path)
+        if os.path.isfile(preview_path):
+            blocks.append(
+                DETAILS(
+                    "Seek Preview",
+                    [PHOTO(preview_path, caption="Generated seek-preview frame")],
+                    is_open=False,
+                )
+            )
+    blocks.append(FOOTER(_build_alert_footer()))
+    return MESSAGE(*blocks)
 
 
 async def _resolve_message_filename(cid: int, msg_id: int) -> str:
@@ -254,6 +281,7 @@ async def send_log_alert(
     key: Optional[str] = None,
     cooldown: float = 120.0,
     chat_id: Optional[int] = None,
+    preview_path: Optional[str] = None,
 ) -> bool:
     """Send a rich alert card to LOG_CHANNEL (falling back to OWNER_ID) with cooldown."""
     target = chat_id if chat_id is not None else _target_chat_id()
@@ -265,7 +293,12 @@ async def send_log_alert(
 
     try:
         resolved_details = await _enrich_track_switch_details(title, details)
-        rich_msg = build_alert_rich(title, resolved_details, level=level)
+        rich_msg = build_alert_rich(
+            title,
+            resolved_details,
+            level=level,
+            preview_path=preview_path,
+        )
         await send_rich(client, target, rich_msg)
         return True
     except Exception as e:
@@ -279,6 +312,7 @@ def schedule_log_alert(
     level: str = "WARNING",
     key: Optional[str] = None,
     cooldown: float = 120.0,
+    preview_path: Optional[str] = None,
 ) -> None:
     """Schedule send_log_alert in the background without blocking callers."""
     if not _target_chat_id() or not _pick_client():
@@ -288,7 +322,14 @@ def schedule_log_alert(
     except RuntimeError:
         return
     task = loop.create_task(
-        send_log_alert(title, details, level=level, key=key, cooldown=cooldown)
+        send_log_alert(
+            title,
+            details,
+            level=level,
+            key=key,
+            cooldown=cooldown,
+            preview_path=preview_path,
+        )
     )
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
