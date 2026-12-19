@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import html as html_lib
 import os
@@ -12,6 +13,7 @@ from tgstream import StartTime, __author__, __title__, __version__
 from tgstream.config import Telegram
 from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.helpers.seek_preview import extract_seek_preview
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
 from tgstream.utils.pro import format_seek_ts, get_thumb_download_target, is_media, parse_seek_spec
@@ -506,6 +508,57 @@ async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(re
         "seek_label": format_seek_ts(target_sec),
         "overview": _build_overview(),
     })
+
+
+@admin_router.get("/api/admin/channel/{cid}/seek-preview")
+async def admin_channel_seek_preview(
+    cid: int,
+    seconds: float,
+    msg_id: Optional[int] = None,
+    _: str = Depends(require_admin),
+):
+    if seconds < 0:
+        raise HTTPException(status_code=400, detail="Seek timestamp must be zero or greater")
+
+    controller = _ctrl()
+    st = controller.status(cid)
+    active_msg_id = int(msg_id or ((st.get("playback") or {}).get("msg_id") or 0))
+    if active_msg_id <= 0:
+        raise HTTPException(status_code=404, detail="No active video is available")
+
+    msg, dl_client = await _fetch_admin_channel_message(cid, active_msg_id)
+    if msg is None or dl_client is None:
+        raise HTTPException(status_code=404, detail="Video message not found")
+
+    try:
+        if ClientManager.multi_clients:
+            worker_index, worker_client = ClientManager.get_least_loaded()
+            preview_client = worker_client
+        else:
+            worker_index = -1
+            preview_client = dl_client
+
+        preview_path = await extract_seek_preview(
+            client=preview_client,
+            cid=cid,
+            msg_id=active_msg_id,
+            seek_seconds=seconds,
+            client_index=worker_index,
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Seek preview timed out")
+    except Exception as e:
+        LOGGER.warning(f"[{cid}] Seek preview failed at {seconds:.3f}s: {e}")
+        raise HTTPException(status_code=503, detail=f"Seek preview unavailable: {e}")
+
+    return FileResponse(
+        preview_path,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "public, max-age=1800",
+            "X-Seek-Preview-Timestamp": f"{seconds:.3f}",
+        },
+    )
 
 
 @admin_router.post("/api/admin/channel/{cid}/playlist/{action}")

@@ -423,6 +423,20 @@
       box-shadow: var(--shadow); pointer-events: none; opacity: 0;
       transition: opacity 0.12s ease; white-space: nowrap; z-index: 4;
     }
+    .seek-preview {
+      position: absolute; bottom: 38px; left: 50%; width: 180px; height: 102px;
+      transform: translateX(-50%); border-radius: 10px; overflow: hidden;
+      background: var(--surface-solid, #111); border: 1px solid var(--border-hi);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); pointer-events: none;
+      opacity: 0; transition: opacity 0.12s ease; z-index: 8;
+    }
+    .progress-track.dragging .seek-preview,
+    .progress-track.previewing .seek-preview { opacity: 1; }
+    .seek-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .seek-preview-loading {
+      position: absolute; inset: 0; display: grid; place-items: center;
+      font-size: 0.72rem; color: var(--muted); background: rgba(10, 14, 24, 0.78);
+    }
     .progress-track.dragging .seek-bubble { opacity: 1; }
     .seek-row { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; align-items: center; }
     .seek-row input { width: 0; flex: 1 1 110px; min-width: 0; }
@@ -1658,10 +1672,14 @@
                 <span class="seek-cd-pill" data-slot="seek-cd"></span>
                 <span data-slot="time-dur">—</span>
               </div>
-              <div class="progress-track" data-slot="progress-track" onpointerdown="startSeekDrag(event, ${ch.cid})" title="Drag or click to seek">
+              <div class="progress-track" data-slot="progress-track" onpointerdown="startSeekDrag(event, ${ch.cid})" onpointermove="previewSeekHover(event, ${ch.cid})" onpointerleave="hideSeekPreview(this)" title="Drag or click to seek">
                 <div class="progress-fill" data-slot="progress" style="width:0%"></div>
                 <div class="seek-thumb" data-slot="seek-thumb" style="left:0%"></div>
                 <div class="seek-bubble" data-slot="seek-bubble" style="left:0%">0:00</div>
+                <div class="seek-preview" data-slot="seek-preview">
+                  <div class="seek-preview-loading" data-slot="seek-preview-loading">Loading preview…</div>
+                  <img data-slot="seek-preview-img" alt="Seek preview" />
+                </div>
               </div>
 
               <div class="btn-grid-3" data-slot="actions"></div>
@@ -2252,6 +2270,58 @@
       }
     }
 
+    let seekPreviewTimer = 0;
+    let seekPreviewRequest = 0;
+
+    function requestSeekPreview(track, cid, msgId, sec) {
+      if (!track || !cid || !msgId || sec < 0) return;
+      const preview = track.querySelector('[data-slot="seek-preview"]');
+      const loading = track.querySelector('[data-slot="seek-preview-loading"]');
+      const img = track.querySelector('[data-slot="seek-preview-img"]');
+      if (!preview || !loading || !img) return;
+
+      const rect = track.getBoundingClientRect();
+      const durSec = Number((track.closest("article.card")?.dataset?.duration) || 0);
+      const pct = durSec > 0 ? Math.max(0, Math.min(100, sec * 100 / durSec)) : 0;
+      preview.style.left = `${Math.max(90, Math.min(rect.width - 90, rect.width * pct / 100))}px`;
+      preview.style.transform = "translateX(-50%)";
+      loading.style.display = "grid";
+      loading.textContent = `Loading ${fmtDurSec(sec)}…`;
+      track.classList.add("previewing");
+
+      const requestId = ++seekPreviewRequest;
+      img.onload = () => {
+        if (requestId === seekPreviewRequest) loading.style.display = "none";
+      };
+      img.onerror = () => {
+        if (requestId === seekPreviewRequest) loading.textContent = "Preview unavailable";
+      };
+      img.src = `/api/admin/channel/${encodeURIComponent(cid)}/seek-preview?seconds=${encodeURIComponent(sec)}&msg_id=${encodeURIComponent(msgId)}&r=${requestId}`;
+    }
+
+    function previewSeekHover(ev, cid) {
+      if (activeSeekDrag) return;
+      const track = ev.currentTarget;
+      const card = track.closest("article.card");
+      const durSec = Number(card?.dataset?.duration || 0);
+      const msgId = Number(card?.dataset?.msgId || 0);
+      if (!durSec || !msgId) return;
+      const rect = track.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const pct = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const sec = Math.round(pct * durSec);
+      clearTimeout(seekPreviewTimer);
+      seekPreviewTimer = setTimeout(() => {
+        requestSeekPreview(track, cid, msgId, sec);
+      }, 320);
+    }
+
+    function hideSeekPreview(track) {
+      if (!track) return;
+      clearTimeout(seekPreviewTimer);
+      track.classList.remove("previewing");
+    }
+
     function applyDragVisual(drag, clientX) {
       const rect = drag.track.getBoundingClientRect();
       if (!rect || rect.width <= 0) return;
@@ -2268,6 +2338,10 @@
         drag.bubble.textContent = tsStr;
       }
       if (drag.elapEl) drag.elapEl.textContent = tsStr;
+      clearTimeout(seekPreviewTimer);
+      seekPreviewTimer = setTimeout(() => {
+        requestSeekPreview(drag.track, drag.cid, drag.msgId, drag.sec);
+      }, 320);
     }
 
     function startSeekDrag(ev, cid) {
@@ -2311,6 +2385,7 @@
       const drag = activeSeekDrag;
       activeSeekDrag = null;
       drag.track.classList.remove("dragging");
+      hideSeekPreview(drag.track);
       if (drag.track.releasePointerCapture && drag.pointerId !== undefined) {
         try { drag.track.releasePointerCapture(drag.pointerId); } catch (_) {}
       }
@@ -2327,6 +2402,7 @@
     window.addEventListener("pointercancel", () => {
       if (!activeSeekDrag) return;
       activeSeekDrag.track.classList.remove("dragging");
+      hideSeekPreview(activeSeekDrag.track);
       activeSeekDrag = null;
       renderOverview();
     });
