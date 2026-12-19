@@ -6,7 +6,7 @@ import time
 import uuid
 from contextlib import suppress
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 
 from pyrogram import Client
 
@@ -16,15 +16,12 @@ log = logging.getLogger(__name__)
 
 _PREVIEW_CACHE_DIR = Path("hls") / "_seek_previews"
 _PREVIEW_CACHE_TTL_SEC = 30 * 60
-_PREVIEW_MEDIA_INFO_TTL_SEC = 10 * 60
 _PREVIEW_SEEK_BUCKET_SEC = 2
 _PREVIEW_MAX_CONCURRENT_FFMPEG = max(2, (os.cpu_count() or 2))
 
 _PREVIEW_LOCKS: Dict[tuple, asyncio.Lock] = {}
 _PREVIEW_LOCK_REFS: Dict[tuple, int] = {}
 _PREVIEW_LOCKS_GUARD = asyncio.Lock()
-
-_PREVIEW_MEDIA_INFO: Dict[Tuple[int, int], Tuple[float, object, dict]] = {}
 
 _PREVIEW_FFMPEG_SEM = asyncio.Semaphore(_PREVIEW_MAX_CONCURRENT_FFMPEG)
 
@@ -106,8 +103,6 @@ async def clear_seek_preview_cache() -> None:
             shutil.rmtree(_PREVIEW_CACHE_DIR, ignore_errors=True)
         _PREVIEW_LOCKS.clear()
         _PREVIEW_LOCK_REFS.clear()
-        _PREVIEW_MEDIA_INFO.clear()
-
         async with _PREVIEW_STREAMER_LOCK:
             streamers = [
                 streamer
@@ -155,15 +150,7 @@ async def _get_preview_streamer(client: Client, client_index: int) -> ByteStream
 
 
 async def _get_media_info(streamer: ByteStreamer, cid: int, msg_id: int):
-    key = (cid, msg_id)
-    now = time.monotonic()
-    cached = _PREVIEW_MEDIA_INFO.get(key)
-    if cached is not None and now - cached[0] < _PREVIEW_MEDIA_INFO_TTL_SEC:
-        return cached[1], cached[2]
-
-    file_id, metadata = await streamer.get_media_info(cid, msg_id)
-    _PREVIEW_MEDIA_INFO[key] = (now, file_id, metadata)
-    return file_id, metadata
+    return await streamer.get_media_info(cid, msg_id)
 
 
 async def _acquire_preview_lock(key: tuple) -> asyncio.Lock:
@@ -261,8 +248,6 @@ async def extract_seek_preview(
                     "error",
                     "-ss",
                     f"{target:.3f}",
-                    "-skip_frame",
-                    "nokey",
                     "-i",
                     input_url,
                     "-map",
