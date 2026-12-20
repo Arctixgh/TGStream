@@ -277,6 +277,7 @@ def _build_help_main_rich(role: str = "guest"):
         KV_ROW("/skip", "Skip current stream [channel_id]"),
         KV_ROW("/jump", "Jump to msg_id (/jump [cid] <msg_id>)"),
         KV_ROW("/seek", "Seek active stream (/seek [cid] <mm:ss | +30s | 50%>)"),
+        KV_ROW("/seekpreview", "Preview frame at seek time (/seekpreview [cid] <pos>)"),
         KV_ROW("/check", "Check if bots & workers are in channels (/access)"),
     ]
     if role == "owner":

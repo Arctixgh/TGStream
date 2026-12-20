@@ -36,6 +36,7 @@ from tgstream.handlers.status import (
     skip_cmd,
     jump_cmd,
     seek_cmd,
+    seekpreview_cmd,
     log_cmd,
     log_callback,
     addchannel_cmd,
@@ -95,6 +96,7 @@ class BotCommands:
     SkipCommand = "skip"
     JumpCommand = "jump"
     SeekCommand = "seek"
+    SeekPreviewCommand = "seekpreview"
     SpeedCommand = "speed"
     LoadCommand = "load"
     LogCommand = "log"
@@ -128,6 +130,7 @@ def add_handlers():
         "skip_main": (main, skip_cmd, BotCommands.SkipCommand, CustomFilters.authorized),
         "jump_main": (main, jump_cmd, BotCommands.JumpCommand, CustomFilters.authorized),
         "seek_main": (main, seek_cmd, BotCommands.SeekCommand, CustomFilters.authorized),
+        "seekpreview_main": (main, seekpreview_cmd, BotCommands.SeekPreviewCommand, CustomFilters.authorized),
         "addchannel_main": (main, addchannel_cmd, BotCommands.AddChannelCommand, CustomFilters.owner),
         "removechannel_main": (main, removechannel_cmd, BotCommands.RemoveChannelCommand, CustomFilters.owner),
         "check_main": (main, check_cmd, BotCommands.CheckCommand, CustomFilters.authorized),
@@ -222,6 +225,7 @@ async def register_bot_commands() -> None:
         types.BotCommand("skip", "Skip current video"),
         types.BotCommand("jump", "Jump to message ID"),
         types.BotCommand("seek", "Seek playback time [cid] <pos>"),
+        types.BotCommand("seekpreview", "Preview frame at seek time [cid] <pos>"),
         types.BotCommand("check", "Verify bots & workers in channels"),
     ]
 

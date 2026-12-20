@@ -12,11 +12,14 @@ from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from tgstream import controller, handler_dict, timezone
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
+from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.helpers.seek_preview import extract_seek_preview
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.utils.button import Button
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import (
     SetInterval,
+    clamp_seek_seconds,
     delete_message,
     event_handler,
     format_seek_ts,
@@ -542,6 +545,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
 
     btn.new_row()
     btn.data_button("🎯 Jump To", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button("🖼 Seek Preview", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
     btn.data_button("🔁 Restart", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
@@ -1353,6 +1357,13 @@ async def _fetch_video_preview(client, cid: int, target_id: int) -> dict:
     return meta
 
 
+_BOLD_DIGITS = str.maketrans("0123456789", "𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗")
+
+
+def _fmt_pct_btn(pct: int, sec: float) -> str:
+    return f"{str(pct).translate(_BOLD_DIGITS)}% • {format_seek_ts(sec)}"
+
+
 def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaining: int, include_photo: bool = True):
     pm = controller.playlist_managers.get(cid)
     ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
@@ -1379,26 +1390,28 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
     if not meta.get("found"):
         blocks.append(P(I("⚠️ Metadata/cover unavailable from Telegram; you can still attempt to play it.")))
     dur_sec = float(meta.get("duration_sec") or 0.0)
-    footer_hint = (
-        f"Tap ▶ Play It or type start time (e.g. 05:30 or 50%) • Timeout: {remaining}s"
+    hint_text = (
+        "Tap ▶ Play It or type a start time (`05:30`, `1:10:00`, `90`, `90s`, `2m`, or `50%`)."
         if dur_sec > 0
-        else f"Tap ▶ Play It or type start time (e.g. 05:30) • Timeout: {remaining}s"
+        else "Tap ▶ Play It or type a start time (`05:30`, `1:10:00`, `90`, `90s`, or `2m`)."
     )
-    blocks.append(FOOTER(footer_hint))
+    blocks.append(QUOTE(hint_text))
+    blocks.append(FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"))
 
     btn = ButtonBuilder()
     btn.data_button("▶ Play It", f"remote_jump_play:{cid}:{target_id}", style=ButtonStyle.SUCCESS)
     if dur_sec >= 30:
+        btn.new_row()
         for pct in (25, 50, 75):
             start_s = int(round(dur_sec * (pct / 100.0)))
             btn.data_button(
-                f"⏱ @{pct}% ({format_seek_ts(start_s)})",
+                _fmt_pct_btn(pct, start_s),
                 f"remote_jump_play:{cid}:{target_id}:{start_s}",
                 style=ButtonStyle.PRIMARY,
             )
     btn.data_button("⬅️ Back to IDs", f"remote_jump_page:{cid}:{page}", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
-    return MESSAGE(*blocks), btn.build_menu(b_cols=1 if dur_sec < 30 else 2, f_cols=2)
+    return MESSAGE(*blocks), btn.build_menu(b_cols=1 if dur_sec < 30 else 3, f_cols=2)
 
 
 async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, target_id: int, page: int) -> None:
@@ -1423,11 +1436,20 @@ async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, ta
     async with sess["edit_lock"]:
         if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
             return
+        pm = controller.playlist_managers.get(cid)
+        ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
+        load_rows = [
+            KV_ROW("Channel", ch_name),
+            KV_ROW("Message ID", CODE(target_id)),
+            KV_ROW("Status", CONCAT("⏳ ", B("Fetching cover & video details…"))),
+        ]
         await safe_edit(
             message,
             MESSAGE(
                 H(f"⏳ Loading Msg {target_id}…", size=2),
-                P("Fetching cover thumbnail and video details…"),
+                TABLE("Selected Track", load_rows, bordered=True, striped=True, compact=True),
+                QUOTE("Fetching cover thumbnail and video metadata from Telegram…"),
+                FOOTER(f"Channel {cid} | Msg #{target_id} | TG Stream Remote"),
             ),
             reply_markup=None,
         )
@@ -2178,6 +2200,300 @@ async def seek_cmd(_, message: Message):
     )
 
 
+def _pick_preview_client(fallback_client=None):
+    if ClientManager.multi_clients:
+        worker_index, worker_client = ClientManager.get_least_loaded()
+        return worker_client, worker_index
+    return (ClientManager.user or ClientManager.bot or fallback_client), -1
+
+
+def _format_seek_arg(seconds: float) -> str:
+    return f"{max(0.0, float(seconds)):.1f}".rstrip("0").rstrip(".") or "0"
+
+
+def _build_seek_preview_loading(
+    cid: int,
+    target_sec: float,
+    duration_sec: float,
+    msg_id: int,
+    file_name: str,
+    worker_index: int = -1,
+):
+    pm = controller.playlist_managers.get(cid)
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
+    seek_label = format_seek_ts(target_sec)
+    pos_label = (
+        f"{seek_label} / {format_seek_ts(duration_sec)}"
+        if duration_sec > 0
+        else seek_label
+    )
+    rows = [
+        KV_ROW("Channel", ch_name),
+        KV_ROW("Msg ID", CODE(msg_id)),
+        KV_ROW("Target Pos", CODE(pos_label)),
+        KV_ROW("File", CODE(fmt_name(file_name, 42))),
+        KV_ROW("Worker", CODE(f"#{worker_index}" if worker_index >= 0 else "Main/Helper")),
+        KV_ROW("Status", CONCAT("⏳ ", B("Extracting frame via FFmpeg…"))),
+    ]
+    return MESSAGE(
+        H("🖼 Generating Seek Preview…", size=2),
+        TABLE("Seek Preview", rows, bordered=True, striped=True, compact=True),
+        QUOTE("Fetching stream range and decoding the nearest keyframe. This usually takes a few seconds."),
+        FOOTER(f"Channel {cid} | Msg #{msg_id} | TG Stream Remote"),
+    )
+
+
+def _build_seek_preview_error(
+    cid: int,
+    title: str,
+    detail: str,
+    target_sec: float | None = None,
+    msg_id: int | None = None,
+):
+    pm = controller.playlist_managers.get(cid)
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
+    rows = [KV_ROW("Channel", ch_name)]
+    if msg_id:
+        rows.append(KV_ROW("Msg ID", CODE(msg_id)))
+    if target_sec is not None:
+        rows.append(KV_ROW("Target Pos", CODE(format_seek_ts(target_sec))))
+    footer = (
+        f"Channel {cid} | Msg #{msg_id} | TG Stream Remote"
+        if msg_id
+        else f"Channel {cid} | TG Stream Remote"
+    )
+    return MESSAGE(
+        H(title, size=2),
+        TABLE("Seek Preview", rows, bordered=True, striped=True, compact=True),
+        QUOTE(detail),
+        FOOTER(footer),
+    )
+
+
+async def _extract_preview_with_alerts(
+    preview_client,
+    worker_index: int,
+    cid: int,
+    active_msg_id: int,
+    target_sec: float,
+    file_name: str,
+):
+    try:
+        preview_path = await extract_seek_preview(
+            client=preview_client,
+            cid=cid,
+            msg_id=active_msg_id,
+            seek_seconds=target_sec,
+            client_index=worker_index,
+        )
+        schedule_log_alert(
+            "Seek Preview Created",
+            [
+                ("Channel", cid),
+                ("Msg ID", active_msg_id),
+                ("File", file_name),
+                ("Timestamp", format_seek_ts(target_sec)),
+                ("Worker", f"#{worker_index}" if worker_index >= 0 else "Main/Helper"),
+            ],
+            level="INFO",
+            key=f"seek_preview_created:{cid}:{active_msg_id}:{int(round(target_sec))}",
+            cooldown=30.0,
+            preview_path=str(preview_path),
+        )
+        return preview_path, None, None
+    except asyncio.TimeoutError:
+        schedule_log_alert(
+            "Seek Preview Timed Out",
+            [
+                ("Channel", cid),
+                ("Msg ID", active_msg_id),
+                ("Timestamp", format_seek_ts(target_sec)),
+            ],
+            level="WARNING",
+            key=f"seek_preview_timeout:{cid}:{active_msg_id}",
+            cooldown=60.0,
+        )
+        return None, "⏱ Seek Preview Timed Out", "Timed out while extracting the preview frame."
+    except Exception as exc:
+        schedule_log_alert(
+            "Seek Preview Failed",
+            [
+                ("Channel", cid),
+                ("Msg ID", active_msg_id),
+                ("Timestamp", format_seek_ts(target_sec)),
+                ("Error", str(exc)[:140]),
+            ],
+            level="ERROR",
+            key=f"seek_preview_failed:{cid}:{active_msg_id}",
+            cooldown=60.0,
+        )
+        return None, "❌ Seek Preview Failed", str(exc)
+
+
+def _build_seek_preview_card(
+    cid: int,
+    target_sec: float,
+    duration_sec: float,
+    msg_id: int,
+    file_name: str,
+    preview_path,
+    include_back: bool = False,
+    remaining: int | None = None,
+):
+    pm = controller.playlist_managers.get(cid)
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
+    seek_label = format_seek_ts(target_sec)
+    pos_label = (
+        f"{seek_label} / {format_seek_ts(duration_sec)}"
+        if duration_sec > 0
+        else seek_label
+    )
+    rows = [
+        KV_ROW("Channel", ch_name),
+        KV_ROW("Msg ID", CODE(msg_id)),
+        KV_ROW("Timestamp", CODE(pos_label)),
+        KV_ROW("File", CODE(fmt_name(file_name, 42))),
+    ]
+    caption = fmt_name(f"{file_name} @ {seek_label}", 64)
+    footer_text = (
+        f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"
+        if remaining is not None
+        else f"Channel {cid} | Msg #{msg_id} | TG Stream Remote"
+    )
+    rich = MESSAGE(
+        H("🖼 Seek Preview", size=2),
+        PHOTO(str(preview_path), caption=caption),
+        TABLE("Preview Details", rows, bordered=True, striped=True, compact=True),
+        FOOTER(footer_text),
+    )
+
+    btn = ButtonBuilder()
+    btn.data_button(
+        f"⏩ Seek to {seek_label}",
+        f"remote_seek_abs:{cid}:{_format_seek_arg(target_sec)}",
+        style=ButtonStyle.SUCCESS,
+    )
+    if include_back:
+        btn.data_button("🖼 New Preview", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+    else:
+        btn.data_button("✖ Dismiss", "remote_close", "footer", style=ButtonStyle.DANGER)
+    return rich, btn.build_menu(b_cols=2, f_cols=1)
+
+
+@new_task
+async def seekpreview_cmd(client, message: Message):
+    args = (message.text or "").split()
+    usage = "/seekpreview <channel_id> <mm:ss | +30s | -30s | 50%>"
+    if len(args) == 2:
+        cid = await _resolve_target_channel(message, None, usage)
+        raw_pos = args[1]
+    elif len(args) == 3:
+        cid = await _resolve_target_channel(message, args[1], usage)
+        raw_pos = args[2]
+    else:
+        return await reply_rich(
+            message,
+            MESSAGE(
+                H("❌ Invalid Usage", size=2),
+                PRE("/seekpreview <mm:ss | +30s | -30s | 50%>  or  /seekpreview <channel_id> <pos>", language="text"),
+                FOOTER("TG Stream Control"),
+            ),
+        )
+
+    if cid is None:
+        return
+
+    st = controller.status(cid)
+    pb = st.get("playback") or {}
+    stream = st.get("stream") or {}
+    player = st.get("player") or {}
+    cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+    duration_sec = float(pb.get("duration_sec") or 0.0)
+    active_msg_id = _status_channel_msg_id(stream, player)
+    if active_msg_id <= 0:
+        return await reply_rich(
+            message,
+            _build_seek_preview_error(
+                cid,
+                "❌ No Active Video",
+                f"No active video is available for channel {cid}.",
+            ),
+        )
+
+    try:
+        target_sec = parse_seek_spec(raw_pos, current_sec=cur_elapsed, duration_sec=duration_sec)
+    except (ValueError, KeyError) as exc:
+        return await reply_rich(
+            message,
+            _build_seek_preview_error(
+                cid,
+                "❌ Invalid Seek Target",
+                str(exc),
+                msg_id=active_msg_id,
+            ),
+        )
+
+    file_name = stream.get("file_name") or f"video_{cid}_{active_msg_id}.mp4"
+    preview_client, worker_index = _pick_preview_client(client)
+    status_msg = await reply_rich(
+        message,
+        _build_seek_preview_loading(
+            cid=cid,
+            target_sec=target_sec,
+            duration_sec=duration_sec,
+            msg_id=active_msg_id,
+            file_name=file_name,
+            worker_index=worker_index,
+        ),
+    )
+
+    if preview_client is None:
+        return await safe_edit(
+            status_msg,
+            _build_seek_preview_error(
+                cid,
+                "❌ Seek Preview Unavailable",
+                "No Telegram client is available to extract the preview frame.",
+                target_sec=target_sec,
+                msg_id=active_msg_id,
+            ),
+            reply_markup=None,
+        )
+
+    preview_path, err_title, err_detail = await _extract_preview_with_alerts(
+        preview_client=preview_client,
+        worker_index=worker_index,
+        cid=cid,
+        active_msg_id=active_msg_id,
+        target_sec=target_sec,
+        file_name=file_name,
+    )
+    if err_title:
+        return await safe_edit(
+            status_msg,
+            _build_seek_preview_error(
+                cid,
+                err_title,
+                err_detail,
+                target_sec=target_sec,
+                msg_id=active_msg_id,
+            ),
+            reply_markup=None,
+        )
+
+    rich, markup = _build_seek_preview_card(
+        cid=cid,
+        target_sec=target_sec,
+        duration_sec=duration_sec,
+        msg_id=active_msg_id,
+        file_name=file_name,
+        preview_path=preview_path,
+        include_back=False,
+    )
+    await safe_edit(status_msg, rich, reply_markup=markup)
+
+
 
 def _cleanup_seek_session(key: tuple[int, int]) -> dict | None:
     sess = seek_sessions.pop(key, None)
@@ -2249,6 +2565,45 @@ def _build_seek_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
     return rich, btn.build_menu(b_cols=2, f_cols=1)
 
 
+def _build_seek_preview_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
+    st = controller.status(cid)
+    pb = st.get("playback") or {}
+    cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+    duration_sec = float(pb.get("duration_sec") or 0.0)
+    stream = st.get("stream") or {}
+    pm = controller.playlist_managers.get(cid)
+    ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
+
+    pos_str = (
+        f"{format_seek_ts(cur_elapsed)} / {format_seek_ts(duration_sec)}"
+        if duration_sec > 0
+        else f"{format_seek_ts(cur_elapsed)} played"
+    )
+    rows = [
+        KV_ROW("Channel", ch_name),
+        KV_ROW("Current Pos", CODE(pos_str)),
+        KV_ROW("File", CODE(fmt_name(stream.get("file_name", "—"), 42))),
+    ]
+    rich = MESSAGE(
+        H("🖼 Seek Preview", size=2),
+        TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
+        QUOTE("Type a timestamp (`05:30`, `1:10:00`), seconds/units (`90`, `90s`, `2m`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
+        FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"),
+    )
+
+    btn = ButtonBuilder()
+    btn.data_button("📍 Current", f"remote_seek_preview_rel:{cid}:0", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏪ -30s", f"remote_seek_preview_rel:{cid}:-30", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏩ +30s", f"remote_seek_preview_rel:{cid}:30", style=ButtonStyle.PRIMARY)
+    btn.data_button("⏭ +2m", f"remote_seek_preview_rel:{cid}:120", style=ButtonStyle.PRIMARY)
+    if duration_sec >= 20:
+        for pct in (25, 50, 75):
+            sec = int(round(duration_sec * (pct / 100.0)))
+            btn.data_button(_fmt_pct_btn(pct, sec), f"remote_seek_preview_at:{cid}:{sec}", style=ButtonStyle.PRIMARY)
+    btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+    return rich, btn.build_menu(b_cols=2, f_cols=1)
+
+
 async def _seek_watcher(key: tuple[int, int]) -> None:
     try:
         while True:
@@ -2257,6 +2612,8 @@ async def _seek_watcher(key: tuple[int, int]) -> None:
             if not sess:
                 return
             now = monotonic()
+            if sess.get("loading"):
+                continue
             rem = int(sess["expires_at"] - now)
             if rem <= 0:
                 break
@@ -2264,13 +2621,31 @@ async def _seek_watcher(key: tuple[int, int]) -> None:
                 continue
 
             async with sess["edit_lock"]:
-                if seek_sessions.get(key) is not sess:
+                if seek_sessions.get(key) is not sess or sess.get("loading"):
                     continue
                 rem_now = _seek_remaining(sess)
                 if rem_now <= 0:
                     break
                 try:
-                    rich, markup = _build_seek_prompt(sess["cid"], rem_now)
+                    pdata = sess.get("preview_data")
+                    if pdata:
+                        rich, markup = _build_seek_preview_card(
+                            cid=sess["cid"],
+                            target_sec=pdata["target_sec"],
+                            duration_sec=pdata["duration_sec"],
+                            msg_id=pdata["msg_id"],
+                            file_name=pdata["file_name"],
+                            preview_path=pdata["photo_ref"],
+                            include_back=True,
+                            remaining=rem_now,
+                        )
+                    else:
+                        builder = (
+                            _build_seek_preview_prompt
+                            if sess.get("mode") == "preview"
+                            else _build_seek_prompt
+                        )
+                        rich, markup = builder(sess["cid"], rem_now)
                     await safe_edit(sess["message"], rich, reply_markup=markup)
                 except Exception:
                     pass
@@ -2369,6 +2744,196 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
 
     async with sess["edit_lock"]:
         rich, markup = _build_seek_prompt(cid, SEEK_TIMEOUT)
+        await safe_edit(query.message, rich, reply_markup=markup)
+        sess["last_tick"] = monotonic()
+
+    sess["timeout_task"] = asyncio.create_task(_seek_watcher(key))
+
+
+async def _execute_seek_preview(client, message: Message, key: tuple[int, int], cid: int, target_sec: float):
+    st = controller.status(cid)
+    pb = st.get("playback") or {}
+    stream = st.get("stream") or {}
+    player = st.get("player") or {}
+    duration_sec = float(pb.get("duration_sec") or 0.0)
+    active_msg_id = _status_channel_msg_id(stream, player)
+    sess = seek_sessions.get(key)
+    lock = sess["edit_lock"] if sess else asyncio.Lock()
+
+    if active_msg_id <= 0:
+        async with lock:
+            btn = ButtonBuilder()
+            btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", style=ButtonStyle.DANGER)
+            await safe_edit(
+                message,
+                _build_seek_preview_error(
+                    cid,
+                    "❌ No Active Video",
+                    f"No active video is available for channel {cid}.",
+                ),
+                reply_markup=btn.build_menu(1),
+            )
+        return
+
+    clamped_sec = clamp_seek_seconds(target_sec, duration_sec)
+    if sess:
+        sess["loading"] = True
+        sess["preview_data"] = None
+        sess["expires_at"] = monotonic() + SEEK_TIMEOUT
+
+    file_name = stream.get("file_name") or f"video_{cid}_{active_msg_id}.mp4"
+    preview_client, worker_index = _pick_preview_client(client)
+    async with lock:
+        await safe_edit(
+            message,
+            _build_seek_preview_loading(
+                cid=cid,
+                target_sec=clamped_sec,
+                duration_sec=duration_sec,
+                msg_id=active_msg_id,
+                file_name=file_name,
+                worker_index=worker_index,
+            ),
+            reply_markup=None,
+        )
+
+    if preview_client is None:
+        error_title = "❌ Seek Preview Unavailable"
+        error_quote = "No Telegram client is available to extract the preview frame."
+        preview_path = None
+    else:
+        preview_path, error_title, error_quote = await _extract_preview_with_alerts(
+            preview_client=preview_client,
+            worker_index=worker_index,
+            cid=cid,
+            active_msg_id=active_msg_id,
+            target_sec=clamped_sec,
+            file_name=file_name,
+        )
+
+    async with lock:
+        if error_title:
+            if sess:
+                sess["loading"] = False
+                sess["expires_at"] = monotonic() + SEEK_TIMEOUT
+                sess["last_tick"] = monotonic()
+            btn = ButtonBuilder()
+            btn.data_button("🖼 Try Another", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
+            btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", style=ButtonStyle.DANGER)
+            await safe_edit(
+                message,
+                _build_seek_preview_error(
+                    cid,
+                    error_title,
+                    error_quote,
+                    target_sec=clamped_sec,
+                    msg_id=active_msg_id,
+                ),
+                reply_markup=btn.build_menu(2),
+            )
+            return
+
+        rich, markup = _build_seek_preview_card(
+            cid=cid,
+            target_sec=clamped_sec,
+            duration_sec=duration_sec,
+            msg_id=active_msg_id,
+            file_name=file_name,
+            preview_path=preview_path,
+            include_back=True,
+            remaining=SEEK_TIMEOUT,
+        )
+        edited_msg = await safe_edit(message, rich, reply_markup=markup)
+        if sess:
+            uploaded_fid = _extract_uploaded_photo_file_id(edited_msg)
+            sess["preview_data"] = {
+                "target_sec": clamped_sec,
+                "duration_sec": duration_sec,
+                "msg_id": active_msg_id,
+                "file_name": file_name,
+                "photo_ref": uploaded_fid or str(preview_path),
+            }
+            sess["loading"] = False
+            sess["expires_at"] = monotonic() + SEEK_TIMEOUT
+            sess["last_tick"] = monotonic()
+
+
+async def handle_seek_preview_prompt(client, query: CallbackQuery, cid: int):
+    chat_id = query.message.chat.id
+    msg_id = query.message.id
+    key = (chat_id, msg_id)
+    _invalidate_remote_panel(key)
+    _cleanup_jump_session(key)
+    prev = _cleanup_seek_session(key)
+    was_auto = prev["was_auto"] if prev else (key in remote_intervals)
+    if key in remote_intervals:
+        _cancel_interval(remote_intervals, key)
+
+    user_id = query.from_user.id if (query.from_user and not query.from_user.is_bot) else None
+
+    async def on_typed_preview(c, msg: Message):
+        active = seek_sessions.get(key)
+        if not active:
+            return
+        raw_txt = (msg.text or "").strip()
+
+        st = controller.status(cid)
+        pb = st.get("playback") or {}
+        cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+        duration_sec = float(pb.get("duration_sec") or 0.0)
+        try:
+            target_sec = parse_seek_spec(raw_txt, current_sec=cur_elapsed, duration_sec=duration_sec)
+        except ValueError as exc:
+            await reply_rich(
+                msg,
+                MESSAGE(
+                    H("❌ Invalid Seek Timestamp", size=3),
+                    QUOTE(str(exc)),
+                ),
+            )
+            await delete_message(msg)
+            msg.stop_propagation()
+            return
+
+        await delete_message(msg)
+        try:
+            await _execute_seek_preview(c, active["message"], key, cid, target_sec)
+        finally:
+            msg.stop_propagation()
+
+    async def preview_filter(_, __, event):
+        if not seek_sessions.get(key):
+            return False
+        if not getattr(event, "text", None) or event.chat.id != chat_id:
+            return False
+        sender = event.from_user or event.sender_chat
+        if user_id and (not sender or sender.id != user_id):
+            return False
+        return True
+
+    msg_handler = None
+    if hasattr(client, "add_handler"):
+        msg_handler = MessageHandler(on_typed_preview, filters=filters.create(preview_filter))
+        client.add_handler(msg_handler, group=-1)
+
+    sess = {
+        "mode": "preview",
+        "loading": False,
+        "preview_data": None,
+        "cid": cid,
+        "was_auto": was_auto,
+        "client": client,
+        "message": query.message,
+        "msg_handler": msg_handler,
+        "edit_lock": asyncio.Lock(),
+        "expires_at": monotonic() + SEEK_TIMEOUT,
+        "last_tick": monotonic(),
+        "timeout_task": None,
+    }
+    seek_sessions[key] = sess
+
+    async with sess["edit_lock"]:
+        rich, markup = _build_seek_preview_prompt(cid, SEEK_TIMEOUT)
         await safe_edit(query.message, rich, reply_markup=markup)
         sess["last_tick"] = monotonic()
 
@@ -2755,6 +3320,29 @@ async def control_callback(client, query: CallbackQuery):
         return await handle_seek_prompt(client, query, cid)
 
     elif data.startswith("remote_seek_cancel:"):
+        cid = int(data.split(":")[1])
+        sess = _cleanup_seek_session(key)
+        if sess and sess.get("was_auto") and cid in controller.playlist_managers:
+            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
+        auto = key in remote_intervals
+        return await _edit_channel_page(client, query.message, cid, auto)
+
+    elif data.startswith("remote_seek_preview:"):
+        cid = int(data.split(":")[1])
+        return await handle_seek_preview_prompt(client, query, cid)
+
+    elif data.startswith("remote_seek_preview_at:"):
+        _, raw_cid, raw_sec = data.split(":")
+        return await _execute_seek_preview(client, query.message, key, int(raw_cid), float(raw_sec))
+
+    elif data.startswith("remote_seek_preview_rel:"):
+        _, raw_cid, raw_delta = data.split(":")
+        cid = int(raw_cid)
+        pb = (controller.status(cid).get("playback") or {})
+        cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+        return await _execute_seek_preview(client, query.message, key, cid, cur_elapsed + float(raw_delta))
+
+    elif data.startswith("remote_seek_preview_cancel:"):
         cid = int(data.split(":")[1])
         sess = _cleanup_seek_session(key)
         if sess and sess.get("was_auto") and cid in controller.playlist_managers:
