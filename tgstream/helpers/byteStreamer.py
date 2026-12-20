@@ -8,7 +8,11 @@ from pyrogram.session import Session, Auth
 from tgstream.logger import get_logger
 from tgstream.utils.pro import get_file_ids, FIleNotFound, is_media
 from tgstream.helpers.alerts import schedule_log_alert
-from tgstream.helpers.tgstream_client import ClientManager, USER_FLOOD_LOCKS
+from tgstream.helpers.tgstream_client import (
+    ClientManager,
+    USER_FLOOD_LOCKS,
+    _is_tg_conn_error,
+)
 
 LOGGER = get_logger("tgstream.byte_streamer")
 
@@ -469,6 +473,11 @@ class ByteStreamer:
                     tries += 1
                     if current_session is not None:
                         await self._reset_media_session(nonlocal_file["file_id"].dc_id, current_session)
+                    if _is_tg_conn_error(e):
+                        LOGGER.warning(
+                            f"Telegram connection error seq={seq_idx} offset={off}: "
+                            f"{type(e).__name__}: {e}"
+                        )
                     delay = min(0.5 * (2 ** min(tries - 1, 4)), 6.0)
                     if tries >= 3:
                         LOGGER.warning(

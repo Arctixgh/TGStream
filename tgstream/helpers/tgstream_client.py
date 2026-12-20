@@ -49,6 +49,23 @@ class FloodController:
 USER_FLOOD_LOCKS = defaultdict(FloodController)
 
 
+def _is_tg_conn_error(exc: Exception) -> bool:
+    if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
+        return True
+    msg = str(exc).lower()
+    return any(marker in msg for marker in (
+        "session is stopped",
+        "connection closed",
+        "connection reset",
+        "desynchronised",
+        "desynchronized",
+        "request timed out",
+        "broken pipe",
+        "not connected",
+        "client has not been started",
+    ))
+
+
 _BASE_KWARGS: Dict = dict(
     parse_mode=enums.ParseMode.HTML,
     workers=Telegram.WORKERS,
@@ -144,7 +161,7 @@ class ClientManager:
         app: Client,
         session_name: str,
     ) -> None:
-        """Start a client and recover a corrupted SQLite Pyrogram session once."""
+        """Start a client and recover SQLite or transient connection errors once."""
         try:
             await app.start()
             return
@@ -191,6 +208,21 @@ class ClientManager:
                             f"Could not remove stale session file {sess_file}: {remove_error}"
                         )
 
+            await app.start()
+
+        except Exception as e:
+            if not _is_tg_conn_error(e):
+                raise
+
+            LOGGER.warning(
+                f"Telegram connection error for {session_name}: {e}. "
+                "Restarting client..."
+            )
+            try:
+                await app.stop()
+            except Exception:
+                pass
+            await sleep(1)
             await app.start()
 
     @classmethod
