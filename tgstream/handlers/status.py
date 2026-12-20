@@ -532,11 +532,11 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
 
+    btn.data_button("⏮ Prev", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
     if is_paused:
         btn.data_button("▶️ Resume", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
     else:
         btn.data_button("⏸ Pause", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏮ Prev", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button("⏭ Next", f"remote_next:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
