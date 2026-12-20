@@ -33,6 +33,18 @@ class SegmentItem:
     job_id: str
 
 
+_BENIGN_FFMPEG_WARNINGS = (
+    "Error parsing Opus packet header",
+    "missing picture in access unit",
+    "non-existing PPS",
+    "non-existing SPS",
+    "pps_id",
+    "sps_id",
+    "log2_max_frame_num_minus4 out of range",
+    "no frame!",
+)
+
+
 class VideoSegmentJob:
     """
     Streams one Telegram video through an internal seekable HTTP range source
@@ -368,7 +380,7 @@ class VideoSegmentJob:
                     if line:
                         self._stderr_lines.append(line)
                         if not self.stopped:
-                            if "Error parsing Opus packet header" in line:
+                            if any(marker in line for marker in _BENIGN_FFMPEG_WARNINGS):
                                 LOGGER.debug(f"[{self.cid}] ffmpeg ({self.msg_id}): {line}")
                             else:
                                 LOGGER.warning(f"[{self.cid}] ffmpeg ({self.msg_id}): {line}")

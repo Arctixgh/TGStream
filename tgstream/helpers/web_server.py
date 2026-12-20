@@ -427,6 +427,15 @@ class _NoSignalServer(uvicorn.Server):
         yield
 
 
+def _can_bind_port(port: int, host: str = "0.0.0.0"):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+            return True, None
+        except OSError as exc:
+            return False, exc
+
+
 async def start_web_server():
     global _server, _server_task, ACTIVE_PORT
     _server_task = asyncio.current_task()
@@ -442,6 +451,10 @@ async def start_web_server():
             candidates.append(p)
 
     for port in candidates:
+        bindable, bind_err = _can_bind_port(port)
+        if not bindable:
+            LOGGER.warning(f"Port {port} unavailable ({bind_err}); trying next port...")
+            continue
         try:
             ACTIVE_PORT = port
             local_base, network_base = get_base_urls()

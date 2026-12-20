@@ -1031,7 +1031,7 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 self.assertIn(key, status_mod.seek_sessions)
                 self.assertGreater(status_mod._seek_remaining(status_mod.seek_sessions[key]), 0)
                 rich_42, _ = status_mod._build_seek_prompt(cid, remaining=42)
-                self.assertIn("Auto-cancels in 42s", str(rich_42))
+                self.assertIn("⏱ 42s", str(rich_42))
 
                 cq_abs = SimpleNamespace(data=f"remote_seek_abs:{cid}:120", message=fake_msg, answer=AsyncMock())
                 await status_mod.control_callback.__wrapped__(fake_client, cq_abs)

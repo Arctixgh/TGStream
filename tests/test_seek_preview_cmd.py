@@ -235,6 +235,127 @@ class SeekPreviewCommandTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_stale_edit_guard_skips_preview_after_cancel(self):
+        async def run():
+            fake_pm = SimpleNamespace(channel_name="Movies")
+            fake_status = {
+                "controller": {"running": True, "paused": False},
+                "stream": {"msg_id": 42, "file_name": "movie.mp4"},
+                "player": {"current_id": 42},
+                "playback": {"elapsed_sec": 60.0, "duration_sec": 300.0},
+            }
+            msg = SimpleNamespace(id=78, chat=SimpleNamespace(id=10))
+            client = SimpleNamespace(add_handler=MagicMock(), remove_handler=MagicMock())
+            gate = asyncio.Event()
+
+            async def slow_extract(**_kwargs):
+                await gate.wait()
+                return Path("hls/_seek_previews/-1001_42_90.jpg")
+
+            with (
+                patch.object(status_handler, "controller") as mock_ctrl,
+                patch.object(status_handler, "safe_edit", new=AsyncMock()) as mock_edit,
+                patch.object(status_handler, "extract_seek_preview", side_effect=slow_extract),
+                patch.object(status_handler, "_edit_channel_page", new=AsyncMock()) as mock_channel_page,
+                patch.object(status_handler, "schedule_log_alert"),
+                patch.object(ClientManager, "multi_clients", {0: SimpleNamespace(name="w0")}),
+                patch.object(ClientManager, "get_least_loaded", return_value=(0, SimpleNamespace(name="w0"))),
+            ):
+                mock_ctrl.playlist_managers = {-1001: fake_pm}
+                mock_ctrl.status.return_value = fake_status
+
+                q_open = SimpleNamespace(
+                    data="remote_seek_preview:-1001",
+                    message=msg,
+                    from_user=SimpleNamespace(id=1, is_bot=False),
+                    answer=AsyncMock(),
+                )
+                await status_handler.control_callback.__wrapped__(client, q_open)
+
+                q_rel = SimpleNamespace(
+                    data="remote_seek_preview_rel:-1001:30",
+                    message=msg,
+                    from_user=SimpleNamespace(id=1, is_bot=False),
+                    answer=AsyncMock(),
+                )
+                task = asyncio.create_task(status_handler.control_callback.__wrapped__(client, q_rel))
+                await asyncio.sleep(0.05)
+                edits_before_cancel = mock_edit.await_count
+
+                q_cancel = SimpleNamespace(
+                    data="remote_seek_preview_cancel:-1001",
+                    message=msg,
+                    from_user=SimpleNamespace(id=1, is_bot=False),
+                    answer=AsyncMock(),
+                )
+                await status_handler.control_callback.__wrapped__(client, q_cancel)
+                mock_channel_page.assert_awaited_once()
+
+                gate.set()
+                await task
+                self.assertEqual(mock_edit.await_count, edits_before_cancel)
+
+        asyncio.run(run())
+
+    def test_jump_preview_previews_selected_track(self):
+        async def run():
+            fake_pm = SimpleNamespace(channel_name="Movies")
+            fake_status = {
+                "controller": {"running": True, "paused": False},
+                "stream": {"msg_id": 42, "file_name": "active.mp4"},
+                "player": {"current_id": 42},
+                "playback": {"elapsed_sec": 60.0, "duration_sec": 300.0},
+            }
+            msg = SimpleNamespace(id=79, chat=SimpleNamespace(id=10))
+            client = SimpleNamespace(add_handler=MagicMock(), remove_handler=MagicMock())
+            status_handler.jump_sessions[(10, 79)] = {
+                "cid": -1001,
+                "was_auto": False,
+                "edit_lock": asyncio.Lock(),
+                "preview_meta": {"duration_sec": 200.0, "file_name": "selected_99.mp4"},
+                "version": 1,
+            }
+
+            with (
+                patch.object(status_handler, "controller") as mock_ctrl,
+                patch.object(status_handler, "safe_edit", new=AsyncMock()) as mock_edit,
+                patch.object(
+                    status_handler,
+                    "extract_seek_preview",
+                    new=AsyncMock(return_value=Path("hls/_seek_previews/-1001_99_100.jpg")),
+                ) as mock_extract,
+                patch.object(status_handler, "schedule_log_alert"),
+                patch.object(ClientManager, "multi_clients", {0: SimpleNamespace(name="w0")}),
+                patch.object(ClientManager, "get_least_loaded", return_value=(0, SimpleNamespace(name="w0"))),
+            ):
+                mock_ctrl.playlist_managers = {-1001: fake_pm}
+                mock_ctrl.status.return_value = fake_status
+
+                q_open = SimpleNamespace(
+                    data="remote_jump_preview:-1001:99:2",
+                    message=msg,
+                    from_user=SimpleNamespace(id=1, is_bot=False),
+                    answer=AsyncMock(),
+                )
+                await status_handler.control_callback.__wrapped__(client, q_open)
+                open_cbs = _collect_callbacks(mock_edit.await_args.kwargs["reply_markup"])
+                self.assertIn("remote_jump_sel:-1001:99:2", open_cbs)
+
+                q_at = SimpleNamespace(
+                    data="remote_seek_preview_at:-1001:100",
+                    message=msg,
+                    from_user=SimpleNamespace(id=1, is_bot=False),
+                    answer=AsyncMock(),
+                )
+                await status_handler.control_callback.__wrapped__(client, q_at)
+                self.assertEqual(mock_extract.await_args.kwargs["msg_id"], 99)
+                self.assertEqual(mock_extract.await_args.kwargs["seek_seconds"], 100.0)
+                card_cbs = _collect_callbacks(mock_edit.await_args.kwargs["reply_markup"])
+                self.assertIn("remote_jump_play:-1001:99:100", card_cbs)
+                self.assertIn("remote_jump_sel:-1001:99:2", card_cbs)
+
+        asyncio.run(run())
+
     def test_seekpreview_command_registered(self):
         self.assertEqual(command_handlers.BotCommands.SeekPreviewCommand, "seekpreview")
 

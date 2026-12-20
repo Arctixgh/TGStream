@@ -19,6 +19,7 @@ from tgstream.utils.button import Button
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import (
     SetInterval,
+    auto_delete_message,
     clamp_seek_seconds,
     delete_message,
     event_handler,
@@ -1400,6 +1401,7 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
 
     btn = ButtonBuilder()
     btn.data_button("▶ Play It", f"remote_jump_play:{cid}:{target_id}", style=ButtonStyle.SUCCESS)
+    btn.data_button("🖼 Seek Preview", f"remote_jump_preview:{cid}:{target_id}:{page}", style=ButtonStyle.PRIMARY)
     if dur_sec >= 30:
         btn.new_row()
         for pct in (25, 50, 75):
@@ -1411,7 +1413,7 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
             )
     btn.data_button("⬅️ Back to IDs", f"remote_jump_page:{cid}:{page}", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
-    return MESSAGE(*blocks), btn.build_menu(b_cols=1 if dur_sec < 30 else 3, f_cols=2)
+    return MESSAGE(*blocks), btn.build_menu(b_cols=2 if dur_sec < 30 else 3, f_cols=2)
 
 
 async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, target_id: int, page: int) -> None:
@@ -1647,13 +1649,15 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                 try:
                     start_sec = parse_seek_spec(ts_candidate, current_sec=0.0, duration_sec=dur_sec)
                 except ValueError as exc:
-                    await reply_rich(
+                    err_msg = await reply_rich(
                         msg,
                         MESSAGE(
                             H("❌ Invalid Start Timestamp", size=3),
                             QUOTE(str(exc)),
                         ),
                     )
+                    if err_msg is not None:
+                        asyncio.create_task(auto_delete_message(err_msg, stime=5))
                     await delete_message(msg)
                     msg.stop_propagation()
                     return
@@ -1665,13 +1669,15 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
         try:
             target = int(raw_txt)
         except (ValueError, AttributeError):
-            await reply_rich(
+            err_msg = await reply_rich(
                 msg,
                 MESSAGE(
                     H("❌ Invalid Input", size=3),
                     P("Send a Msg ID (e.g. 245), a track number (#500), or a page (p 12)."),
                 ),
             )
+            if err_msg is not None:
+                asyncio.create_task(auto_delete_message(err_msg, stime=5))
             await delete_message(msg)
             msg.stop_propagation()
             return
@@ -2339,6 +2345,7 @@ def _build_seek_preview_card(
     preview_path,
     include_back: bool = False,
     remaining: int | None = None,
+    jump_page: int | None = None,
 ):
     pm = controller.playlist_managers.get(cid)
     ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
@@ -2368,16 +2375,25 @@ def _build_seek_preview_card(
     )
 
     btn = ButtonBuilder()
-    btn.data_button(
-        f"⏩ Seek to {seek_label}",
-        f"remote_seek_abs:{cid}:{_format_seek_arg(target_sec)}",
-        style=ButtonStyle.SUCCESS,
-    )
-    if include_back:
-        btn.data_button("🖼 New Preview", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+    if jump_page is not None:
+        btn.data_button(
+            f"▶ Play from {seek_label}",
+            f"remote_jump_play:{cid}:{msg_id}:{_format_seek_arg(target_sec)}",
+            style=ButtonStyle.SUCCESS,
+        )
+        btn.data_button("🖼 New Preview", f"remote_jump_preview:{cid}:{msg_id}:{jump_page}", style=ButtonStyle.PRIMARY)
+        btn.data_button("⬅️ Back", f"remote_jump_sel:{cid}:{msg_id}:{jump_page}", "footer", style=ButtonStyle.DANGER)
     else:
-        btn.data_button("✖ Dismiss", "remote_close", "footer", style=ButtonStyle.DANGER)
+        btn.data_button(
+            f"⏩ Seek to {seek_label}",
+            f"remote_seek_abs:{cid}:{_format_seek_arg(target_sec)}",
+            style=ButtonStyle.SUCCESS,
+        )
+        if include_back:
+            btn.data_button("🖼 New Preview", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
+            btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+        else:
+            btn.data_button("✖ Dismiss", "remote_close", "footer", style=ButtonStyle.DANGER)
     return rich, btn.build_menu(b_cols=2, f_cols=1)
 
 
@@ -2499,6 +2515,7 @@ def _cleanup_seek_session(key: tuple[int, int]) -> dict | None:
     sess = seek_sessions.pop(key, None)
     if not sess:
         return None
+    sess["version"] = sess.get("version", 0) + 1
 
     msg_h = sess.get("msg_handler")
     client = sess.get("client")
@@ -2549,7 +2566,7 @@ def _build_seek_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
         H("⏱ Seek Playback Position", size=2),
         TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
         QUOTE("Type a timestamp (`05:30`, `1:10:00`), seconds/units (`90`, `90s`, `2m`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
-        FOOTER(f"Channel {cid} • Auto-cancels in {max(0, int(remaining))}s"),
+        FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"),
     )
 
     btn = ButtonBuilder()
@@ -2560,47 +2577,75 @@ def _build_seek_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
     if duration_sec >= 20:
         for pct in (25, 50, 75):
             sec = int(round(duration_sec * (pct / 100.0)))
-            btn.data_button(f"{pct}% ({format_seek_ts(sec)})", f"remote_seek_abs:{cid}:{sec}", style=ButtonStyle.PRIMARY)
-    btn.data_button("✖ Cancel", f"remote_seek_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+            btn.data_button(_fmt_pct_btn(pct, sec), f"remote_seek_abs:{cid}:{sec}", style=ButtonStyle.PRIMARY)
+    btn.data_button("⬅️ Control", f"remote_seek_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
     return rich, btn.build_menu(b_cols=2, f_cols=1)
 
 
-def _build_seek_preview_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
+def _build_seek_preview_prompt(
+    cid: int,
+    remaining: int = SEEK_TIMEOUT,
+    target_msg_id: int | None = None,
+    duration_override: float = 0.0,
+    file_name_override: str | None = None,
+    jump_page: int | None = None,
+):
     st = controller.status(cid)
     pb = st.get("playback") or {}
-    cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
-    duration_sec = float(pb.get("duration_sec") or 0.0)
     stream = st.get("stream") or {}
     pm = controller.playlist_managers.get(cid)
     ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
 
-    pos_str = (
-        f"{format_seek_ts(cur_elapsed)} / {format_seek_ts(duration_sec)}"
-        if duration_sec > 0
-        else f"{format_seek_ts(cur_elapsed)} played"
-    )
+    if target_msg_id is not None:
+        cur_elapsed = 0.0
+        duration_sec = float(duration_override or 0.0)
+        file_name = file_name_override or f"Msg #{target_msg_id}"
+        pos_str = format_seek_ts(duration_sec) if duration_sec > 0 else "Unknown duration"
+        table_title = f"Selected Track • Msg {target_msg_id}"
+        pos_label = "Duration"
+    else:
+        cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+        duration_sec = float(pb.get("duration_sec") or 0.0)
+        file_name = stream.get("file_name", "—")
+        pos_str = (
+            f"{format_seek_ts(cur_elapsed)} / {format_seek_ts(duration_sec)}"
+            if duration_sec > 0
+            else f"{format_seek_ts(cur_elapsed)} played"
+        )
+        table_title = "Active Track"
+        pos_label = "Current Pos"
+
     rows = [
         KV_ROW("Channel", ch_name),
-        KV_ROW("Current Pos", CODE(pos_str)),
-        KV_ROW("File", CODE(fmt_name(stream.get("file_name", "—"), 42))),
+        KV_ROW(pos_label, CODE(pos_str)),
+        KV_ROW("File", CODE(fmt_name(file_name, 42))),
     ]
     rich = MESSAGE(
         H("🖼 Seek Preview", size=2),
-        TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
+        TABLE(table_title, rows, bordered=True, striped=True, compact=True),
         QUOTE("Type a timestamp (`05:30`, `1:10:00`), seconds/units (`90`, `90s`, `2m`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
         FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"),
     )
 
     btn = ButtonBuilder()
-    btn.data_button("📍 Current", f"remote_seek_preview_rel:{cid}:0", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏪ -30s", f"remote_seek_preview_rel:{cid}:-30", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏩ +30s", f"remote_seek_preview_rel:{cid}:30", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏭ +2m", f"remote_seek_preview_rel:{cid}:120", style=ButtonStyle.PRIMARY)
+    if target_msg_id is not None:
+        btn.data_button("📍 0:00", f"remote_seek_preview_at:{cid}:0", style=ButtonStyle.PRIMARY)
+        btn.data_button("⏩ +30s", f"remote_seek_preview_at:{cid}:30", style=ButtonStyle.PRIMARY)
+        btn.data_button("⏭ +2m", f"remote_seek_preview_at:{cid}:120", style=ButtonStyle.PRIMARY)
+        btn.data_button("⏭ +5m", f"remote_seek_preview_at:{cid}:300", style=ButtonStyle.PRIMARY)
+    else:
+        btn.data_button("📍 Current", f"remote_seek_preview_rel:{cid}:0", style=ButtonStyle.PRIMARY)
+        btn.data_button("⏪ -30s", f"remote_seek_preview_rel:{cid}:-30", style=ButtonStyle.PRIMARY)
+        btn.data_button("⏩ +30s", f"remote_seek_preview_rel:{cid}:30", style=ButtonStyle.PRIMARY)
+        btn.data_button("⏭ +2m", f"remote_seek_preview_rel:{cid}:120", style=ButtonStyle.PRIMARY)
     if duration_sec >= 20:
         for pct in (25, 50, 75):
             sec = int(round(duration_sec * (pct / 100.0)))
             btn.data_button(_fmt_pct_btn(pct, sec), f"remote_seek_preview_at:{cid}:{sec}", style=ButtonStyle.PRIMARY)
-    btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
+    if jump_page is not None and target_msg_id is not None:
+        btn.data_button("⬅️ Back", f"remote_jump_sel:{cid}:{target_msg_id}:{jump_page}", "footer", style=ButtonStyle.DANGER)
+    else:
+        btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
     return rich, btn.build_menu(b_cols=2, f_cols=1)
 
 
@@ -2620,8 +2665,9 @@ async def _seek_watcher(key: tuple[int, int]) -> None:
             if (now - sess.get("last_tick", 0.0)) < 5.0:
                 continue
 
+            snap_ver = sess.get("version", 0)
             async with sess["edit_lock"]:
-                if seek_sessions.get(key) is not sess or sess.get("loading"):
+                if seek_sessions.get(key) is not sess or sess.get("version", 0) != snap_ver or sess.get("loading"):
                     continue
                 rem_now = _seek_remaining(sess)
                 if rem_now <= 0:
@@ -2638,14 +2684,19 @@ async def _seek_watcher(key: tuple[int, int]) -> None:
                             preview_path=pdata["photo_ref"],
                             include_back=True,
                             remaining=rem_now,
+                            jump_page=sess.get("jump_page"),
+                        )
+                    elif sess.get("mode") == "preview":
+                        rich, markup = _build_seek_preview_prompt(
+                            sess["cid"],
+                            rem_now,
+                            target_msg_id=sess.get("target_msg_id"),
+                            duration_override=sess.get("duration_override", 0.0),
+                            file_name_override=sess.get("file_name_override"),
+                            jump_page=sess.get("jump_page"),
                         )
                     else:
-                        builder = (
-                            _build_seek_preview_prompt
-                            if sess.get("mode") == "preview"
-                            else _build_seek_prompt
-                        )
-                        rich, markup = builder(sess["cid"], rem_now)
+                        rich, markup = _build_seek_prompt(sess["cid"], rem_now)
                     await safe_edit(sess["message"], rich, reply_markup=markup)
                 except Exception:
                     pass
@@ -2693,13 +2744,15 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
         try:
             target_sec = parse_seek_spec(raw_txt, current_sec=cur_elapsed, duration_sec=duration_sec)
         except ValueError as exc:
-            await reply_rich(
+            err_msg = await reply_rich(
                 msg,
                 MESSAGE(
                     H("❌ Invalid Seek Timestamp", size=3),
                     QUOTE(str(exc)),
                 ),
             )
+            if err_msg is not None:
+                asyncio.create_task(auto_delete_message(err_msg, stime=5))
             await delete_message(msg)
             msg.stop_propagation()
             return
@@ -2731,6 +2784,7 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
 
     sess = {
         "cid": cid,
+        "version": 0,
         "was_auto": was_auto,
         "client": client,
         "message": query.message,
@@ -2755,10 +2809,22 @@ async def _execute_seek_preview(client, message: Message, key: tuple[int, int], 
     pb = st.get("playback") or {}
     stream = st.get("stream") or {}
     player = st.get("player") or {}
-    duration_sec = float(pb.get("duration_sec") or 0.0)
-    active_msg_id = _status_channel_msg_id(stream, player)
     sess = seek_sessions.get(key)
     lock = sess["edit_lock"] if sess else asyncio.Lock()
+
+    if sess and sess.get("loading"):
+        return
+
+    target_mid_override = sess.get("target_msg_id") if sess else None
+    jump_page = sess.get("jump_page") if sess else None
+    if target_mid_override is not None:
+        active_msg_id = int(target_mid_override)
+        duration_sec = float(sess.get("duration_override") or 0.0)
+        file_name = sess.get("file_name_override") or f"video_{cid}_{active_msg_id}.mp4"
+    else:
+        duration_sec = float(pb.get("duration_sec") or 0.0)
+        active_msg_id = _status_channel_msg_id(stream, player)
+        file_name = stream.get("file_name") or f"video_{cid}_{active_msg_id}.mp4"
 
     if active_msg_id <= 0:
         async with lock:
@@ -2776,14 +2842,18 @@ async def _execute_seek_preview(client, message: Message, key: tuple[int, int], 
         return
 
     clamped_sec = clamp_seek_seconds(target_sec, duration_sec)
+    my_ver = None
     if sess:
+        sess["version"] = sess.get("version", 0) + 1
+        my_ver = sess["version"]
         sess["loading"] = True
         sess["preview_data"] = None
         sess["expires_at"] = monotonic() + SEEK_TIMEOUT
 
-    file_name = stream.get("file_name") or f"video_{cid}_{active_msg_id}.mp4"
     preview_client, worker_index = _pick_preview_client(client)
     async with lock:
+        if sess and (seek_sessions.get(key) is not sess or sess.get("version") != my_ver):
+            return
         await safe_edit(
             message,
             _build_seek_preview_loading(
@@ -2812,14 +2882,27 @@ async def _execute_seek_preview(client, message: Message, key: tuple[int, int], 
         )
 
     async with lock:
+        if sess and (seek_sessions.get(key) is not sess or sess.get("version") != my_ver):
+            return
         if error_title:
             if sess:
                 sess["loading"] = False
                 sess["expires_at"] = monotonic() + SEEK_TIMEOUT
                 sess["last_tick"] = monotonic()
             btn = ButtonBuilder()
-            btn.data_button("🖼 Try Another", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
-            btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", style=ButtonStyle.DANGER)
+            retry_cb = (
+                f"remote_jump_preview:{cid}:{active_msg_id}:{jump_page}"
+                if jump_page is not None
+                else f"remote_seek_preview:{cid}"
+            )
+            back_cb = (
+                f"remote_jump_sel:{cid}:{active_msg_id}:{jump_page}"
+                if jump_page is not None
+                else f"remote_seek_preview_cancel:{cid}"
+            )
+            back_lbl = "⬅️ Back" if jump_page is not None else "⬅️ Control"
+            btn.data_button("🖼 Try Another", retry_cb, style=ButtonStyle.PRIMARY)
+            btn.data_button(back_lbl, back_cb, style=ButtonStyle.DANGER)
             await safe_edit(
                 message,
                 _build_seek_preview_error(
@@ -2842,6 +2925,7 @@ async def _execute_seek_preview(client, message: Message, key: tuple[int, int], 
             preview_path=preview_path,
             include_back=True,
             remaining=SEEK_TIMEOUT,
+            jump_page=jump_page,
         )
         edited_msg = await safe_edit(message, rich, reply_markup=markup)
         if sess:
@@ -2858,14 +2942,33 @@ async def _execute_seek_preview(client, message: Message, key: tuple[int, int], 
             sess["last_tick"] = monotonic()
 
 
-async def handle_seek_preview_prompt(client, query: CallbackQuery, cid: int):
+async def handle_seek_preview_prompt(
+    client,
+    query: CallbackQuery,
+    cid: int,
+    target_msg_id: int | None = None,
+    jump_page: int | None = None,
+):
     chat_id = query.message.chat.id
     msg_id = query.message.id
     key = (chat_id, msg_id)
     _invalidate_remote_panel(key)
-    _cleanup_jump_session(key)
+
+    duration_override = 0.0
+    file_name_override = None
+    prev_jump = jump_sessions.get(key)
+    if target_msg_id is not None and prev_jump:
+        p_meta = prev_jump.get("preview_meta") or {}
+        duration_override = float(p_meta.get("duration_sec") or 0.0)
+        file_name_override = p_meta.get("file_name")
+
+    cleaned_jump = _cleanup_jump_session(key)
     prev = _cleanup_seek_session(key)
-    was_auto = prev["was_auto"] if prev else (key in remote_intervals)
+    was_auto = (
+        prev["was_auto"]
+        if prev
+        else (cleaned_jump["was_auto"] if cleaned_jump else (key in remote_intervals))
+    )
     if key in remote_intervals:
         _cancel_interval(remote_intervals, key)
 
@@ -2877,20 +2980,26 @@ async def handle_seek_preview_prompt(client, query: CallbackQuery, cid: int):
             return
         raw_txt = (msg.text or "").strip()
 
-        st = controller.status(cid)
-        pb = st.get("playback") or {}
-        cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
-        duration_sec = float(pb.get("duration_sec") or 0.0)
+        if active.get("target_msg_id") is not None:
+            cur_elapsed = 0.0
+            duration_sec = float(active.get("duration_override") or 0.0)
+        else:
+            st = controller.status(cid)
+            pb = st.get("playback") or {}
+            cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
+            duration_sec = float(pb.get("duration_sec") or 0.0)
         try:
             target_sec = parse_seek_spec(raw_txt, current_sec=cur_elapsed, duration_sec=duration_sec)
         except ValueError as exc:
-            await reply_rich(
+            err_msg = await reply_rich(
                 msg,
                 MESSAGE(
                     H("❌ Invalid Seek Timestamp", size=3),
                     QUOTE(str(exc)),
                 ),
             )
+            if err_msg is not None:
+                asyncio.create_task(auto_delete_message(err_msg, stime=5))
             await delete_message(msg)
             msg.stop_propagation()
             return
@@ -2918,8 +3027,13 @@ async def handle_seek_preview_prompt(client, query: CallbackQuery, cid: int):
 
     sess = {
         "mode": "preview",
+        "version": 0,
         "loading": False,
         "preview_data": None,
+        "target_msg_id": target_msg_id,
+        "duration_override": duration_override,
+        "file_name_override": file_name_override,
+        "jump_page": jump_page,
         "cid": cid,
         "was_auto": was_auto,
         "client": client,
@@ -2933,7 +3047,14 @@ async def handle_seek_preview_prompt(client, query: CallbackQuery, cid: int):
     seek_sessions[key] = sess
 
     async with sess["edit_lock"]:
-        rich, markup = _build_seek_preview_prompt(cid, SEEK_TIMEOUT)
+        rich, markup = _build_seek_preview_prompt(
+            cid,
+            SEEK_TIMEOUT,
+            target_msg_id=target_msg_id,
+            duration_override=duration_override,
+            file_name_override=file_name_override,
+            jump_page=jump_page,
+        )
         await safe_edit(query.message, rich, reply_markup=markup)
         sess["last_tick"] = monotonic()
 
@@ -3393,10 +3514,22 @@ async def control_callback(client, query: CallbackQuery):
 
     elif data.startswith("remote_jump_sel:"):
         _, raw_cid, raw_mid, raw_page = data.split(":")
+        _cleanup_seek_session(key)
         return await handle_jump_select(client, query, int(raw_cid), int(raw_mid), int(raw_page))
+
+    elif data.startswith("remote_jump_preview:"):
+        _, raw_cid, raw_mid, raw_page = data.split(":")
+        return await handle_seek_preview_prompt(
+            client,
+            query,
+            int(raw_cid),
+            target_msg_id=int(raw_mid),
+            jump_page=int(raw_page),
+        )
 
     elif data.startswith("remote_jump_play:"):
         parts = data.split(":")
+        _cleanup_seek_session(key)
         raw_cid, raw_mid = parts[1], parts[2]
         start_at = float(parts[3]) if len(parts) > 3 else 0.0
         return await handle_jump_play(client, query, int(raw_cid), int(raw_mid), start_at=start_at)
