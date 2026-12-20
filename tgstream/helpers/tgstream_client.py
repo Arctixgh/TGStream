@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import glob
 import os
+import sqlite3
 from asyncio import gather, sleep
+from collections import defaultdict
 from time import time
 from typing import AsyncGenerator, Dict, Iterable, List, Optional, Union
 
@@ -25,6 +28,25 @@ from tgstream.config import Telegram
 from tgstream.logger import get_logger
 
 LOGGER = get_logger("tgstream.client")
+
+
+class FloodController:
+    def __init__(self):
+        self.locked_until = 0.0
+
+    async def wait_if_locked(self):
+        now = time()
+        wait_time = self.locked_until - now
+        if wait_time > 0:
+            LOGGER.warning(f"User/worker rate limit active; pausing for {wait_time:.1f}s")
+            await sleep(wait_time)
+
+    def set_lock(self, wait_seconds: float):
+        unlock_time = time() + max(0.0, float(wait_seconds))
+        self.locked_until = max(self.locked_until, unlock_time)
+
+
+USER_FLOOD_LOCKS = defaultdict(FloodController)
 
 
 _BASE_KWARGS: Dict = dict(
@@ -117,6 +139,61 @@ class ClientManager:
         )
 
     @classmethod
+    async def _start_with_recovery(
+        cls,
+        app: Client,
+        session_name: str,
+    ) -> None:
+        """Start a client and recover a corrupted SQLite Pyrogram session once."""
+        try:
+            await app.start()
+            return
+        except sqlite3.OperationalError as e:
+            error_text = str(e).lower()
+            corrupt_markers = (
+                "no such table",
+                "database is locked",
+                "database disk image is malformed",
+                "database corruption",
+                "corrupt",
+                "malformed",
+                "unable to open database",
+            )
+            if not any(marker in error_text for marker in corrupt_markers):
+                raise
+
+            LOGGER.warning(
+                f"Corrupt SQLite session for {session_name}: {e}. "
+                "Clearing stale session files and retrying..."
+            )
+
+            storage = getattr(app, "storage", None)
+            if storage is not None:
+                close = getattr(storage, "close", None)
+                if close is not None:
+                    try:
+                        await close() if asyncio.iscoroutinefunction(close) else close()
+                    except Exception:
+                        pass
+
+            session_path = os.path.join(cls.SESSION_DIR, session_name)
+            for pattern in (
+                f"{session_path}.session*",
+                f"{session_path}-journal",
+                f"{session_path}-shm",
+                f"{session_path}-wal",
+            ):
+                for sess_file in glob.glob(pattern):
+                    try:
+                        os.remove(sess_file)
+                    except Exception as remove_error:
+                        LOGGER.warning(
+                            f"Could not remove stale session file {sess_file}: {remove_error}"
+                        )
+
+            await app.start()
+
+    @classmethod
     async def start(cls) -> None:
         async with cls._lock:
             if cls.bot:
@@ -132,7 +209,7 @@ class ClientManager:
                 **_BASE_KWARGS,
             )
 
-            await cls.bot.start()
+            await cls._start_with_recovery(cls.bot, "tgStream-Main")
             cls.BNAME = cls.bot.me.username
             cls.ID = int(Telegram.BOT_TOKEN.split(":", 1)[0])
 
@@ -147,7 +224,7 @@ class ClientManager:
                 Telegram.HELPER_BOT_TOKEN,
             )
 
-            await cls.helper.start()
+            await cls._start_with_recovery(cls.helper, "tgStream-Helper")
             cls.HNAME = cls.helper.me.username if cls.helper.me else "Unknown"
 
             LOGGER.info_debug(
@@ -177,7 +254,7 @@ class ClientManager:
                 **_BASE_KWARGS,
             )
 
-            await cls.user.start()
+            await cls._start_with_recovery(cls.user, "tgStream-User")
 
             LOGGER.info_debug(
                 "User client started",
@@ -194,8 +271,12 @@ class ClientManager:
 
         async def _start_one(cid: int, token: str) -> None:
             try:
+                await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
                 client = cls._make_live_client(f"tgStream-HBot{cid}", token, no_updates=True)
-                await client.start()
+                await cls._start_with_recovery(
+                    client,
+                    f"tgStream-HBot{cid}",
+                )
                 me = client.me
 
                 async with cls._lock:
@@ -211,7 +292,8 @@ class ClientManager:
 
             except FloodWait as e:
                 LOGGER.warning(f"[Worker {cid}] FloodWait {e.value}s — retrying once")
-                await sleep(e.value)
+                USER_FLOOD_LOCKS[f"worker:{cid}"].set_lock(e.value + 1)
+                await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
                 await _start_one(cid, token)
 
             except Exception as e:
@@ -268,6 +350,7 @@ class ClientManager:
             cls.client_dc_map.clear()
             cls.channel_membership.clear()
             cls.failed_workers.clear()
+            USER_FLOOD_LOCKS.clear()
 
             LOGGER.info_debug(
                 "All clients stopped",
@@ -302,6 +385,7 @@ class ClientManager:
 
         username = getattr(getattr(client, "me", None), "username", None)
         try:
+            await USER_FLOOD_LOCKS[f"client:{id(client)}"].wait_if_locked()
             cm = await asyncio.wait_for(client.get_chat_member(cid, "me"), timeout=10)
             st_raw = getattr(cm, "status", "member")
             st = str(getattr(st_raw, "name", st_raw)).lower()
@@ -335,8 +419,10 @@ class ClientManager:
                     "error": str(e),
                 }
         except FloodWait as e:
+            controller = USER_FLOOD_LOCKS[f"client:{id(client)}"]
+            controller.set_lock(e.value + 1)
             if e.value <= 8:
-                await sleep(e.value + 0.5)
+                await controller.wait_if_locked()
                 return await cls._probe_member(client, cid, label)
             return {
                 "label": label,

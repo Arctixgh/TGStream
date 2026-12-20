@@ -8,7 +8,7 @@ from pyrogram.session import Session, Auth
 from tgstream.logger import get_logger
 from tgstream.utils.pro import get_file_ids, FIleNotFound, is_media
 from tgstream.helpers.alerts import schedule_log_alert
-from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.helpers.tgstream_client import ClientManager, USER_FLOOD_LOCKS
 
 LOGGER = get_logger("tgstream.byte_streamer")
 
@@ -60,9 +60,21 @@ class ByteStreamer:
             "progress": round(min(progress, 100.0), 2)
         }
 
+    def _flood_key(self) -> str:
+        if self.client_index >= 0:
+            return f"worker:{self.client_index}"
+        return f"client:{id(self.client)}"
+
     async def get_media_info(self, cid: int, mid: int) -> Tuple[FileId, dict]:
         """Fetch FileId and metadata in a single get_messages RPC."""
-        msg = await self.client.get_messages(int(cid), int(mid))
+        controller = USER_FLOOD_LOCKS[self._flood_key()]
+        await controller.wait_if_locked()
+        try:
+            msg = await self.client.get_messages(int(cid), int(mid))
+        except FloodWait as e:
+            controller.set_lock(e.value + 1)
+            await controller.wait_if_locked()
+            msg = await self.client.get_messages(int(cid), int(mid))
         if not msg or msg.empty:
             raise FIleNotFound("Message not found or empty")
 
@@ -384,9 +396,12 @@ class ByteStreamer:
 
         async def fetch(seq_idx: int, off: int):
             tries = 0
+            flood_key = f"worker:{self.client_index}" if self.client_index >= 0 else f"client:{id(self.client)}"
+            cid, message_id = self._last_ref or (None, None)
             while tries < 8:
                 current_session: Optional[Session] = None
                 try:
+                    await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
                     current_session = await asyncio.wait_for(
                         self._get_media_session(nonlocal_file["file_id"]),
                         timeout=25,
@@ -410,6 +425,7 @@ class ByteStreamer:
                 except FloodWait as e:
                     tries += 1
                     LOGGER.warning(f"FloodWait ({e.value}s) fetching offset={off}")
+                    USER_FLOOD_LOCKS[flood_key].set_lock(e.value + 1)
                     if e.value >= 10:
                         schedule_log_alert(
                             "Worker FloodWait",
@@ -423,7 +439,7 @@ class ByteStreamer:
                             key=f"bs_flood:{self.client_index}",
                             cooldown=120.0,
                         )
-                    await asyncio.sleep(e.value + 1)
+                    await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
                 except FileReferenceExpired:
                     tries += 1
                     LOGGER.warning(f"FileReferenceExpired at seq={seq_idx} offset={off}; refreshing file_id")

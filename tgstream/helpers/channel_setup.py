@@ -15,7 +15,7 @@ from pyrogram import Client, raw, types, utils
 from pyrogram.errors import FloodWait, PasswordHashInvalid, SessionPasswordNeeded
 
 from tgstream.config import Telegram
-from tgstream.helpers.tgstream_client import ClientManager, TokenParser
+from tgstream.helpers.tgstream_client import ClientManager, TokenParser, USER_FLOOD_LOCKS
 from tgstream.logger import get_logger
 from tgstream.utils.qr_svg import render_qr_svg
 from tgstream.utils.rich_styles import (
@@ -853,6 +853,9 @@ async def add_workers_to_channel(
             "error": None,
         }
         try:
+            flood_key = f"channel-action:{item['key']}"
+            await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
+
             # Resolve missing username / id via Bot API getMe
             if not item["username"] or not item["bot_id"]:
                 info = await resolve_bot_token_info(item["token"])
@@ -877,8 +880,9 @@ async def add_workers_to_channel(
                     )
                     break
                 except FloodWait as fw:
+                    USER_FLOOD_LOCKS[flood_key].set_lock(fw.value + 1)
                     if fw.value <= 15 and attempt == 0:
-                        await asyncio.sleep(fw.value + 0.5)
+                        await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
                         continue
                     raise
 

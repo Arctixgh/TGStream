@@ -1,4 +1,7 @@
-from pyrogram import filters, types
+import random
+
+from pyrogram import Client, filters, types
+from pyrogram.types import Message
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 
 from tgstream.handlers.start import (
@@ -51,11 +54,32 @@ from tgstream.handlers.load import (
 )
 
 from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.config import Telegram
 from tgstream.logger import get_logger
 from tgstream.utils.filter_code import CustomFilters
 
 LOGGER = get_logger("tgstream.commands")
 
+
+REACTIONS = [
+    "👍", "👎", "❤", "🔥", "🥰", "👏", "😁", "🤔", "🤯", "😱",
+    "🤬", "😢", "🎉", "🤩", "🤮", "💩", "🙏", "👌", "🕊", "🤡",
+    "🥱", "🥴", "😍", "🐳", "❤‍🔥", "🌚", "🌭", "💯", "🤣", "⚡",
+    "🍌", "🏆", "💔", "🤨", "😐", "🍓", "🍾", "💋", "😈",
+    "😴", "😭", "🤓", "👻", "👨‍💻", "👀", "🎃", "🙈", "😇", "😨",
+    "🤝", "✍", "🤗", "🫡", "🎅", "🎄", "☃", "💅", "🤪", "🗿",
+    "🆒", "💘", "🙉", "🦄", "😘", "💊", "🙊", "😎", "👾", "🤷‍♂️",
+    "🤷", "🤷‍♀️", "😡",
+]
+
+async def global_command_reactor(client: Client, message: Message):
+    if not Telegram.COMMAND_REACTIONS_ENABLED:
+        return
+
+    try:
+        await message.react(emoji=random.choice(REACTIONS), big=True)
+    except Exception as e:
+        LOGGER.debug(f"Reaction failed for msg {message.id}: {e}")
 
 class BotCommands:
     StartCommand = "start"
@@ -120,6 +144,20 @@ def add_handlers():
         "confirm": (helper, confirm_handler, BotCommands.ConfirmCommand, CustomFilters.authorized),
     }
 
+    command_names = set()
+    for _, _, command_name, _ in command_handlers.values():
+        if isinstance(command_name, (list, tuple, set)):
+            command_names.update(command_name)
+        else:
+            command_names.add(command_name)
+
+    reaction_filter = filters.command(sorted(command_names), case_sensitive=False)
+    for client in (main, helper):
+        client.add_handler(
+            MessageHandler(global_command_reactor, filters=reaction_filter),
+            group=-1,
+        )
+
     for client, handler_func, command_name, custom_filter in command_handlers.values():
         flt = filters.command(command_name, case_sensitive=False)
         if custom_filter:
@@ -167,9 +205,12 @@ async def register_bot_commands() -> None:
     main = ClientManager.bot
     helper = ClientManager.helper
 
-    main_menu = [
+    public_main_menu = [
         types.BotCommand("start", "Bot overview & quick links"),
         types.BotCommand("help", "List Main Bot commands"),
+    ]
+
+    authorized_main_menu = public_main_menu + [
         types.BotCommand("panel", "Playlist manager panel"),
         types.BotCommand("status", "Live stream monitor"),
         types.BotCommand("control", "Stream remote control"),
@@ -181,28 +222,68 @@ async def register_bot_commands() -> None:
         types.BotCommand("skip", "Skip current video"),
         types.BotCommand("jump", "Jump to message ID"),
         types.BotCommand("seek", "Seek playback time [cid] <pos>"),
-        types.BotCommand("addchannel", "Add & start a channel (Owner)"),
-        types.BotCommand("removechannel", "Stop & remove a channel (Owner)"),
         types.BotCommand("check", "Verify bots & workers in channels"),
     ]
 
-    helper_menu = [
+    owner_main_menu = authorized_main_menu + [
+        types.BotCommand("addchannel", "Add & start a channel (Owner)"),
+        types.BotCommand("removechannel", "Stop & remove a channel (Owner)"),
+    ]
+
+    public_helper_menu = [
         types.BotCommand("start", "Helper bot overview"),
         types.BotCommand("help", "List Helper Bot commands"),
-        types.BotCommand("load", "Worker client load dashboard"),
-        types.BotCommand("speed", "Benchmark worker download speed"),
-        types.BotCommand("log", "Inspect runtime logs"),
+    ]
+
+    authorized_helper_menu = public_helper_menu + [
         types.BotCommand("check", "Verify bots & workers in channels"),
         types.BotCommand("ask", "Name prompt utility"),
         types.BotCommand("upload", "Upload file or media"),
         types.BotCommand("confirm", "Confirmation dialog utility"),
     ]
 
+    owner_helper_menu = authorized_helper_menu + [
+        types.BotCommand("load", "Worker client load dashboard"),
+        types.BotCommand("speed", "Benchmark worker download speed"),
+        types.BotCommand("log", "Inspect runtime logs"),
+    ]
+
     try:
+        LOGGER.info("📝 Updating Bot Commands...")
+
         if main:
-            await main.set_bot_commands(main_menu)
+            await main.set_bot_commands(
+                public_main_menu,
+                scope=types.BotCommandScopeDefault(),
+            )
         if helper:
-            await helper.set_bot_commands(helper_menu)
-        LOGGER.info("Registered Telegram command menus for Main & Helper bots")
+            await helper.set_bot_commands(
+                public_helper_menu,
+                scope=types.BotCommandScopeDefault(),
+            )
+
+        chat_ids = set(Telegram.AUTHORIZED_USERS)
+        if Telegram.OWNER_ID:
+            chat_ids.add(Telegram.OWNER_ID)
+
+        for chat_id in chat_ids:
+            is_owner = chat_id == Telegram.OWNER_ID
+            try:
+                if main:
+                    await main.set_bot_commands(
+                        owner_main_menu if is_owner else authorized_main_menu,
+                        scope=types.BotCommandScopeChat(chat_id=chat_id),
+                    )
+                if helper:
+                    await helper.set_bot_commands(
+                        owner_helper_menu if is_owner else authorized_helper_menu,
+                        scope=types.BotCommandScopeChat(chat_id=chat_id),
+                    )
+            except Exception as e:
+                LOGGER.warning(
+                    f"⚠️ Could not set commands for chat {chat_id}: {e}"
+                )
+
+        LOGGER.info("✅ Commands Updated: Public vs Authorized/Owner scopes set!")
     except Exception as e:
         LOGGER.warning(f"Failed to register bot command menus: {e}")

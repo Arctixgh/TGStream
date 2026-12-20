@@ -40,6 +40,10 @@ class Telegram:
     SLEEP_THRESHOLD = int(os.getenv("SLEEP_THRESHOLD", 30))
     MAX_CONCURRENT_TRANSMISSIONS = int(os.getenv("MAX_CONCURRENT_TRANSMISSIONS", 10))
     HLS_VIDEO_MODE = os.getenv("HLS_VIDEO_MODE", "auto").strip().lower() or "auto"
+    COMMAND_REACTIONS_ENABLED = (
+        os.getenv("COMMAND_REACTIONS_ENABLED", "true").strip().lower()
+        in ("1", "true", "yes", "on")
+    )
 
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin").strip() or "admin"
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin").strip() or "admin"
@@ -65,6 +69,7 @@ class Telegram:
         for x in os.getenv("CHANNELS", "").split(",")
         if x.strip().lstrip("-").isdigit()
     ]
+
 
 
 _REQUIRED = {

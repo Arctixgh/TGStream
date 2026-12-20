@@ -124,6 +124,7 @@ On startup, TG Stream truncates `log.txt` for a clean run, binds the web server 
 | `BIN_CHANNEL` | No | `0` | Optional bin channel ID |
 | `PORT` | No | `8080` | Preferred web server port (`0.0.0.0`) |
 | `HLS_VIDEO_MODE` | No | `auto` | Video codec mode: `auto`, `copy`, or `h264` |
+| `COMMAND_REACTIONS_ENABLED` | No | `true` | React randomly to registered bot commands |
 | `BASE_URL` | No | Auto LAN IP | Optional custom base URL (overrides auto-detected LAN IP) |
 | `WORKERS` | No | `6` | Pyrogram worker count per client |
 | `SLEEP_THRESHOLD` | No | `30` | Automatic FloodWait sleep threshold (seconds) |

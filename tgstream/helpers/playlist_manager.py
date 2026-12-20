@@ -5,7 +5,7 @@ from traceback import format_exc
 from typing import AsyncGenerator, Dict, List, Optional
 from pyrogram.errors import FloodWait, MessageIdInvalid
 from tgstream.helpers.alerts import schedule_log_alert
-from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.helpers.tgstream_client import ClientManager, USER_FLOOD_LOCKS
 from tgstream.logger import get_logger
 
 LOGGER = get_logger("tgstream.main")
@@ -344,6 +344,7 @@ class PlaylistManager:
                 f"[{self.chat_id}] Using client {cid} | loads={ClientManager.work_loads}"
             )
             try:
+                await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
                 async for msg in client.iter_messages(
                     self.chat_id,
                     limit=limit,
@@ -354,6 +355,7 @@ class PlaylistManager:
                 break
             except FloodWait as e:
                 LOGGER.warning(f"[{self.chat_id}] FloodWait — retrying after {e.value}s")
+                USER_FLOOD_LOCKS[f"worker:{cid}"].set_lock(e.value + 1)
                 if e.value >= 10:
                     schedule_log_alert(
                         "Telegram FloodWait",
@@ -366,7 +368,7 @@ class PlaylistManager:
                         key=f"flood:{self.chat_id}",
                         cooldown=120.0,
                     )
-                await asyncio.sleep(e.value + 1)
+                await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
             except Exception:
                 LOGGER.error(f"[{self.chat_id}] iter_messages error:\n{format_exc()}")
                 break
