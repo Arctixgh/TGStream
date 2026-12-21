@@ -14,7 +14,13 @@ def load_template(name: str) -> str:
 def get_asset_version() -> str:
     """Return a cache-busting tag derived from asset modification times."""
     mtimes = []
-    for fname in ("theme.css", "studio.css", "common.js"):
+    for fname in (
+        "theme.css",
+        "studio.css",
+        "common.js",
+        "tgstream-icon.png",
+        "tgstream-wordmark.png",
+    ):
         p = WEB_DIR / fname
         if p.is_file():
             mtimes.append(int(p.stat().st_mtime))

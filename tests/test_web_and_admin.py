@@ -121,6 +121,9 @@ class TestWebAndAdmin(unittest.TestCase):
                 if url in ("/", "/hls", "/admin"):
                     self.assertNotIn("cdn.tailwindcss.com", body)
                     self.assertNotIn("fonts.googleapis.com", body)
+                    self.assertIn("/assets/tgstream-icon.png", body)
+                if url == "/admin":
+                    self.assertIn("/assets/tgstream-wordmark.png", body)
                 if url == "/assets/studio.css":
                     self.assertIn("@media (max-width: 640px)", body)
                     self.assertIn("font-size: 16px", body)
@@ -185,6 +188,12 @@ class TestWebAndAdmin(unittest.TestCase):
                     self.assertEqual(res.returncode, 0, res.stderr)
                 finally:
                     os.unlink(path)
+
+        for asset_name in ("tgstream-icon.png", "tgstream-wordmark.png"):
+            with urllib.request.urlopen(f"{self.base}/assets/{asset_name}") as r:
+                self.assertEqual(r.status, 200)
+                self.assertEqual(r.headers.get_content_type(), "image/png")
+                self.assertEqual(r.read(8), b"\x89PNG\r\n\x1a\n")
 
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(self.base + "/assets/..%2Fconfig.py")

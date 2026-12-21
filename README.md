@@ -1,6 +1,4 @@
-<div align="center">
-
-# 📡 TG Stream
+![TGStream wordmark](./tgstream/web/tgstream-wordmark.png)
 
 **Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player & Interactive Admin Console**
 
@@ -11,8 +9,6 @@
 [![GitHub](https://img.shields.io/badge/GitHub-Arctixgh%2FTGStream-181717?style=for-the-badge&logo=github)](https://github.com/Arctixgh/TGStream)
 
 *Stream Telegram channel video playlists continuously as live HLS feeds with zero gap between tracks, multi-worker round-robin downloading, dual Telegram bot management, remote alerting, interactive QR/session channel setup, and an authenticated Web Admin Console.*
-
-</div>
 
 ---
 
@@ -297,7 +293,9 @@ TgStream3.0Code/
 │       ├── common.js               # 54 theme presets (Graphite Amber default), formatting & clipboard utilities
 │       ├── hls.html                # Root `/` Live HLS Studio Player UI
 │       ├── studio.css              # Responsive broadcast-console UI system
-│       └── theme.css               # Shared CSS design tokens, theme picker & UI components
+│       ├── theme.css               # Shared CSS design tokens, theme picker & UI components
+│       ├── tgstream-icon.png       # Browser favicon and application icon
+│       └── tgstream-wordmark.png   # Horizontal TGStream wordmark
 ├── tests/
 │   ├── test_alerts.py
 │   ├── test_channel_setup.py
