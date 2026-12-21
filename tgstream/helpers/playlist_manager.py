@@ -7,6 +7,7 @@ from pyrogram.errors import FloodWait, MessageIdInvalid
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager, USER_FLOOD_LOCKS
 from tgstream.logger import format_channel_label, get_logger
+from tgstream.content import ALERT_TITLES, LOG_PLAYLIST_UPDATED
 
 LOGGER = get_logger("tgstream.main")
 
@@ -226,7 +227,7 @@ class PlaylistManager:
                 removed=len(dead),
             )
             schedule_log_alert(
-                "Deleted Videos Pruned",
+                ALERT_TITLES["deleted_videos_pruned"],
                 [
                     ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
                     ("Removed", len(dead)),
@@ -358,7 +359,7 @@ class PlaylistManager:
                 USER_FLOOD_LOCKS[f"worker:{cid}"].set_lock(e.value + 1)
                 if e.value >= 10:
                     schedule_log_alert(
-                        "Telegram FloodWait",
+                        ALERT_TITLES["telegram_floodwait"],
                         [
                             ("Channel", f"{self.channel_name} ({self.chat_id})" if self.channel_name else self.chat_id),
                             ("Client", f"#{cid}"),
@@ -415,7 +416,7 @@ class PlaylistManager:
             )
             if emit_alerts:
                 schedule_log_alert(
-                    "Playlist Built",
+                    ALERT_TITLES["playlist_built"],
                     [
                         ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
                         ("Videos", len(self.playlist)),
@@ -426,7 +427,7 @@ class PlaylistManager:
                     cooldown=60.0,
                 )
                 schedule_log_alert(
-                    "Playlist Scan Completed",
+                    ALERT_TITLES["playlist_scan_completed"],
                     [
                         ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
                         ("New Videos", len(self.playlist)),
@@ -461,7 +462,7 @@ class PlaylistManager:
                 if not new_ids:
                     if emit_alerts:
                         schedule_log_alert(
-                            "Playlist Scan Completed",
+                            ALERT_TITLES["playlist_scan_completed"],
                             [
                                 ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
                                 ("New Videos", 0),
@@ -486,14 +487,14 @@ class PlaylistManager:
                 self.latest_id = local_latest
                 self.save()
                 LOGGER.info_debug(
-                    f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist updated — {len(new_ids)} new video(s) added | latest_id={self.latest_id}",
+                    f"[{format_channel_label(self.chat_id, self.channel_name)}] {LOG_PLAYLIST_UPDATED} — {len(new_ids)} new video(s) added | latest_id={self.latest_id}",
                     chat_id=self.chat_id,
                     added=len(new_ids),
                     latest_id=self.latest_id,
                 )
                 if emit_alerts:
                     schedule_log_alert(
-                        "Playlist Updated",
+                        ALERT_TITLES["playlist_updated"],
                         [
                             ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
                             ("New Videos", f"+{len(new_ids)} (total {len(self.playlist)})"),

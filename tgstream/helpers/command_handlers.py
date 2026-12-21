@@ -13,6 +13,7 @@ from tgstream.handlers.start import (
 )
 
 from tgstream.handlers.speed import speed_test_cmd
+from tgstream.content import HELPER_COMMANDS, MAIN_COMMANDS
 
 from tgstream.handlers.playlist import (
     cmd_playlist_panel,
@@ -209,47 +210,47 @@ async def register_bot_commands() -> None:
     helper = ClientManager.helper
 
     public_main_menu = [
-        types.BotCommand("start", "Bot overview & quick links"),
-        types.BotCommand("help", "List Main Bot commands"),
+        types.BotCommand("start", MAIN_COMMANDS["start"]),
+        types.BotCommand("help", MAIN_COMMANDS["help"]),
     ]
 
     authorized_main_menu = public_main_menu + [
-        types.BotCommand("panel", "Playlist manager panel"),
-        types.BotCommand("status", "Live stream monitor"),
-        types.BotCommand("control", "Stream remote control"),
-        types.BotCommand("streams", "Active HLS stream URLs"),
-        types.BotCommand("pause", "Pause live stream"),
-        types.BotCommand("resume", "Resume live stream"),
-        types.BotCommand("next", "Skip to next video"),
-        types.BotCommand("prev", "Jump to previous video"),
-        types.BotCommand("skip", "Skip current video"),
-        types.BotCommand("jump", "Jump to message ID"),
-        types.BotCommand("seek", "Seek playback time [cid] <pos>"),
-        types.BotCommand("seekpreview", "Preview frame at seek time [cid] <pos>"),
-        types.BotCommand("check", "Verify bots & workers in channels"),
+        types.BotCommand("panel", MAIN_COMMANDS["panel"]),
+        types.BotCommand("status", MAIN_COMMANDS["status"]),
+        types.BotCommand("control", MAIN_COMMANDS["control"]),
+        types.BotCommand("streams", MAIN_COMMANDS["streams"]),
+        types.BotCommand("pause", MAIN_COMMANDS["pause"]),
+        types.BotCommand("resume", MAIN_COMMANDS["resume"]),
+        types.BotCommand("next", MAIN_COMMANDS["next"]),
+        types.BotCommand("prev", MAIN_COMMANDS["prev"]),
+        types.BotCommand("skip", MAIN_COMMANDS["skip"]),
+        types.BotCommand("jump", MAIN_COMMANDS["jump"]),
+        types.BotCommand("seek", MAIN_COMMANDS["seek"]),
+        types.BotCommand("seekpreview", MAIN_COMMANDS["seekpreview"]),
+        types.BotCommand("check", MAIN_COMMANDS["check"]),
     ]
 
     owner_main_menu = authorized_main_menu + [
-        types.BotCommand("addchannel", "Add & start a channel (Owner)"),
-        types.BotCommand("removechannel", "Stop & remove a channel (Owner)"),
+        types.BotCommand("addchannel", MAIN_COMMANDS["addchannel"]),
+        types.BotCommand("removechannel", MAIN_COMMANDS["removechannel"]),
     ]
 
     public_helper_menu = [
-        types.BotCommand("start", "Helper bot overview"),
-        types.BotCommand("help", "List Helper Bot commands"),
+        types.BotCommand("start", HELPER_COMMANDS["start"]),
+        types.BotCommand("help", HELPER_COMMANDS["help"]),
     ]
 
     authorized_helper_menu = public_helper_menu + [
-        types.BotCommand("check", "Verify bots & workers in channels"),
-        types.BotCommand("ask", "Name prompt utility"),
-        types.BotCommand("upload", "Upload file or media"),
-        types.BotCommand("confirm", "Confirmation dialog utility"),
+        types.BotCommand("check", HELPER_COMMANDS["check"]),
+        types.BotCommand("ask", HELPER_COMMANDS["ask"]),
+        types.BotCommand("upload", HELPER_COMMANDS["upload"]),
+        types.BotCommand("confirm", HELPER_COMMANDS["confirm"]),
     ]
 
     owner_helper_menu = authorized_helper_menu + [
-        types.BotCommand("load", "Worker client load dashboard"),
-        types.BotCommand("speed", "Benchmark worker download speed"),
-        types.BotCommand("log", "Inspect runtime logs"),
+        types.BotCommand("load", HELPER_COMMANDS["load"]),
+        types.BotCommand("speed", HELPER_COMMANDS["speed"]),
+        types.BotCommand("log", HELPER_COMMANDS["log"]),
     ]
 
     try:

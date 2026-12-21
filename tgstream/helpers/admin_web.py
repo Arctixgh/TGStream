@@ -16,6 +16,7 @@ from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.seek_preview import extract_seek_preview
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import format_channel_label, get_logger
+from tgstream.content import ALERT_TITLES, ERROR_MESSAGES
 from tgstream.utils.pro import format_seek_ts, get_thumb_download_target, is_media, parse_seek_spec
 from tgstream.web import get_asset_version, load_template
 
@@ -122,7 +123,7 @@ def _record_login_failure(ip: str) -> None:
         _login_locked_until[ip] = now + _LOGIN_LOCK_SEC
         _login_failures.pop(ip, None)
         schedule_log_alert(
-            "Admin Login Rate-Limited",
+            ALERT_TITLES["admin_login_rate_limited"],
             [("Source IP", ip), ("Lockout", f"{int(_LOGIN_LOCK_SEC)}s")],
             level="WARNING",
             key=f"admin_lock:{ip}",
@@ -145,7 +146,7 @@ def is_admin_authenticated(request: Request) -> bool:
 
 def require_admin(request: Request) -> str:
     if not is_admin_authenticated(request):
-        raise HTTPException(status_code=401, detail="Authentication required")
+        raise HTTPException(status_code=401, detail=ERROR_MESSAGES["authentication_required"])
     return Telegram.ADMIN_USERNAME
 
 
@@ -157,7 +158,7 @@ def _schedule_admin_action_failed(action: str, error: object, cid: Optional[int]
     if cid is not None:
         details.insert(1, ("Channel", cid))
     schedule_log_alert(
-        "Admin Action Failed",
+        ALERT_TITLES["admin_action_failed"],
         details,
         level="ERROR",
         key=f"admin_action_failed:{action}:{cid or 'global'}",
@@ -320,20 +321,20 @@ async def admin_login(payload: LoginPayload, request: Request):
         _record_login_failure(ip)
         LOGGER.warning(f"Failed admin login attempt for user={payload.username!r} from {ip}")
         schedule_log_alert(
-            "Admin Web Login Failed",
+            ALERT_TITLES["admin_web_login_failed"],
             [("Attempted User", payload.username.strip() or "<empty>"), ("Source IP", ip)],
             level="WARNING",
             key=f"admin_fail:{ip}",
             cooldown=60.0,
         )
-        raise HTTPException(status_code=401, detail="Invalid username or password")
+        raise HTTPException(status_code=401, detail=ERROR_MESSAGES["invalid_username_password"])
 
     _clear_login_failures(ip)
     request.session["admin_auth"] = True
     request.session["admin_user"] = Telegram.ADMIN_USERNAME
     LOGGER.info(f"Admin logged in from {ip}")
     schedule_log_alert(
-        "Admin Web Login",
+        ALERT_TITLES["admin_web_login"],
         [("User", Telegram.ADMIN_USERNAME), ("Source IP", ip)],
         level="INFO",
         key=f"admin_login:{ip}",
@@ -363,7 +364,7 @@ async def admin_all_streams(action: str, _: str = Depends(require_admin)):
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported action: {action}")
     schedule_log_alert(
-        "Admin Bulk Stream Action",
+        ALERT_TITLES["admin_bulk_stream_action"],
         [("Action", action), ("Channels", len(controller.playlist_managers))],
         level="INFO",
         key=f"admin_all:{action}",
@@ -496,7 +497,7 @@ async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(re
         elif payload.seconds is not None:
             target_sec = controller.seek(cid, seconds=payload.seconds)
         else:
-            raise HTTPException(status_code=400, detail="Provide position, seconds, or delta")
+            raise HTTPException(status_code=400, detail=ERROR_MESSAGES["provide_position_delta"])
     except ValueError as e:
         _schedule_admin_action_failed("seek", e, cid)
         raise HTTPException(status_code=400, detail=str(e))
@@ -518,17 +519,17 @@ async def admin_channel_seek_preview(
     _: str = Depends(require_admin),
 ):
     if seconds < 0:
-        raise HTTPException(status_code=400, detail="Seek timestamp must be zero or greater")
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["seek_timestamp_nonnegative"])
 
     controller = _ctrl()
     st = controller.status(cid)
     active_msg_id = int(msg_id or ((st.get("playback") or {}).get("msg_id") or 0))
     if active_msg_id <= 0:
-        raise HTTPException(status_code=404, detail="No active video is available")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["no_active_video"])
 
     msg, dl_client = await _fetch_admin_channel_message(cid, active_msg_id)
     if msg is None or dl_client is None:
-        raise HTTPException(status_code=404, detail="Video message not found")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["video_message_not_found"])
 
     try:
         if ClientManager.multi_clients:
@@ -551,7 +552,7 @@ async def admin_channel_seek_preview(
             or f"video_{cid}_{active_msg_id}.mp4"
         )
         schedule_log_alert(
-            "Seek Preview Created",
+            ALERT_TITLES["seek_preview_created"],
             [
                 ("Channel", cid),
                 ("Msg ID", active_msg_id),
@@ -566,7 +567,7 @@ async def admin_channel_seek_preview(
         )
     except asyncio.TimeoutError:
         schedule_log_alert(
-            "Seek Preview Timed Out",
+            ALERT_TITLES["seek_preview_timeout"],
             [
                 ("Channel", cid),
                 ("Msg ID", active_msg_id),
@@ -576,11 +577,11 @@ async def admin_channel_seek_preview(
             key=f"seek_preview_timeout:{cid}:{active_msg_id}",
             cooldown=60.0,
         )
-        raise HTTPException(status_code=504, detail="Seek preview timed out")
+        raise HTTPException(status_code=504, detail=ERROR_MESSAGES["seek_preview_timed_out"])
     except Exception as e:
         LOGGER.warning(f"[{format_channel_label(cid)}] Seek preview failed at {seconds:.3f}s: {e}")
         schedule_log_alert(
-            "Seek Preview Failed",
+            ALERT_TITLES["seek_preview_failed"],
             [
                 ("Channel", cid),
                 ("Msg ID", active_msg_id),
@@ -631,7 +632,7 @@ async def admin_channel_playlist(cid: int, action: str, _: str = Depends(require
         _schedule_admin_action_failed(f"playlist-{action}", e, cid)
         raise HTTPException(status_code=500, detail=f"Playlist action failed: {e}")
     schedule_log_alert(
-        "Admin Playlist Action",
+        ALERT_TITLES["admin_playlist_action"],
         [("Channel", cid), ("Action", action)],
         level="WARNING" if action in ("clear", "stop") else "INFO",
         key=f"pl_act:{cid}:{action}",
@@ -814,7 +815,7 @@ async def admin_delete_playlist_item(cid: int, msg_id: int, _: str = Depends(req
     if not pm.remove_id(msg_id):
         raise HTTPException(status_code=404, detail=f"Message ID {msg_id} not in playlist")
     schedule_log_alert(
-        "Playlist Track Removed",
+        ALERT_TITLES["playlist_track_removed"],
         [("Channel", cid), ("Msg ID", msg_id)],
         level="WARNING",
         key=f"pl_del:{cid}",
@@ -893,7 +894,7 @@ async def admin_logs(
 def _require_connected_user():
     sess = channel_setup.get_user_session()
     if not sess:
-        raise HTTPException(status_code=400, detail="User session is not connected")
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["user_session_not_connected"])
     return sess
 
 
@@ -1008,7 +1009,7 @@ async def admin_user_session_create_channel(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Channel creation failed: {e}")
     schedule_log_alert(
-        "Channel Created via Setup",
+        ALERT_TITLES["channel_created_setup"],
         [
             ("Title", created.get("title") or payload.title),
             ("Channel ID", created.get("id") or "—"),
@@ -1028,7 +1029,7 @@ async def admin_user_session_resolve_bots(
 ):
     tokens = [t.strip() for t in payload.tokens if t and t.strip()]
     if not tokens:
-        raise HTTPException(status_code=400, detail="Paste at least one bot token")
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["paste_bot_token"])
 
     existing_map = channel_setup._configured_token_map()
     resolved = []
@@ -1093,7 +1094,7 @@ async def admin_user_session_add_workers(
         else payload.chat_id
     )
     schedule_log_alert(
-        "Workers Promoted via Setup",
+        ALERT_TITLES["workers_promoted_setup"],
         [
             ("Channel", channel_display),
             ("Added", added_cnt),
@@ -1115,7 +1116,7 @@ async def admin_user_session_add_workers(
 async def admin_logs_download(_: str = Depends(require_admin)):
     log_path = "log.txt"
     if not os.path.isfile(log_path):
-        raise HTTPException(status_code=404, detail="log.txt not found")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["log_file_not_found"])
     return FileResponse(log_path, filename="log.txt", media_type="text/plain")
 
 

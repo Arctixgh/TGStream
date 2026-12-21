@@ -15,6 +15,7 @@ from logging import (
 from logging.handlers import RotatingFileHandler
 
 import pytz
+from tgstream.content import LOG_CHANNEL_LABEL_TEMPLATE
 
 from tgstream.config import Telegram
 
@@ -84,7 +85,7 @@ def format_channel_label(cid: int, name: str | None = None, max_name: int = 32) 
 
     if len(clean_name) > max_name:
         clean_name = f"{clean_name[: max(1, max_name - 1)].rstrip()}…"
-    return f"{clean_name} ({cid_text})"
+    return LOG_CHANNEL_LABEL_TEMPLATE.format(name=clean_name, cid=cid_text)
 
 
 _CHANNEL_BRACKET_RE = re.compile(r"\[-100\d+\]")

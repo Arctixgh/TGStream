@@ -12,27 +12,10 @@ from pyrogram.types import Message
 from tgstream.helpers.tgstream_client import ClientManager
 from typing import Optional
 from functools import wraps
+from tgstream.content import SEEK_FORMAT_HINT, FOOTER_SECONDS_REMAINING
 
 
 LOGGER = get_logger("tgstream.utils.pro")
-
-SEEK_ABSOLUTE_EXAMPLES = "`05:30`, `1:10:00`, `1:2:3`"
-SEEK_DURATION_EXAMPLES = "`90`, `90s`, `2m`, `1.5h`"
-SEEK_OFFSET_EXAMPLES = "`+30s`, `-30s`"
-SEEK_PERCENTAGE_EXAMPLES = "`50%`"
-SEEK_FORMAT_HINT = (
-    f"Type an absolute time ({SEEK_ABSOLUTE_EXAMPLES}), "
-    f"duration ({SEEK_DURATION_EXAMPLES}), "
-    f"offset ({SEEK_OFFSET_EXAMPLES}), or percentage ({SEEK_PERCENTAGE_EXAMPLES})."
-)
-SEEK_START_FORMAT_HINT = (
-    f"Tap ▶ Play It or type a start time "
-    f"({SEEK_ABSOLUTE_EXAMPLES}, {SEEK_DURATION_EXAMPLES}"
-)
-SEEK_FORMAT_USAGE = (
-    "<05:30 | 1:10:00 | 1:2:3 | 90 | 90s | 2m | 1.5h "
-    "| +30s | -30s | 50%>"
-)
 
 
 async def delete_message(*args):
@@ -265,7 +248,7 @@ async def event_handler(
 
                 new_rich = MESSAGE(
                     P(base_text or "⏳ Waiting…"),
-                    FOOTER(f"⏳ {remaining}s remaining..."),
+                    FOOTER(FOOTER_SECONDS_REMAINING.format(remaining=remaining)),
                 )
                 await edit_rich(
                     msg,

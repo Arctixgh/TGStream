@@ -4,6 +4,8 @@ from pyrogram.types import Message
 from tgstream.utils.pro import new_task
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.client_speed import run_speed_test
+from tgstream.content import ALERT_TITLES
+from tgstream.content import UI_TITLES, UI_MESSAGES, UI_LABELS
 from tgstream.utils.rich_styles import (
     B,
     CELL,
@@ -30,8 +32,8 @@ async def speed_test_cmd(_, message: Message):
         return await reply_rich(
             message,
             MESSAGE(
-                H("❌ Invalid Usage", size=3),
-                P("Provide a channel ID and message ID to benchmark:"),
+                H(f"❌ {UI_TITLES['invalid_usage']}", size=3),
+                P(UI_MESSAGES["provide_speed_ids"]),
                 PRE("/speed -1001234567890 456", language="text"),
             ),
         )
@@ -43,15 +45,15 @@ async def speed_test_cmd(_, message: Message):
         return await reply_rich(
             message,
             MESSAGE(
-                H("❌ Invalid Numbers", size=3),
-                P("Channel ID and Message ID must be integers."),
+                H(f"❌ {UI_TITLES['invalid_numbers']}", size=3),
+                P(UI_MESSAGES["speed_ids_must_be_integers"]),
             ),
         )
 
     msg = await reply_rich(
         message,
         MESSAGE(
-            H("🚀 Live Speed Test", size=2),
+            H(f"🚀 {UI_TITLES['live_speed_test']}", size=2),
             P(CONCAT("Testing all active workers on ", CODE(chat_id), " / ", CODE(message_id), "…")),
         ),
     )
@@ -74,9 +76,9 @@ async def speed_test_cmd(_, message: Message):
 
         rows = [
             ROW(
-                CELL(B("Client"), header=True),
-                CELL(B("DC"), header=True),
-                CELL(B("Speed"), header=True),
+                CELL(B(UI_LABELS["client"]), header=True),
+                CELL(B(UI_LABELS["dc"]), header=True),
+                CELL(B(UI_LABELS["speed"]), header=True),
                 CELL(B("Time"), header=True),
             )
         ]
@@ -100,8 +102,8 @@ async def speed_test_cmd(_, message: Message):
             await edit_rich(
                 msg,
                 MESSAGE(
-                    H("🚀 Live Speed Test", size=2),
-                    TABLE("Live Worker Throughput", rows, bordered=True, striped=True, compact=True),
+                    H(f"🚀 {UI_TITLES['live_speed_test']}", size=2),
+                    TABLE(UI_TITLES["live_worker_throughput"], rows, bordered=True, striped=True, compact=True),
                 ),
             )
         except Exception:
@@ -117,10 +119,10 @@ async def speed_test_cmd(_, message: Message):
     rows = [
         ROW(
             CELL(B("#"), header=True),
-            CELL(B("Client"), header=True),
-            CELL(B("DC"), header=True),
-            CELL(B("Speed"), header=True),
-            CELL(B("Time / Status"), header=True),
+            CELL(B(UI_LABELS["client"]), header=True),
+            CELL(B(UI_LABELS["dc"]), header=True),
+            CELL(B(UI_LABELS["speed"]), header=True),
+            CELL(B(UI_LABELS["time_status"]), header=True),
         )
     ]
 
@@ -149,7 +151,7 @@ async def speed_test_cmd(_, message: Message):
             CONCAT("🏆 Best: Client ", B(f"#{best['client_index']}"), " → ", CODE(f"{best['speed_mbps']} MB/s"))
         )
         schedule_log_alert(
-            "Worker Speed Test",
+            ALERT_TITLES["worker_speed_test"],
             [
                 ("Channel", chat_id),
                 ("Msg ID", message_id),
@@ -161,9 +163,9 @@ async def speed_test_cmd(_, message: Message):
             cooldown=30.0,
         )
     else:
-        summary_block = QUOTE("❌ No successful speed test results.")
+        summary_block = QUOTE(f"❌ {UI_MESSAGES['no_speed_results']}")
         schedule_log_alert(
-            "Worker Speed Test Failed",
+            ALERT_TITLES["worker_speed_test_failed"],
             [("Channel", chat_id), ("Msg ID", message_id), ("Workers", f"0/{len(results)} OK")],
             level="WARNING",
             key=f"speed:{chat_id}",
@@ -173,8 +175,8 @@ async def speed_test_cmd(_, message: Message):
     await edit_rich(
         msg,
         MESSAGE(
-            H("✅ Speed Test Results", size=2),
-            TABLE("Final Benchmark", rows, bordered=True, striped=True, compact=True),
+            H(f"✅ {UI_TITLES['speed_test_results']}", size=2),
+            TABLE(UI_TITLES["final_benchmark"], rows, bordered=True, striped=True, compact=True),
             summary_block,
             FOOTER(f"Channel {chat_id} • Message {message_id}"),
         ),

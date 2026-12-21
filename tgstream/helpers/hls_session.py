@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Deque, Dict, Optional, Tuple
 
 from tgstream.logger import format_channel_label, get_logger
+from tgstream.content import LOG_LIVE_HLS_STARTED, LOG_LIVE_HLS_STOPPING, LOG_MESSAGES
 
 LOGGER = get_logger("tgstream.hls")
 
@@ -267,7 +268,7 @@ class HLSStreamSession:
         self._interrupt_event.clear()
         self.running = True
 
-        LOGGER.info(f"[{format_channel_label(self.cid)}] Live HLS session started")
+        LOGGER.info(f"[{format_channel_label(self.cid)}] {LOG_LIVE_HLS_STARTED}")
 
     def pause(self) -> None:
         self.paused = True
@@ -495,9 +496,9 @@ class HLSStreamSession:
         self.latest_playlist = ""
         self.current_job_published_sec = 0.0
         if was_running:
-            LOGGER.info(f"[{format_channel_label(self.cid)}] Stopping Live HLS session")
+            LOGGER.info(f"[{format_channel_label(self.cid)}] {LOG_LIVE_HLS_STOPPING}")
         else:
-            LOGGER.info(f"[{format_channel_label(self.cid)}] Cleaning stopped Live HLS session")
+            LOGGER.info(f"[{format_channel_label(self.cid)}] {LOG_MESSAGES['cleaning_hls_session']}")
         await self.cleanup()
 
     async def cleanup(self) -> None:

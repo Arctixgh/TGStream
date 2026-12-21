@@ -18,6 +18,9 @@ from . import (
 
 from tgstream.logger import banner_bar, get_logger, reset_log_file
 from tgstream.config import Telegram
+from tgstream.content import ALERT_SERVICE_SHUTTING_DOWN
+from tgstream.content import LOG_MESSAGES
+from tgstream.content import ALERT_TITLES, UI_LABELS
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.helpers.web_server import start_web_server, stop_web_server
 from tgstream.helpers.command_handlers import add_handlers, register_bot_commands
@@ -62,7 +65,7 @@ async def start_services() -> None:
         await register_bot_commands()
 
         LOGGER.info_debug(
-            "All services started",
+            LOG_MESSAGES["all_services_started"],
             workers=len(ClientManager.multi_clients),
             loads=ClientManager.work_loads,
             dc_map=ClientManager.client_dc_map,
@@ -80,12 +83,12 @@ async def start_services() -> None:
 
     except Exception:
         err_trace = format_exc()
-        LOGGER.error(f"Startup failed:\n{err_trace}")
+        LOGGER.error(f"{LOG_MESSAGES['startup_failed']}:\n{err_trace}")
         try:
             await asyncio.wait_for(
                 send_log_alert(
-                    "Startup Failed",
-                    [("Error", err_trace.strip().splitlines()[-1][:140])],
+                    ALERT_TITLES["startup_failed"],
+                    [(UI_LABELS["error"], err_trace.strip().splitlines()[-1][:140])],
                     level="CRITICAL",
                 ),
                 timeout=2,
@@ -102,7 +105,7 @@ async def stop_services() -> None:
         pass
 
     LOGGER.info_debug(
-        "Shutting down tgStream",
+        LOG_MESSAGES["shutting_down"],
         active_tasks=len(asyncio.all_tasks()),
     )
 
@@ -110,8 +113,8 @@ async def stop_services() -> None:
         if Telegram.LOG_CHANNEL and ClientManager.helper:
             await asyncio.wait_for(
                 send_log_alert(
-                    "Service Shutting Down",
-                    [("Status", "Stopping active streams and web server")],
+                    ALERT_SERVICE_SHUTTING_DOWN,
+                    [(UI_LABELS["status"], LOG_MESSAGES["stopping_services"])],
                     level="INFO",
                     chat_id=Telegram.LOG_CHANNEL,
                 ),
@@ -127,7 +130,7 @@ async def stop_services() -> None:
             try:
                 await asyncio.wait_for(controller.stop(), timeout=10)
             except asyncio.TimeoutError:
-                LOGGER.warning("Timed out stopping controller")
+                LOGGER.warning(LOG_MESSAGES["timed_out_controller"])
 
         try:
             await asyncio.wait_for(close_all_user_sessions(), timeout=3)
@@ -137,7 +140,7 @@ async def stop_services() -> None:
         try:
             await asyncio.wait_for(stop_web_server(), timeout=4)
         except asyncio.TimeoutError:
-            LOGGER.warning("Timed out stopping web server")
+            LOGGER.warning(LOG_MESSAGES["timed_out_web"])
 
         await stop_seek_preview_cache_cleaner()
         await clear_seek_preview_cache()
@@ -145,7 +148,7 @@ async def stop_services() -> None:
         try:
             await asyncio.wait_for(ClientManager.stop(), timeout=10)
         except asyncio.TimeoutError:
-            LOGGER.warning("Timed out stopping Telegram clients")
+            LOGGER.warning(LOG_MESSAGES["timed_out_clients"])
 
         await asyncio.sleep(0.1)
 
@@ -160,15 +163,15 @@ async def stop_services() -> None:
                     timeout=3,
                 )
             except asyncio.TimeoutError:
-                LOGGER.warning("Some background tasks did not cancel in time")
+                LOGGER.warning(LOG_MESSAGES["tasks_cancel_timeout"])
 
         LOGGER.info_debug(
-            "tgStream stopped cleanly.",
+            LOG_MESSAGES["stopped_cleanly"],
             pending_tasks=len(asyncio.all_tasks()),
         )
 
     except Exception:
-        LOGGER.error(f"Shutdown error:\n{format_exc()}")
+        LOGGER.error(f"{LOG_MESSAGES['shutdown_error']}:\n{format_exc()}")
         
         
 if __name__ == "__main__":
@@ -176,7 +179,7 @@ if __name__ == "__main__":
         loop.run_until_complete(start_services())
 
     except KeyboardInterrupt:
-        LOGGER.info("KeyboardInterrupt received.")
+        LOGGER.info(LOG_MESSAGES["keyboard_interrupt"])
 
     except Exception:
         LOGGER.error(f"Unhandled exception:\n{format_exc()}")

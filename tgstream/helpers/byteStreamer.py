@@ -8,6 +8,7 @@ from pyrogram.session import Session, Auth
 from tgstream.logger import get_logger
 from tgstream.utils.pro import get_file_ids, FIleNotFound, is_media
 from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.content import ALERT_TITLES
 from tgstream.helpers.tgstream_client import (
     ClientManager,
     USER_FLOOD_LOCKS,
@@ -432,7 +433,7 @@ class ByteStreamer:
                     USER_FLOOD_LOCKS[flood_key].set_lock(e.value + 1)
                     if e.value >= 10:
                         schedule_log_alert(
-                            "Worker FloodWait",
+                            ALERT_TITLES["worker_floodwait"],
                             [
                                 ("Client", f"#{self.client_index}"),
                                 ("Channel", cid),
@@ -455,7 +456,7 @@ class ByteStreamer:
                         except Exception as ref_err:
                             LOGGER.warning(f"Failed refreshing file reference: {ref_err}")
                             schedule_log_alert(
-                                "File Reference Refresh Failed",
+                                ALERT_TITLES["file_reference_refresh_failed"],
                                 [
                                     ("Client", f"#{self.client_index}"),
                                     ("Channel", cid),

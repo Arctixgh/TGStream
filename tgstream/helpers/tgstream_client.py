@@ -26,6 +26,7 @@ from pyrogram.errors import (
 
 from tgstream.config import Telegram
 from tgstream.logger import format_channel_label, get_logger
+from tgstream.content import ALERT_TITLES
 
 LOGGER = get_logger("tgstream.client")
 
@@ -567,7 +568,7 @@ class ClientManager:
                 from tgstream.helpers.alerts import schedule_log_alert
 
                 schedule_log_alert(
-                    "Channel Membership Lost",
+                    ALERT_TITLES["channel_membership_lost"],
                     [
                         ("Channel", f"{title or cid} ({cid})" if title else cid),
                         ("Missing", ", ".join(missing[:8]) or "None"),
@@ -589,7 +590,7 @@ class ClientManager:
                     from tgstream.helpers.alerts import schedule_log_alert
 
                     schedule_log_alert(
-                        "Channel Access Missing",
+                        ALERT_TITLES["channel_access_missing"],
                         [
                             ("Channel", f"{title or cid} ({cid})"),
                             ("Workers Ready", f"{len(ready_workers)}/{len(worker_ids)}"),

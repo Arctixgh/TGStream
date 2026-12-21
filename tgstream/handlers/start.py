@@ -6,7 +6,26 @@ from tgstream import __version__, __title__, now
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.tgstream_client import ClientManager
-from tgstream.utils.pro import SEEK_FORMAT_USAGE, new_task
+from tgstream.content import (
+    SEEK_FORMAT_USAGE,
+    UI_MAIN_BOT_COMMANDS,
+    UI_HELPER_BOT_COMMANDS,
+    FOOTER_OWNER_COMMANDS,
+    FOOTER_HELPER_MAIN_BOT,
+    FOOTER_USE_HELP,
+    FOOTER_OWNER_PANEL_HELP,
+    FOOTER_AUTHORIZED_PANEL_HELP,
+    FOOTER_PUBLIC_HELP,
+    FOOTER_GUEST_ACCESS,
+    FOOTER_OWNER_ACCESS,
+    FOOTER_AUTHORIZED_ACCESS,
+    FOOTER_OWNER_DIAGNOSTICS,
+    FOOTER_AUTHORIZED_UTILITIES,
+    MAIN_COMMANDS,
+    HELPER_COMMANDS,
+    UI_LABELS,
+)
+from tgstream.utils.pro import new_task
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.rich_styles import (
     B,
@@ -79,7 +98,7 @@ def _build_start_helper_rich(first: str, role: str = "guest"):
                 striped=True,
                 compact=True,
             ),
-            FOOTER("Owner commands: /load, /speed, /log, /check — or /help."),
+            FOOTER(FOOTER_OWNER_COMMANDS),
         )
 
     if role == "authorized":
@@ -102,7 +121,7 @@ def _build_start_helper_rich(first: str, role: str = "guest"):
                 striped=True,
                 compact=True,
             ),
-            FOOTER("Use the Main Bot for playback controls, or /help here."),
+            FOOTER(FOOTER_HELPER_MAIN_BOT),
         )
 
     blocks = [
@@ -125,7 +144,7 @@ def _build_start_helper_rich(first: str, role: str = "guest"):
     ]
     if Telegram.OWNER_ID:
         blocks.append(QUOTE(CONCAT("Need access? Contact ", TEXT_MENTION("Admin", Telegram.OWNER_ID), ".")))
-    blocks.append(FOOTER("Use /help to view available commands."))
+    blocks.append(FOOTER(FOOTER_USE_HELP))
     return MESSAGE(*blocks)
 
 
@@ -162,7 +181,7 @@ def _build_start_main_rich(first: str, role: str = "guest"):
                     KV_ROW("Role", CONCAT("👑 ", B("Owner"))),
                     KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
                     KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
-                    KV_ROW("Channels", CODE(ch_count)),
+                    KV_ROW(UI_LABELS["channels"], CODE(ch_count)),
                     KV_ROW("Active Workers", CODE(len(ClientManager.multi_clients))),
                     KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
                     *_web_admin_rows(),
@@ -171,7 +190,7 @@ def _build_start_main_rich(first: str, role: str = "guest"):
                 striped=True,
                 compact=True,
             ),
-            FOOTER("Use /panel, /status, /control, /streams, /addchannel, or /help."),
+            FOOTER(FOOTER_OWNER_PANEL_HELP),
         )
 
     if role == "authorized":
@@ -187,7 +206,7 @@ def _build_start_main_rich(first: str, role: str = "guest"):
                     KV_ROW("Role", CONCAT("🟢 ", B("Authorized User"))),
                     KV_ROW("Main Bot", MENTION(ClientManager.BNAME, ClientManager.BNAME)),
                     KV_ROW("Helper Bot", MENTION(ClientManager.HNAME, ClientManager.HNAME)),
-                    KV_ROW("Channels", CODE(ch_count)),
+                    KV_ROW(UI_LABELS["channels"], CODE(ch_count)),
                     KV_ROW("Online Since", DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")),
                     *_web_player_rows(),
                 ],
@@ -195,7 +214,7 @@ def _build_start_main_rich(first: str, role: str = "guest"):
                 striped=True,
                 compact=True,
             ),
-            FOOTER("Use /panel, /status, /control, /streams, or /help."),
+            FOOTER(FOOTER_AUTHORIZED_PANEL_HELP),
         )
 
     rows = [
@@ -217,7 +236,7 @@ def _build_start_main_rich(first: str, role: str = "guest"):
         blocks.append(QUOTE(CONCAT("Stream controls require authorization. Contact ", TEXT_MENTION("Admin", Telegram.OWNER_ID), " for access.")))
     else:
         blocks.append(QUOTE("Stream controls require authorization from the bot Owner."))
-    blocks.append(FOOTER("Use /help to see public commands."))
+    blocks.append(FOOTER(FOOTER_PUBLIC_HELP))
     return MESSAGE(*blocks)
 
 
@@ -262,7 +281,7 @@ def _build_help_main_rich(role: str = "guest"):
         ]
         if Telegram.OWNER_ID:
             blocks.append(QUOTE(CONCAT("Control & playback commands are restricted. Contact ", TEXT_MENTION("Admin", Telegram.OWNER_ID), " for access.")))
-        blocks.append(FOOTER("Guest access • Public view"))
+        blocks.append(FOOTER(FOOTER_GUEST_ACCESS))
         return MESSAGE(*blocks)
 
     rows = [
@@ -285,9 +304,9 @@ def _build_help_main_rich(role: str = "guest"):
             KV_ROW("/addchannel", "Add, check & start a channel (Owner)"),
             KV_ROW("/removechannel", "Stop & remove a channel (Owner)"),
         ])
-    footer = "Owner access • Full control enabled." if role == "owner" else "Authorized access • Playback & playlist commands."
+    footer = FOOTER_OWNER_ACCESS if role == "owner" else FOOTER_AUTHORIZED_ACCESS
     return MESSAGE(
-        H("❓ Main Bot Commands", size=2),
+        H(f"❓ {UI_MAIN_BOT_COMMANDS}", size=2),
         TABLE("Playlist & Playback", rows, bordered=True, striped=True, compact=True),
         FOOTER(footer),
     )
@@ -296,7 +315,7 @@ def _build_help_main_rich(role: str = "guest"):
 def _build_help_helper_rich(role: str = "guest"):
     if role == "guest":
         blocks = [
-            H("❓ Helper Bot Commands", size=2),
+            H(f"❓ {UI_HELPER_BOT_COMMANDS}", size=2),
             TABLE(
                 "Public Commands",
                 [
@@ -308,7 +327,7 @@ def _build_help_helper_rich(role: str = "guest"):
                 compact=True,
             ),
             QUOTE("Worker diagnostics and tools are restricted to Authorized Users & Owner."),
-            FOOTER("Guest access • Public view"),
+            FOOTER(FOOTER_GUEST_ACCESS),
         ]
         return MESSAGE(*blocks)
 
@@ -325,9 +344,9 @@ def _build_help_helper_rich(role: str = "guest"):
         KV_ROW("/upload", "Document/media upload utility"),
         KV_ROW("/confirm", "Confirmation prompt utility"),
     ])
-    footer = "Owner access • Full diagnostics & utilities." if role == "owner" else "Authorized access • Interactive utilities."
+    footer = FOOTER_OWNER_DIAGNOSTICS if role == "owner" else FOOTER_AUTHORIZED_UTILITIES
     return MESSAGE(
-        H("❓ Helper Bot Commands", size=2),
+        H(f"❓ {UI_HELPER_BOT_COMMANDS}", size=2),
         TABLE("Worker & System Utilities", rows, bordered=True, striped=True, compact=True),
         FOOTER(footer),
     )

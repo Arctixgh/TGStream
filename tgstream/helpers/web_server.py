@@ -24,6 +24,7 @@ from tgstream.config import Telegram
 from tgstream.helpers.admin_web import admin_router
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
+from tgstream.content import ERROR_MESSAGES, LOG_MESSAGES
 from tgstream.web import WEB_DIR, get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.web")
@@ -117,11 +118,11 @@ os.makedirs(HLS_PATH, exist_ok=True)
 @app.get("/assets/{file_name}")
 async def web_asset(file_name: str):
     if not _SAFE_SEGMENT_RE.match(file_name):
-        raise HTTPException(status_code=400, detail="Invalid asset name")
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["invalid_asset_name"])
     ext = Path(file_name).suffix.lower()
     media_type = _ASSET_MIME.get(ext)
     if not media_type:
-        raise HTTPException(status_code=404, detail="Asset not found")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["asset_not_found"])
     asset_path = WEB_DIR / file_name
     if not asset_path.is_file():
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -138,11 +139,11 @@ async def web_asset(file_name: str):
 async def internal_media_stream(job_id: str, request: Request):
     source = _media_sources.get(job_id)
     if not source:
-        raise HTTPException(status_code=404, detail="Media source not found")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["media_source_not_found"])
 
     file_size: int = source.file_size
     if file_size <= 0:
-        raise HTTPException(status_code=404, detail="Empty media")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["empty_media"])
 
     range_header = request.headers.get("range")
     start = 0
@@ -152,14 +153,14 @@ async def internal_media_stream(job_id: str, request: Request):
     if range_header:
         match = _RANGE_RE.match(range_header.strip())
         if not match:
-            raise HTTPException(status_code=416, detail="Invalid Range")
+            raise HTTPException(status_code=416, detail=ERROR_MESSAGES["invalid_range"])
         start = int(match.group(1))
         end = int(match.group(2)) if match.group(2) else file_size - 1
         end = min(end, file_size - 1)
         if start >= file_size or start > end:
             raise HTTPException(
                 status_code=416,
-                detail="Range Not Satisfiable",
+                detail=ERROR_MESSAGES["range_not_satisfiable"],
                 headers={"Content-Range": f"bytes */{file_size}"},
             )
         status_code = 206
@@ -331,7 +332,7 @@ async def hls_root():
 @app.get("/hls/{cid}/{file_name}")
 async def hls_files(cid: str, file_name: str):
     if not _SAFE_SEGMENT_RE.match(cid) or not _SAFE_SEGMENT_RE.match(file_name):
-        raise HTTPException(status_code=400, detail="Invalid path")
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["invalid_path"])
 
     if file_name == "index.m3u8":
         from tgstream import controller
@@ -353,12 +354,12 @@ async def hls_files(cid: str, file_name: str):
 
     path = Path(HLS_PATH) / cid / file_name
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["not_found"])
 
     try:
         data = await asyncio.to_thread(path.read_bytes)
     except OSError:
-        raise HTTPException(status_code=404, detail="Segment unavailable")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["segment_unavailable"])
 
     if file_name.endswith(".m3u8"):
         return Response(
@@ -384,11 +385,11 @@ async def channel_logo(cid: int):
     from tgstream import controller
 
     if cid not in controller.playlist_managers:
-        raise HTTPException(status_code=404, detail="Channel not found")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["channel_not_found"])
 
     logo_bytes = await ClientManager.get_channel_logo_bytes(cid)
     if not logo_bytes:
-        raise HTTPException(status_code=404, detail="Channel logo unavailable")
+        raise HTTPException(status_code=404, detail=ERROR_MESSAGES["channel_logo_unavailable"])
 
     return Response(
         content=logo_bytes,
@@ -475,7 +476,7 @@ async def start_web_server():
             await _server.serve()
             return
         except asyncio.CancelledError:
-            LOGGER.info("Web server shutdown gracefully.")
+            LOGGER.info(LOG_MESSAGES["web_server_shutdown"])
             return
         except (OSError, SystemExit) as e:
             LOGGER.warning(f"Port {port} unavailable ({e}); trying next port...")
@@ -489,7 +490,7 @@ async def stop_web_server():
     srv = _server
     task = _server_task
     if srv:
-        LOGGER.info("Stopping web server...")
+        LOGGER.info(LOG_MESSAGES["web_server_stopping"])
         srv.should_exit = True
         if task and not task.done():
             try:
@@ -501,7 +502,7 @@ async def stop_web_server():
                     await asyncio.wait_for(task, timeout=1)
                 except BaseException:
                     pass
-                LOGGER.warning("Web server shutdown timed out.")
+                LOGGER.warning(LOG_MESSAGES["web_server_shutdown_timeout"])
         elif srv.started:
             try:
                 await asyncio.wait_for(srv.shutdown(), timeout=2)

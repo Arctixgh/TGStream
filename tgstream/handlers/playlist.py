@@ -9,6 +9,14 @@ from pyrogram.types import (
     Message,
 )
 from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.content import (
+    FOOTER_CHANNEL_PLAYLIST,
+    UI_LABELS,
+    UI_MESSAGES,
+    UI_TITLES,
+    UI_BUTTONS,
+    UI_TOASTS,
+)
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import SetInterval, delete_message, new_task
 from tgstream.utils.rich_styles import (
@@ -112,24 +120,24 @@ def _panel_text(channel_id: int, pm, logo_ref: str | None = None):
         logo_ref = _resolve_cached_panel_logo(channel_id)
 
     rows = [
-        KV_ROW("Channel ID", CODE(channel_id)),
-        KV_ROW("Name", CODE(ch_name)),
-        KV_ROW("State", CONCAT(icon, " ", B(s["state"]))),
-        KV_ROW("Videos", CODE(s["playlist_size"])),
-        KV_ROW("Latest ID", CODE(s["latest_id"])),
-        KV_ROW("Interval", CODE(f"{s['check_interval']}s")),
+        KV_ROW(UI_LABELS["channel_id"], CODE(channel_id)),
+        KV_ROW(UI_LABELS["name"], CODE(ch_name)),
+        KV_ROW(UI_LABELS["state"], CONCAT(icon, " ", B(s["state"]))),
+        KV_ROW(UI_LABELS["videos"], CODE(s["playlist_size"])),
+        KV_ROW(UI_LABELS["latest_id"], CODE(s["latest_id"])),
+        KV_ROW(UI_LABELS["interval"], CODE(f"{s['check_interval']}s")),
     ]
     if s.get("next_scan_in") is not None:
-        rows.append(KV_ROW("Next Scan", CODE(f"{s['next_scan_in']}s")))
-    rows.append(KV_ROW("Batch Size", CODE(s["batch_size"])))
+        rows.append(KV_ROW(UI_LABELS["next_scan"], CODE(f"{s['next_scan_in']}s")))
+    rows.append(KV_ROW(UI_LABELS["batch_size"], CODE(s["batch_size"])))
 
     blocks = []
     if logo_ref:
         blocks.append(PHOTO(logo_ref, caption=ch_name[:64]))
     blocks.extend([
-        H(f"{icon} Playlist Control Panel", size=2),
-        TABLE("Playlist Details", rows, bordered=True, striped=True, compact=True),
-        FOOTER(f"Channel {channel_id} • Playlist Manager"),
+        H(f"{icon} {UI_TITLES['playlist_control_panel']}", size=2),
+        TABLE(UI_TITLES["playlist_details"], rows, bordered=True, striped=True, compact=True),
+        FOOTER(FOOTER_CHANNEL_PLAYLIST.format(cid=channel_id)),
     ])
     return MESSAGE(*blocks)
 
@@ -138,11 +146,11 @@ def _list_text():
     from tgstream import controller
     if not controller.playlist_managers:
         return MESSAGE(
-            H("❌ No Channels Configured", size=2),
+            H(f"❌ {UI_TITLES['no_channels_configured']}", size=2),
             P(CONCAT("Add entries to ", CODE("CHANNELS"), " in ", CODE(".env"), " first.")),
         )
 
-    rows = [ROW(CELL(B("Channel"), header=True), CELL(B("State"), header=True), CELL(B("Videos"), header=True))]
+    rows = [ROW(CELL(B(UI_LABELS["channel"]), header=True), CELL(B(UI_LABELS["state"]), header=True), CELL(B(UI_LABELS["videos"]), header=True))]
     for cid, pm in controller.playlist_managers.items():
         s = pm.status()
         icon = _state_icon(s["state"])
@@ -154,9 +162,9 @@ def _list_text():
         ))
 
     return MESSAGE(
-        H("📡 Playlist Manager", size=2),
-        P("Select a channel below to manage its playlist:"),
-        TABLE("Configured Channels", rows, bordered=True, striped=True, compact=True),
+        H(f"📡 {UI_TITLES['playlist_manager']}", size=2),
+        P(UI_MESSAGES["select_channel_playlist"]),
+        TABLE(UI_TITLES["configured_channels"], rows, bordered=True, striped=True, compact=True),
     )
 
 
@@ -174,8 +182,8 @@ def _channel_list_keyboard() -> InlineKeyboardMarkup:
             else (ButtonStyle.PRIMARY if s["state"] == "paused" else None)
         )
         btn.data_button(label, f"ppl|open|{cid}", style=style)
-    btn.data_button("🔄 Refresh", "ppl|list_refresh|0", "footer", style=ButtonStyle.PRIMARY)
-    btn.data_button("✖ Close", "ppl|close|0", "footer", style=ButtonStyle.DANGER)
+    btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "ppl|list_refresh|0", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", "ppl|close|0", "footer", style=ButtonStyle.DANGER)
     return btn.build_menu(1)
 
 
@@ -185,36 +193,36 @@ def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMa
     paused = bool(pm._paused)
 
     btn = ButtonBuilder()
-    btn.data_button("🔄 Refresh", f"ppl|refresh|{cid}", "header", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", f"ppl|refresh|{cid}", "header", style=ButtonStyle.PRIMARY)
     btn.data_button(
-        "⏱ Auto ✅" if auto else "⏱ Auto",
+        f"⏱ {UI_BUTTONS['auto']} ✅" if auto else f"⏱ {UI_BUTTONS['auto']}",
         f"ppl|auto|{cid}",
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
 
     if not running:
-        btn.data_button("▶️ Start Scanner", f"ppl|start|{cid}", style=ButtonStyle.SUCCESS)
-        btn.data_button("🔍 Scan Now", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button("🔁 Restart", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button("🧹 Clear Playlist", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"▶️ {UI_BUTTONS['start_scanner']}", f"ppl|start|{cid}", style=ButtonStyle.SUCCESS)
+        btn.data_button(f"🔍 {UI_BUTTONS['scan']}", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
     elif paused:
-        btn.data_button("▶️ Resume", f"ppl|resume|{cid}", style=ButtonStyle.SUCCESS)
-        btn.data_button("🛑 Stop", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
-        btn.data_button("🔍 Scan Now", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button("🔁 Restart", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"▶️ {UI_BUTTONS['resume']}", f"ppl|resume|{cid}", style=ButtonStyle.SUCCESS)
+        btn.data_button(f"🛑 {UI_BUTTONS['stop']}", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"🔍 {UI_BUTTONS['scan']}", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
         btn.new_row()
-        btn.data_button("🧹 Clear Playlist", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
     else:
-        btn.data_button("⏸ Pause", f"ppl|pause|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button("🛑 Stop", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
-        btn.data_button("🔍 Scan Now", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button("🔁 Restart", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"⏸ {UI_BUTTONS['pause']}", f"ppl|pause|{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"🛑 {UI_BUTTONS['stop']}", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"🔍 {UI_BUTTONS['scan']}", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
         btn.new_row()
-        btn.data_button("🧹 Clear Playlist", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
 
-    btn.data_button("⬅️ Channels", f"ppl|back|{cid}", "footer", style=ButtonStyle.PRIMARY)
-    btn.data_button("✖ Close", f"ppl|close|{cid}", "footer", style=ButtonStyle.DANGER)
+    btn.data_button(f"⬅️ {UI_BUTTONS['channels']}", f"ppl|back|{cid}", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", f"ppl|close|{cid}", "footer", style=ButtonStyle.DANGER)
     return btn.build_menu(2)
 
 
@@ -395,7 +403,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
                 cq.message,
                 MESSAGE(
                     H("❌ Manager Not Found", size=3),
-                    P("Was the bot restarted?"),
+                    P(UI_MESSAGES["manager_disappeared"]),
                 ),
                 reply_markup=_channel_list_keyboard(),
             )
@@ -411,7 +419,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
     if action == "open":
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         await cq.answer()
         await _edit_channel_panel(client, cq.message, channel_id, pm)
@@ -427,19 +435,19 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
     elif action == "close":
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
-        await cq.answer("Panel closed.")
+        await cq.answer(UI_TOASTS["panel_closed"])
         await delete_message(cq.message)
 
     elif action == "start":
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         if pm._paused:
             await cq.answer("⏸ Manager is paused. Use Resume.", show_alert=True)
             return
         if pm.running:
-            await cq.answer("⚠️ Already running.", show_alert=False)
+            await cq.answer(f"⚠️ {UI_TOASTS['already_running']}", show_alert=False)
             return
         await cq.answer("⏳ Starting…")
         await pm.start()
@@ -448,34 +456,34 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
     elif action == "stop":
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         if not pm.running:
-            await cq.answer("⚠️ Already stopped.", show_alert=False)
+            await cq.answer(f"⚠️ {UI_TOASTS['already_stopped']}", show_alert=False)
             return
-        await cq.answer("🛑 Stopping…")
+        await cq.answer(f"🛑 {UI_TOASTS['stopping']}")
         await pm.stop()
         await refresh_panel(answered=True)
 
     elif action == "restart":
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
-        await cq.answer("🔄 Restarting…")
+        await cq.answer(f"🔄 {UI_TOASTS['restarting']}")
         await pm.restart()
         await refresh_panel(answered=True)
 
     elif action == "pause":
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         if not pm.running:
-            await cq.answer("⚠️ Not running.", show_alert=False)
+            await cq.answer(f"⚠️ {UI_TOASTS['not_running']}", show_alert=False)
             return
         if pm._paused:
-            await cq.answer("⚠️ Already paused.", show_alert=False)
+            await cq.answer(f"⚠️ {UI_TOASTS['already_paused']}", show_alert=False)
             return
         pm.pause()
         await refresh_panel("⏸ Paused.")
@@ -483,10 +491,10 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
     elif action == "resume":
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         if not pm._paused:
-            await cq.answer("⚠️ Not paused.", show_alert=False)
+            await cq.answer(f"⚠️ {UI_TOASTS['not_paused']}", show_alert=False)
             return
         pm.resume()
         await refresh_panel("▶ Resumed.")
@@ -494,7 +502,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
     elif action == "scan":
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         if not pm.running:
             await cq.answer("⚠️ Manager is stopped. Start it first.", show_alert=True)
@@ -503,7 +511,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
             await cq.answer("⏸ Manager is paused. Resume first.", show_alert=True)
             return
         pm.force_update()
-        await refresh_panel("🔍 Scan triggered.")
+        await refresh_panel(f"🔍 {UI_TOASTS['scan_triggered']}")
 
     elif action == "refresh":
         ClientManager.channel_logos.pop(int(channel_id), None)
@@ -517,7 +525,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         if pm is None:
             _cancel_panel_auto(key)
             _invalidate_panel_view(key)
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         if key in panel_auto_intervals:
             _cancel_panel_auto(key)
@@ -534,7 +542,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         _invalidate_panel_view(key)
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         count = len(pm.playlist)
         await cq.answer()
@@ -552,11 +560,11 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
 
         pm = require_pm()
         if pm is None:
-            await cq.answer("❌ Manager not found.", show_alert=True)
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
         pm.clear()
         controller.skip(channel_id)
-        await refresh_panel("🧹 Cleared.")
+        await refresh_panel(f"🧹 {UI_TOASTS['cleared']}")
 
     else:
         await cq.answer("❓ Unknown action.", show_alert=True)

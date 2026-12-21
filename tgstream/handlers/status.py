@@ -16,6 +16,48 @@ from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.seek_preview import extract_seek_preview
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import enrich_log_channel_ids
+from tgstream.content import (
+    SEEK_FORMAT_HINT,
+    SEEK_FORMAT_USAGE,
+    SEEK_PERCENTAGE_EXAMPLES,
+    SEEK_START_FORMAT_HINT,
+    UI_CHANNEL_ID,
+    UI_STATUS,
+    UI_CLIENT,
+    UI_PLAYLIST,
+    UI_TRACK,
+    UI_PLAYLIST_EMPTY,
+    UI_NO_CHANNELS,
+    UI_SELECT_CHANNEL,
+    UI_STREAM_MONITOR,
+    UI_INVALID_USAGE,
+    UI_INVALID_CHANNEL_ID,
+    UI_CHANNEL_NOT_FOUND,
+    UI_CHANNEL_REMOVED,
+    UI_CHANNEL_ID_MUST_BE_NUMERIC,
+    FOOTER_TG_STREAM_CONTROL,
+    FOOTER_TG_STREAM_REMOTE,
+    ALERT_TITLES,
+    UI_MESSAGES,
+    FOOTER_CHANNEL_CONTROL,
+    FOOTER_CHANNEL_REMOTE,
+    FOOTER_CHANNEL_MSG_REMOTE,
+    FOOTER_CHANNEL_TIMEOUT_REMOTE,
+    FOOTER_EXPIRES_IN,
+    FOOTER_TIMEOUT,
+    FOOTER_TOTAL_TIMEOUT,
+    FOOTER_MONITORED_CHANNELS,
+    FOOTER_LOG_UPDATED,
+    FOOTER_ALL_ACCESS_OK,
+    FOOTER_ALL_ACCESS_ISSUES,
+    FOOTER_SAME_NETWORK,
+    UI_LABELS,
+    UI_TITLES,
+    UI_BUTTONS,
+    UI_TOASTS,
+    UI_STARTED_AND_SAVED,
+    UI_STOPPED_AND_REMOVED,
+)
 from tgstream.utils.button import Button
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import (
@@ -29,10 +71,6 @@ from tgstream.utils.pro import (
     is_media,
     new_task,
     parse_seek_spec,
-    SEEK_FORMAT_HINT,
-    SEEK_FORMAT_USAGE,
-    SEEK_PERCENTAGE_EXAMPLES,
-    SEEK_START_FORMAT_HINT,
 )
 from tgstream.utils.rich_styles import (
     B,
@@ -183,11 +221,11 @@ def build_status_text(
 
     if not channels:
         return MESSAGE(
-            H("📡 Stream Monitor", size=2),
-            P(I("📭 No channels registered.")),
+            H(f"📡 {UI_STREAM_MONITOR}", size=2),
+            P(I(f"📭 {UI_NO_CHANNELS}")),
         )
 
-    blocks = [H("📡 Stream Monitor", size=2)]
+    blocks = [H(f"📡 {UI_STREAM_MONITOR}", size=2)]
 
     for cid in channels:
         data   = controller.status(cid)
@@ -214,17 +252,17 @@ def build_status_text(
 
         if total_tracks == 0:
             rows = [
-                KV_ROW("Channel ID", CODE(cid)),
-                KV_ROW("Status", CONCAT(icon, " ", B(label))),
-                KV_ROW("Client", CODE(f"#{client_idx}")),
-                KV_ROW("Playlist", I("📭 Playlist empty")),
+                KV_ROW(UI_CHANNEL_ID, CODE(cid)),
+                KV_ROW(UI_STATUS, CONCAT(icon, " ", B(label))),
+                KV_ROW(UI_CLIENT, CODE(f"#{client_idx}")),
+                KV_ROW(UI_PLAYLIST, I(f"📭 {UI_PLAYLIST_EMPTY}")),
             ]
         elif not stream.get("running"):
             rows = [
-                KV_ROW("Channel ID", CODE(cid)),
-                KV_ROW("Status", CONCAT(icon, " ", B(label))),
-                KV_ROW("Client", CODE(f"#{client_idx}")),
-                KV_ROW("Track", CONCAT(CODE(track_str), "  ·  🆔 ", CODE(cur_mid_int or "—"))),
+                KV_ROW(UI_CHANNEL_ID, CODE(cid)),
+                KV_ROW(UI_STATUS, CONCAT(icon, " ", B(label))),
+                KV_ROW(UI_CLIENT, CODE(f"#{client_idx}")),
+                KV_ROW(UI_TRACK, CONCAT(CODE(track_str), "  ·  🆔 ", CODE(cur_mid_int or "—"))),
             ]
         else:
             pct       = 0 if switching else stream.get("progress", 0)
@@ -237,17 +275,17 @@ def build_status_text(
             file_name = fmt_name(f"Switching to #{cur_mid_int}…" if switching else stream.get("file_name", "?"), 32)
             cur_chunk = 0 if switching else stream.get("current_part", 0)
             tot_chunk = 0 if switching else stream.get("total_parts", 0)
-            pos_str, ends_str, _ = ("—", "Switching track…", "Switching") if switching else fmt_playback_end(ctrl, data.get("playback"))
+            pos_str, ends_str, _ = ("—", UI_MESSAGES["switching_track"], UI_MESSAGES["switching"]) if switching else fmt_playback_end(ctrl, data.get("playback"))
 
             rows = [
-                KV_ROW("Status", CONCAT(icon, " ", B(label), "  ·  🤖 ", CODE(f"#{client_idx}"))),
-                KV_ROW("Track", CONCAT(CODE(track_str), "  ·  🆔 ", CODE(msg_id))),
-                KV_ROW("File", CODE(file_name)),
-                KV_ROW("Playback", CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
-                KV_ROW("Progress", CONCAT(bar, " ", B(f"{pct:.1f}%"))),
-                KV_ROW("Size", CONCAT(CODE(done), " / ", CODE(total_sz))),
-                KV_ROW("Speed", CONCAT("⚡ ", CODE(speed), "  ·  🕒 ", CODE(duration))),
-                KV_ROW("Parts", CODE(f"{cur_chunk}/{tot_chunk}")),
+                KV_ROW(UI_LABELS["status"], CONCAT(icon, " ", B(label), "  ·  🤖 ", CODE(f"#{client_idx}"))),
+                KV_ROW(UI_LABELS["track"], CONCAT(CODE(track_str), "  ·  🆔 ", CODE(msg_id))),
+                KV_ROW(UI_LABELS["file"], CODE(file_name)),
+                KV_ROW(UI_LABELS["playback"], CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
+                KV_ROW(UI_LABELS["progress"], CONCAT(bar, " ", B(f"{pct:.1f}%"))),
+                KV_ROW(UI_LABELS["size"], CONCAT(CODE(done), " / ", CODE(total_sz))),
+                KV_ROW(UI_LABELS["speed"], CONCAT("⚡ ", CODE(speed), "  ·  🕒 ", CODE(duration))),
+                KV_ROW(UI_LABELS["parts"], CODE(f"{cur_chunk}/{tot_chunk}")),
             ]
 
         blocks.append(TABLE(f"📺 {ch_name}", rows, bordered=True, striped=True, compact=True))
@@ -261,39 +299,39 @@ def build_status_text(
             raw_fname = f"Switching to #{cur_mid_int}…" if switching else (stream.get("file_name") or f"Msg #{cur_mid_int}")
             cover_caption = fmt_name(f"#{cur_mid_int} • {raw_fname}", 64)
             if cover_ref:
-                blocks.append(DETAILS("🎬 Now Playing Cover", [PHOTO(cover_ref, caption=cover_caption)], is_open=False))
+                blocks.append(DETAILS(f"🎬 {UI_TITLES['now_playing_cover']}", [PHOTO(cover_ref, caption=cover_caption)], is_open=False))
             elif loading_cids and cid in loading_cids:
                 blocks.append(
                     DETAILS(
-                        "⏳ Loading Video Cover…",
-                        [P(I("⏳ Fetching cover thumbnail in background…"))],
+                        f"⏳ {UI_TITLES['loading_video_cover']}",
+                        [P(I(f"⏳ {UI_MESSAGES['fetching_cover']}"))],
                         is_open=False,
                     )
                 )
             else:
                 blocks.append(
                     DETAILS(
-                        "🎬 Now Playing Cover",
-                        [P(I("🎞 No cover thumbnail available for this track."))],
+                        f"🎬 {UI_TITLES['now_playing_cover']}",
+                        [P(I(f"🎞 {UI_MESSAGES['no_cover_thumbnail']}"))],
                         is_open=False,
                     )
                 )
 
-    blocks.append(FOOTER(f"TG Stream • {len(channels)} channel(s) monitored"))
+    blocks.append(FOOTER(FOOTER_MONITORED_CHANNELS.format(count=len(channels))))
     return MESSAGE(*blocks)
 
 
 def build_status_buttons(auto: bool = False) -> object:
     btn = ButtonBuilder()
-    btn.data_button("🔄 Refresh", "status_refresh", "header", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "status_refresh", "header", style=ButtonStyle.PRIMARY)
     btn.data_button(
         "⏱ Auto ✅" if auto else "⏱ Auto",
         "status_auto",
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
-    btn.data_button("🎛 Control Panel", "remote_dashboard", style=ButtonStyle.PRIMARY)
-    btn.data_button("✖ Close", "status_close", "footer", style=ButtonStyle.DANGER)
+    btn.data_button(f"🎛 {UI_BUTTONS['control_panel']}", "remote_dashboard", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", "status_close", "footer", style=ButtonStyle.DANGER)
     return btn.build_menu(1)
 
 
@@ -307,15 +345,15 @@ def build_dashboard() -> tuple[object, object]:
 
     if not channels:
         rich = MESSAGE(
-            H("🎛 Stream Control Panel", size=2),
-            P(I("No channels available.")),
+            H(f"🎛 {UI_TITLES['stream_control_panel']}", size=2),
+            P(I(UI_MESSAGES["no_channels_available"])),
         )
     else:
         rows = [ROW(
-            CELL(B("Channel"), header=True),
-            CELL(B("State"), header=True),
-            CELL(B("Track"), header=True),
-            CELL(B("Ends"), header=True),
+            CELL(B(UI_LABELS["channel"]), header=True),
+            CELL(B(UI_LABELS["state"]), header=True),
+            CELL(B(UI_LABELS["track"]), header=True),
+            CELL(B(UI_LABELS["ends"]), header=True),
         )]
 
         for cid in channels:
@@ -479,20 +517,20 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
 
     local_base, network_base = web_server.get_base_urls()
     rows = [
-        KV_ROW("Channel ID", CODE(cid)),
-        KV_ROW("Status", CONCAT(icon, " ", B(label), "  ·  🤖 ", CODE(f"#{client_idx}"))),
-        KV_ROW("Track", CONCAT(CODE(f"{track}/{total}"), "  ·  🔜 Next ", CODE(next_id))),
-        KV_ROW("Msg ID", CODE(msg_id)),
-        KV_ROW("File", CODE(fname)),
-        KV_ROW("Ends", CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
-        KV_ROW("Metrics", CONCAT("🕒 ", CODE(duration), "  ·  ⚡ ", CODE(speed))),
-        KV_ROW("Progress", CONCAT(bar, " ", B(f"{pct:.1f}%"))),
-        KV_ROW("Size", CONCAT(CODE(done), " / ", CODE(total_sz))),
-        KV_ROW("Next Scan", CODE(scan_str)),
-        KV_ROW("Local URL", CODE(f"{local_base}/hls/{cid}/index.m3u8")),
+        KV_ROW(UI_LABELS["channel_id"], CODE(cid)),
+        KV_ROW(UI_LABELS["status"], CONCAT(icon, " ", B(label), "  ·  🤖 ", CODE(f"#{client_idx}"))),
+        KV_ROW(UI_LABELS["track"], CONCAT(CODE(f"{track}/{total}"), "  ·  🔜 Next ", CODE(next_id))),
+        KV_ROW(UI_LABELS["msg_id"], CODE(msg_id)),
+        KV_ROW(UI_LABELS["file"], CODE(fname)),
+        KV_ROW(UI_LABELS["ends"], CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
+        KV_ROW(UI_LABELS["metrics"], CONCAT("🕒 ", CODE(duration), "  ·  ⚡ ", CODE(speed))),
+        KV_ROW(UI_LABELS["progress"], CONCAT(bar, " ", B(f"{pct:.1f}%"))),
+        KV_ROW(UI_LABELS["size"], CONCAT(CODE(done), " / ", CODE(total_sz))),
+        KV_ROW(UI_LABELS["next_scan"], CODE(scan_str)),
+        KV_ROW(UI_LABELS["local_url"], CODE(f"{local_base}/hls/{cid}/index.m3u8")),
     ]
     if network_base:
-        rows.append(KV_ROW("Network URL", CODE(f"{network_base}/hls/{cid}/index.m3u8")))
+        rows.append(KV_ROW(UI_LABELS["network_url"], CODE(f"{network_base}/hls/{cid}/index.m3u8")))
 
     cover_caption = fmt_name(f"#{cur_mid_int} • {fname}", 64) if cur_mid_int > 0 else fmt_name(fname, 64)
     if cover_ref:
@@ -514,7 +552,7 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
         H(f"📺 {fmt_name(ch_name, 32)}", size=2),
         TABLE("Live Stream Remote", rows, bordered=True, striped=True, compact=True),
         details_block,
-        FOOTER(f"Channel {cid} • TG Stream Remote"),
+        FOOTER(FOOTER_CHANNEL_REMOTE.format(cid=cid)),
     )
 
 
@@ -1039,13 +1077,13 @@ def _build_confirm_rich(action: str, cid: int, remaining: int):
             "Action Details",
             [
                 KV_ROW("Action", B(action.upper())),
-                KV_ROW("Channel", CODE(cid)),
+                KV_ROW(UI_LABELS["channel"], CODE(cid)),
             ],
             bordered=True,
             compact=True,
         ),
         QUOTE("This action cannot be undone."),
-        FOOTER(f"⏳ Expires in {remaining}s"),
+        FOOTER(FOOTER_EXPIRES_IN.format(remaining=remaining)),
     )
 
 
@@ -1178,7 +1216,7 @@ def _build_jump_picker(cid: int, page: int, remaining: int):
     slice_ids = playlist[start:start + JUMP_PER_PAGE]
 
     rows = [
-        KV_ROW("Channel", CONCAT(B(ch_name), " ", CODE(cid))),
+        KV_ROW(UI_LABELS["channel"], CONCAT(B(ch_name), " ", CODE(cid))),
         KV_ROW("Current", CODE(f"{cur_idx}/{total} (Msg {cur_id})" if cur_id else "None")),
         KV_ROW("Browse", CODE(f"Page {page + 1}/{total_pages} • #{start + 1}–{start + len(slice_ids)} of {total}") if slice_ids else CODE(f"Page {page + 1}/{total_pages}")),
     ]
@@ -1188,7 +1226,7 @@ def _build_jump_picker(cid: int, page: int, remaining: int):
             H("🎯 Jump To Track", size=2),
             TABLE("Playlist", rows, bordered=True, compact=True),
             QUOTE("No videos found in this channel's playlist yet."),
-            FOOTER(f"⏳ Timeout: {remaining}s"),
+            FOOTER(FOOTER_TIMEOUT.format(remaining=remaining)),
         )
         btn = ButtonBuilder()
         btn.data_button("✖ Cancel", f"remote_jump_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
@@ -1198,7 +1236,7 @@ def _build_jump_picker(cid: int, page: int, remaining: int):
         H("🎯 Choose Message ID", size=2),
         TABLE("Playlist Overview", rows, bordered=True, striped=True, compact=True),
         P("Tap an ID below, tap 📄 Page to pick a range, or type a Msg ID, #track (e.g. #500), or p <page>:"),
-        FOOTER(f"⏳ Total timeout: {remaining}s"),
+        FOOTER(FOOTER_TOTAL_TIMEOUT.format(remaining=remaining)),
     )
 
     btn = ButtonBuilder()
@@ -1241,7 +1279,7 @@ def _build_jump_ranges(cid: int, lo: int, hi: int | None, remaining: int, page: 
     cur_idx = (cur_zero + 1) if playlist else 0
 
     rows = [
-        KV_ROW("Channel", CONCAT(B(ch_name), " ", CODE(cid))),
+        KV_ROW(UI_LABELS["channel"], CONCAT(B(ch_name), " ", CODE(cid))),
         KV_ROW("Current", CODE(f"{cur_idx}/{total} (Msg {cur_id})" if cur_id else "None")),
         KV_ROW("Range", CODE(f"#{lo + 1}–{hi} ({span} tracks)")),
     ]
@@ -1249,7 +1287,7 @@ def _build_jump_ranges(cid: int, lo: int, hi: int | None, remaining: int, page: 
         H("📂 Select Range", size=2),
         TABLE("Playlist Ranges", rows, bordered=True, striped=True, compact=True),
         P("Pick a range to jump straight to that page, or type a Msg ID, #track, or p <page>:"),
-        FOOTER(f"⏳ Total timeout: {remaining}s"),
+        FOOTER(FOOTER_TOTAL_TIMEOUT.format(remaining=remaining)),
     )
 
     chunk_count = min(10, span)
@@ -1380,10 +1418,10 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
         blocks.append(PHOTO(cover_ref, caption=fmt_name(meta["file_name"], 64)))
 
     rows = [
-        KV_ROW("Channel", ch_name),
+        KV_ROW(UI_LABELS["channel"], ch_name),
         KV_ROW("Message ID", CODE(f"{target_id} ({meta['pos_str']})")),
-        KV_ROW("File Name", CODE(fmt_name(meta["file_name"], 56))),
-        KV_ROW("File Size", CODE(meta["file_size"])),
+        KV_ROW(UI_LABELS["file_name"], CODE(fmt_name(meta["file_name"], 56))),
+        KV_ROW(UI_LABELS["file_size"], CODE(meta["file_size"])),
         KV_ROW("Duration", CODE(meta["duration"])),
         KV_ROW("Resolution", CODE(meta["resolution"])),
         KV_ROW("MIME Type", CODE(meta["mime_type"])),
@@ -1402,7 +1440,7 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
         else f"{SEEK_START_FORMAT_HINT})."
     )
     blocks.append(QUOTE(hint_text))
-    blocks.append(FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"))
+    blocks.append(FOOTER(FOOTER_CHANNEL_TIMEOUT_REMOTE.format(cid=cid, remaining=max(0, int(remaining)))))
 
     btn = ButtonBuilder()
     btn.data_button("▶ Play It", f"remote_jump_play:{cid}:{target_id}", style=ButtonStyle.SUCCESS)
@@ -1446,9 +1484,9 @@ async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, ta
         pm = controller.playlist_managers.get(cid)
         ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
         load_rows = [
-            KV_ROW("Channel", ch_name),
+            KV_ROW(UI_LABELS["channel"], ch_name),
             KV_ROW("Message ID", CODE(target_id)),
-            KV_ROW("Status", CONCAT("⏳ ", B("Fetching cover & video details…"))),
+            KV_ROW(UI_LABELS["status"], CONCAT("⏳ ", B(UI_MESSAGES["fetching_video_details"]))),
         ]
         await safe_edit(
             message,
@@ -1456,7 +1494,7 @@ async def _show_jump_preview(client, message, key: tuple[int, int], cid: int, ta
                 H(f"⏳ Loading Msg {target_id}…", size=2),
                 TABLE("Selected Track", load_rows, bordered=True, striped=True, compact=True),
                 QUOTE("Fetching cover thumbnail and video metadata from Telegram…"),
-                FOOTER(f"Channel {cid} | Msg #{target_id} | TG Stream Remote"),
+                FOOTER(FOOTER_CHANNEL_MSG_REMOTE.format(cid=cid, msg_id=target_id)),
             ),
             reply_markup=None,
         )
@@ -1846,7 +1884,7 @@ async def _execute_jump_play(client, message, key: tuple[int, int], cid: int, ta
                 MESSAGE(
                     H("❌ Track Not Found", size=2),
                     QUOTE(CONCAT("Message ", CODE(target_id), " was not found in the playlist for ", CODE(cid), ".")),
-                    FOOTER(f"Channel {cid} • TG Stream Control"),
+                    FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
                 ),
                 reply_markup=None,
             )
@@ -2008,7 +2046,7 @@ async def streams_cmd(_, message: Message):
             H("📡 Live HLS Streams", size=2),
             TABLE("Web Dashboards", dash_rows, bordered=True, compact=True),
             TABLE("Active Feeds", rows, bordered=True, striped=True, compact=True),
-            FOOTER(f"Same-network users can open {network_base or local_base}/"),
+            FOOTER(FOOTER_SAME_NETWORK.format(url=network_base or local_base)),
         ),
         reply_markup=markup,
     )
@@ -2055,20 +2093,20 @@ def _build_playback_action_rich(
     hls_cell = URL(hls_url, hls_url) if network_base else CODE(hls_url)
 
     summary_rows = [
-        KV_ROW("Channel", CONCAT(B(ch_name), "  (", CODE(cid), ")")),
-        KV_ROW("Action", B(detail)),
-        KV_ROW("Track", CONCAT(CODE(f"{track}/{total}"), "  ·  Msg ", CODE(cur_msg_id))),
-        KV_ROW("Ends", CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
+        KV_ROW(UI_LABELS["channel"], CONCAT(B(ch_name), "  (", CODE(cid), ")")),
+        KV_ROW(UI_LABELS["action"], B(detail)),
+        KV_ROW(UI_LABELS["track"], CONCAT(CODE(f"{track}/{total}"), "  ·  Msg ", CODE(cur_msg_id))),
+        KV_ROW(UI_LABELS["ends"], CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
     ]
 
     detail_rows = [
-        KV_ROW("State", CONCAT(state_ic, " ", B(state_lbl), "  ·  🤖 ", CODE(f"#{client_idx}"))),
-        KV_ROW("File", CODE(fname)),
-        KV_ROW("Next Up", CODE(next_id)),
-        KV_ROW("Progress", CONCAT(bar, " ", B(f"{pct:.1f}%"), "  (", CODE(f"{done} / {total_sz}"), ")")),
-        KV_ROW("Metrics", CONCAT("⚡ ", CODE(speed), "  ·  🕒 ", CODE(duration))),
-        KV_ROW("Playlist", CODE(scan_str)),
-        KV_ROW("HLS URL", hls_cell),
+        KV_ROW(UI_LABELS["state"], CONCAT(state_ic, " ", B(state_lbl), "  ·  🤖 ", CODE(f"#{client_idx}"))),
+        KV_ROW(UI_LABELS["file"], CODE(fname)),
+        KV_ROW(UI_LABELS["next_up"], CODE(next_id)),
+        KV_ROW(UI_LABELS["progress"], CONCAT(bar, " ", B(f"{pct:.1f}%"), "  (", CODE(f"{done} / {total_sz}"), ")")),
+        KV_ROW(UI_LABELS["metrics"], CONCAT("⚡ ", CODE(speed), "  ·  🕒 ", CODE(duration))),
+        KV_ROW(UI_LABELS["playlist"], CODE(scan_str)),
+        KV_ROW(UI_LABELS["hls_url"], hls_cell),
     ]
 
     return MESSAGE(
@@ -2079,7 +2117,7 @@ def _build_playback_action_rich(
             [TABLE("Stream & Channel Info", detail_rows, bordered=True, striped=True, compact=True)],
             is_open=False,
         ),
-        FOOTER(f"Channel {cid} • TG Stream Control"),
+        FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
     )
 
 
@@ -2177,7 +2215,7 @@ async def seek_cmd(_, message: Message):
             MESSAGE(
                 H("❌ Invalid Usage", size=2),
                 PRE(f"/seek {SEEK_FORMAT_USAGE}  or  /seek <channel_id> <pos>", language="text"),
-                FOOTER("TG Stream Control"),
+                FOOTER(FOOTER_TG_STREAM_CONTROL),
             ),
         )
 
@@ -2198,7 +2236,7 @@ async def seek_cmd(_, message: Message):
             MESSAGE(
                 H("❌ Invalid Seek Target", size=2),
                 QUOTE(str(exc)),
-                FOOTER(f"Channel {cid} • TG Stream Control"),
+                FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
             ),
         )
 
@@ -2207,7 +2245,12 @@ async def seek_cmd(_, message: Message):
         label += f" / {format_seek_ts(duration_sec)}"
     await reply_rich(
         message,
-        _build_playback_action_rich("Stream Seeked", "⏩", cid, f"Seeking playback to {label}"),
+        _build_playback_action_rich(
+            ALERT_TITLES["stream_seeked"],
+            "⏩",
+            cid,
+            f"{UI_MESSAGES['seeking_playback']} to {label}",
+        ),
     )
 
 
@@ -2239,18 +2282,18 @@ def _build_seek_preview_loading(
         else seek_label
     )
     rows = [
-        KV_ROW("Channel", ch_name),
-        KV_ROW("Msg ID", CODE(msg_id)),
-        KV_ROW("Target Pos", CODE(pos_label)),
-        KV_ROW("File", CODE(fmt_name(file_name, 42))),
-        KV_ROW("Worker", CODE(f"#{worker_index}" if worker_index >= 0 else "Main/Helper")),
-        KV_ROW("Status", CONCAT("⏳ ", B("Extracting frame via FFmpeg…"))),
+        KV_ROW(UI_LABELS["channel"], ch_name),
+        KV_ROW(UI_LABELS["msg_id"], CODE(msg_id)),
+        KV_ROW(UI_LABELS["target_pos"], CODE(pos_label)),
+        KV_ROW(UI_LABELS["file"], CODE(fmt_name(file_name, 42))),
+        KV_ROW(UI_LABELS["worker"], CODE(f"#{worker_index}" if worker_index >= 0 else "Main/Helper")),
+        KV_ROW(UI_LABELS["status"], CONCAT("⏳ ", B(UI_TITLES["extracting_frame"]))),
     ]
     return MESSAGE(
         H("🖼 Generating Seek Preview…", size=2),
         TABLE("Seek Preview", rows, bordered=True, striped=True, compact=True),
         QUOTE("Fetching stream range and decoding the nearest keyframe. This usually takes a few seconds."),
-        FOOTER(f"Channel {cid} | Msg #{msg_id} | TG Stream Remote"),
+        FOOTER(FOOTER_CHANNEL_MSG_REMOTE.format(cid=cid, msg_id=msg_id)),
     )
 
 
@@ -2263,11 +2306,11 @@ def _build_seek_preview_error(
 ):
     pm = controller.playlist_managers.get(cid)
     ch_name = fmt_name((getattr(pm, "channel_name", None) if pm else None) or str(cid), 30)
-    rows = [KV_ROW("Channel", ch_name)]
+    rows = [KV_ROW(UI_LABELS["channel"], ch_name)]
     if msg_id:
-        rows.append(KV_ROW("Msg ID", CODE(msg_id)))
+        rows.append(KV_ROW(UI_LABELS["msg_id"], CODE(msg_id)))
     if target_sec is not None:
-        rows.append(KV_ROW("Target Pos", CODE(format_seek_ts(target_sec))))
+        rows.append(KV_ROW(UI_LABELS["target_pos"], CODE(format_seek_ts(target_sec))))
     footer = (
         f"Channel {cid} | Msg #{msg_id} | TG Stream Remote"
         if msg_id
@@ -2298,7 +2341,7 @@ async def _extract_preview_with_alerts(
             client_index=worker_index,
         )
         schedule_log_alert(
-            "Seek Preview Created",
+            ALERT_TITLES["seek_preview_created"],
             [
                 ("Channel", cid),
                 ("Msg ID", active_msg_id),
@@ -2314,7 +2357,7 @@ async def _extract_preview_with_alerts(
         return preview_path, None, None
     except asyncio.TimeoutError:
         schedule_log_alert(
-            "Seek Preview Timed Out",
+            ALERT_TITLES["seek_preview_timeout"],
             [
                 ("Channel", cid),
                 ("Msg ID", active_msg_id),
@@ -2327,7 +2370,7 @@ async def _extract_preview_with_alerts(
         return None, "⏱ Seek Preview Timed Out", "Timed out while extracting the preview frame."
     except Exception as exc:
         schedule_log_alert(
-            "Seek Preview Failed",
+            ALERT_TITLES["seek_preview_failed"],
             [
                 ("Channel", cid),
                 ("Msg ID", active_msg_id),
@@ -2361,10 +2404,10 @@ def _build_seek_preview_card(
         else seek_label
     )
     rows = [
-        KV_ROW("Channel", ch_name),
-        KV_ROW("Msg ID", CODE(msg_id)),
-        KV_ROW("Timestamp", CODE(pos_label)),
-        KV_ROW("File", CODE(fmt_name(file_name, 42))),
+        KV_ROW(UI_LABELS["channel"], ch_name),
+        KV_ROW(UI_LABELS["msg_id"], CODE(msg_id)),
+        KV_ROW(UI_LABELS["timestamp"], CODE(pos_label)),
+        KV_ROW(UI_LABELS["file"], CODE(fmt_name(file_name, 42))),
     ]
     caption = fmt_name(f"{file_name} @ {seek_label}", 64)
     footer_text = (
@@ -2418,7 +2461,7 @@ async def seekpreview_cmd(client, message: Message):
             MESSAGE(
                 H("❌ Invalid Usage", size=2),
                 PRE(f"/seekpreview {SEEK_FORMAT_USAGE}  or  /seekpreview <channel_id> <pos>", language="text"),
-                FOOTER("TG Stream Control"),
+                FOOTER(FOOTER_TG_STREAM_CONTROL),
             ),
         )
 
@@ -2563,15 +2606,15 @@ def _build_seek_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
         else f"{format_seek_ts(cur_elapsed)} played"
     )
     rows = [
-        KV_ROW("Channel", ch_name),
-        KV_ROW("Current Pos", CODE(pos_str)),
-        KV_ROW("File", CODE(fmt_name(stream.get("file_name", "—"), 42))),
+        KV_ROW(UI_LABELS["channel"], ch_name),
+        KV_ROW(UI_LABELS["current_pos"], CODE(pos_str)),
+        KV_ROW(UI_LABELS["file"], CODE(fmt_name(stream.get("file_name", "—"), 42))),
     ]
     rich = MESSAGE(
         H("⏱ Seek Playback Position", size=2),
         TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
         QUOTE(f"{SEEK_FORMAT_HINT} — or tap a preset below."),
-        FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"),
+        FOOTER(FOOTER_CHANNEL_TIMEOUT_REMOTE.format(cid=cid, remaining=max(0, int(remaining)))),
     )
 
     btn = ButtonBuilder()
@@ -2621,15 +2664,15 @@ def _build_seek_preview_prompt(
         pos_label = "Current Pos"
 
     rows = [
-        KV_ROW("Channel", ch_name),
+        KV_ROW(UI_LABELS["channel"], ch_name),
         KV_ROW(pos_label, CODE(pos_str)),
-        KV_ROW("File", CODE(fmt_name(file_name, 42))),
+        KV_ROW(UI_LABELS["file"], CODE(fmt_name(file_name, 42))),
     ]
     rich = MESSAGE(
         H("🖼 Seek Preview", size=2),
         TABLE(table_title, rows, bordered=True, striped=True, compact=True),
         QUOTE(f"{SEEK_FORMAT_HINT} — or tap a preset below."),
-        FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"),
+        FOOTER(FOOTER_CHANNEL_TIMEOUT_REMOTE.format(cid=cid, remaining=max(0, int(remaining)))),
     )
 
     btn = ButtonBuilder()
@@ -3081,7 +3124,7 @@ async def jump_cmd(_, message: Message):
             MESSAGE(
                 H("❌ Invalid Usage", size=2),
                 PRE("/jump <msg_id>  or  /jump <channel_id> <msg_id>", language="text"),
-                FOOTER("TG Stream Control"),
+                FOOTER(FOOTER_TG_STREAM_CONTROL),
             ),
         )
 
@@ -3096,7 +3139,7 @@ async def jump_cmd(_, message: Message):
             MESSAGE(
                 H("❌ Invalid Message ID", size=2),
                 QUOTE("Message ID must be a number."),
-                FOOTER("TG Stream Control"),
+                FOOTER(FOOTER_TG_STREAM_CONTROL),
             ),
         )
 
@@ -3118,7 +3161,7 @@ async def jump_cmd(_, message: Message):
             MESSAGE(
                 H("❌ Track Not Found", size=2),
                 QUOTE(CONCAT("Message ", CODE(target), " was not found in the playlist for ", CODE(cid), ".")),
-                FOOTER(f"Channel {cid} • TG Stream Control"),
+                FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
             ),
         )
 
@@ -3160,7 +3203,7 @@ def _build_log_rich(mode: str = "all", page: int = 0, auto: bool = False):
             TABLE(
                 "Log Summary",
                 [
-                    KV_ROW("File", CODE("log.txt")),
+                    KV_ROW(UI_LABELS["file"], CODE("log.txt")),
                     KV_ROW("Live Auto", auto_cell),
                 ],
                 bordered=True,
@@ -3173,7 +3216,7 @@ def _build_log_rich(mode: str = "all", page: int = 0, auto: bool = False):
                 RICH_BUTTON("✖ Close", style=RichButtonStyle.DANGER, callback_data="log_cb:close"),
                 align=BlockAlignment.CENTER,
             ),
-            FOOTER(f"TG Stream • Updated {now_str}"),
+            FOOTER(FOOTER_LOG_UPDATED.format(now=now_str)),
         )
 
     size_bytes = os.path.getsize(log_path)
@@ -3267,7 +3310,7 @@ def _build_log_rich(mode: str = "all", page: int = 0, auto: bool = False):
             align=BlockAlignment.CENTER,
         ),
         RICH_BUTTONS(*nav_buttons, align=BlockAlignment.CENTER),
-        FOOTER(f"TG Stream • Updated {now_str}"),
+        FOOTER(FOOTER_LOG_UPDATED.format(now=now_str)),
     ]
     return MESSAGE(*blocks)
 
@@ -3725,9 +3768,9 @@ def _build_check_rich(target_cids: list[int] | None = None):
             align=BlockAlignment.CENTER,
         ),
         FOOTER(
-            "✅ All bots and workers have channel access."
+            FOOTER_ALL_ACCESS_OK
             if all_ok
-            else "⚠️ Access issues detected. Add missing clients and re-check."
+            else FOOTER_ALL_ACCESS_ISSUES
         ),
     ])
 
@@ -3755,7 +3798,7 @@ async def addchannel_cmd(_, message: Message):
         MESSAGE(
             H("⏳ Adding Channel", size=2),
             QUOTE(CONCAT("Initializing & checking access for ", CODE(cid), "…")),
-            FOOTER("TG Stream Control"),
+            FOOTER(FOOTER_TG_STREAM_CONTROL),
         ),
     )
     try:
@@ -3764,7 +3807,7 @@ async def addchannel_cmd(_, message: Message):
         err_rich = MESSAGE(
             H("❌ Failed to Add Channel", size=2),
             QUOTE(CONCAT("Could not add ", CODE(cid), ": ", CODE(str(exc)))),
-            FOOTER(f"Channel {cid} • TG Stream Control"),
+            FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
         )
         if status_msg is not None:
             await safe_edit(status_msg, err_rich)
@@ -3776,16 +3819,16 @@ async def addchannel_cmd(_, message: Message):
     ready_str = f"{len(info['ready_workers'])}/{info['total_workers']} workers ready" if info else "initialized"
     missing = info.get("missing", []) if info else []
     rows = [
-        KV_ROW("Channel ID", CODE(cid)),
-        KV_ROW("Workers", CODE(ready_str)),
-        KV_ROW("Status", CONCAT("🟢 ", B("Started & Saved"))),
+        KV_ROW(UI_LABELS["channel_id"], CODE(cid)),
+        KV_ROW(UI_LABELS["workers"], CODE(ready_str)),
+        KV_ROW(UI_LABELS["status"], CONCAT("🟢 ", B(UI_STARTED_AND_SAVED))),
     ]
     if missing:
         rows.append(KV_ROW("⚠️ Missing", CODE(", ".join(missing))))
 
     blocks = [
-        H("✅ Channel Added", size=2),
-        TABLE("Channel Setup", rows, bordered=True, striped=True, compact=True),
+        H(f"✅ {UI_TITLES['channel_added']}", size=2),
+        TABLE(UI_TITLES["channel_setup"], rows, bordered=True, striped=True, compact=True),
     ]
     if info:
         def _acc_row(label, entry):
@@ -3807,7 +3850,7 @@ async def addchannel_cmd(_, message: Message):
                 is_open=False,
             )
         )
-    blocks.append(FOOTER(f"Channel {cid} • TG Stream Control"))
+    blocks.append(FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)))
     final_rich = MESSAGE(*blocks)
     if status_msg is not None:
         await safe_edit(status_msg, final_rich)
@@ -3836,15 +3879,15 @@ async def removechannel_cmd(_, message: Message):
         MESSAGE(
             H("🗑 Channel Removed", size=2),
             TABLE(
-                "Channel Removed",
+                ALERT_TITLES["channel_removed"],
                 [
-                    KV_ROW("Channel ID", CODE(cid)),
-                    KV_ROW("Status", CONCAT("🛑 ", B("Stopped & Removed"))),
+                    KV_ROW(UI_LABELS["channel_id"], CODE(cid)),
+                    KV_ROW(UI_LABELS["status"], CONCAT("🛑 ", B(UI_STOPPED_AND_REMOVED))),
                 ],
                 bordered=True,
                 compact=True,
             ),
-            FOOTER(f"Channel {cid} • TG Stream Control"),
+            FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
         ),
     )
 

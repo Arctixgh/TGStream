@@ -4,6 +4,7 @@ from tgstream import handler_dict
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import delete_message, new_task, event_handler, is_media
 from tgstream.utils.rich_styles import CODE, CONCAT, H, MESSAGE, P, reply_rich
+from tgstream.content import UI_MESSAGES, UI_TITLES, UI_BUTTONS
 
 
 @new_task
@@ -14,8 +15,8 @@ async def name_handler(client, message):
     qm = await reply_rich(
         message,
         MESSAGE(
-            H("👤 Name Prompt", size=3),
-            P("Send me your name:"),
+            H(f"👤 {UI_TITLES['name_prompt']}", size=3),
+            P(UI_MESSAGES["send_name"]),
         ),
     )
 
@@ -23,7 +24,7 @@ async def name_handler(client, message):
         await reply_rich(
             message,
             MESSAGE(
-                H("✅ Received", size=3),
+                H(f"✅ {UI_TITLES['received']}", size=3),
                 P(CONCAT("Your name is: ", CODE(msg.text))),
             ),
         )
@@ -35,8 +36,8 @@ async def name_handler(client, message):
         await reply_rich(
             message,
             MESSAGE(
-                H("⏰ Timeout", size=3),
-                P("No response received. Try again."),
+                H(f"⏰ {UI_TITLES['timeout']}", size=3),
+                P(UI_MESSAGES["name_timeout"]),
             ),
         )
         await delete_message(qm)
@@ -61,8 +62,8 @@ async def upload_handler(client, message):
     qm = await reply_rich(
         message,
         MESSAGE(
-            H("📄 Upload Media / File", size=3),
-            P("Send any document, video, photo, or audio:"),
+            H(f"📄 {UI_TITLES['upload_media']}", size=3),
+            P(UI_MESSAGES["send_upload"]),
         ),
     )
 
@@ -73,7 +74,7 @@ async def upload_handler(client, message):
             await reply_rich(
                 msg,
                 MESSAGE(
-                    H("✅ File Received", size=3),
+                    H(f"✅ {UI_TITLES['file_received']}", size=3),
                     P(CODE(label)),
                 ),
             )
@@ -84,8 +85,8 @@ async def upload_handler(client, message):
         await reply_rich(
             message,
             MESSAGE(
-                H("⏰ Upload Timed Out", size=3),
-                P("No file was sent in time."),
+                H(f"⏰ {UI_TITLES['upload_timed_out']}", size=3),
+                P(UI_MESSAGES["upload_timeout"]),
             ),
         )
         await delete_message(qm)
@@ -111,15 +112,15 @@ async def confirm_handler(client, message):
     uid = message.from_user.id if message.from_user else None
 
     btn = ButtonBuilder()
-    btn.data_button("✅ Yes", "yes", style=ButtonStyle.SUCCESS)
-    btn.data_button("❌ No", "no", style=ButtonStyle.DANGER)
+    btn.data_button(f"✅ {UI_BUTTONS['yes']}", "yes", style=ButtonStyle.SUCCESS)
+    btn.data_button(f"❌ {UI_BUTTONS['no']}", "no", style=ButtonStyle.DANGER)
     kb = btn.build_menu(b_cols=2)
 
     qm = await reply_rich(
         message,
         MESSAGE(
-            H("⚠️ Confirm", size=3),
-            P("Are you sure?"),
+            H(f"⚠️ {UI_TITLES['confirm']}", size=3),
+            P(UI_MESSAGES["confirm"]),
         ),
         reply_markup=kb,
     )

@@ -17,7 +17,9 @@ from pyrogram.errors import FloodWait, PasswordHashInvalid, SessionPasswordNeede
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager, TokenParser, USER_FLOOD_LOCKS
 from tgstream.logger import format_channel_label, get_logger
+from tgstream.content import FOOTER_NEVER_SHARE_SESSION
 from tgstream.utils.qr_svg import render_qr_svg
+from tgstream.content import ERROR_MESSAGES
 from tgstream.utils.rich_styles import (
     B,
     CODE,
@@ -319,7 +321,7 @@ async def connect_user_session(session_string: str) -> _ConnectedUserSession:
     global _active_session
     clean = session_string.strip()
     if not clean:
-        raise ValueError("User session string is required")
+        raise ValueError(ERROR_MESSAGES["qr_session_required"])
 
     sess_hash = hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16]
 
@@ -438,7 +440,7 @@ def _build_qr_session_saved_messages(user_info: Dict, session_str: str) -> Tuple
         P(B("Add this to your .env file (keep it secret):")),
         PRE(f"USER_SESSION={session_str}", language="dotenv"),
         DETAILS("Raw Session String", [PRE(session_str, language="text")], is_open=False),
-        FOOTER("TG Stream • Never share your USER_SESSION string"),
+        FOOTER(FOOTER_NEVER_SHARE_SESSION),
     )
 
     fallback_html = (
@@ -601,10 +603,10 @@ async def poll_qr_login(qr_id: str) -> Dict:
     global _qr_attempt
     attempt = _qr_attempt
     if not attempt or attempt.qr_id != qr_id:
-        raise ValueError("QR login session expired or cancelled. Generate a new QR code.")
+        raise ValueError(f"{ERROR_MESSAGES['qr_session_expired']} Generate a new QR code.")
     if (monotonic() - attempt.created_at) > _QR_TTL_SEC and attempt.status == "pending":
         await cancel_qr_login()
-        raise ValueError("QR login timed out. Generate a new QR code.")
+        raise ValueError(f"{ERROR_MESSAGES['qr_session_timed_out']} Generate a new QR code.")
 
     async with attempt.lock:
         if attempt.status == "authorized":
@@ -644,7 +646,7 @@ async def submit_qr_password(qr_id: str, password: str) -> Dict:
     if not attempt or attempt.qr_id != qr_id:
         raise ValueError("QR login session expired or cancelled.")
     if not password:
-        raise ValueError("Two-Step Verification password is required.")
+        raise ValueError(ERROR_MESSAGES["two_factor_required"])
 
     async with attempt.lock:
         if attempt.status == "authorized":
@@ -654,7 +656,7 @@ async def submit_qr_password(qr_id: str, password: str) -> Dict:
             sess = await _finalize_qr_client(attempt, user)
             return _qr_payload(attempt, sess)
         except PasswordHashInvalid as e:
-            raise ValueError("Incorrect Two-Step Verification password.") from e
+            raise ValueError(ERROR_MESSAGES["two_factor_incorrect"]) from e
         except Exception as e:
             raise ValueError(f"2FA verification failed: {e}") from e
 
@@ -678,15 +680,15 @@ async def create_user_channel(
     """Create a new Telegram channel or supergroup (private or public) via the connected user session."""
     clean_title = title.strip()
     if not clean_title:
-        raise ValueError("Channel title cannot be empty")
+        raise ValueError(ERROR_MESSAGES["channel_title_empty"])
 
     ctype = (channel_type or "channel").strip().lower()
     if ctype not in {"channel", "supergroup"}:
-        raise ValueError("Channel type must be 'channel' or 'supergroup'")
+        raise ValueError(ERROR_MESSAGES["channel_type_invalid"])
 
     vis = (visibility or "private").strip().lower()
     if vis not in {"private", "public"}:
-        raise ValueError("Channel visibility must be 'private' or 'public'")
+        raise ValueError(ERROR_MESSAGES["channel_visibility_invalid"])
 
     clean_uname = (username or "").strip().lstrip("@")
     if vis == "public":
@@ -827,7 +829,7 @@ async def add_workers_to_channel(
         })
 
     if not targets:
-        raise ValueError("Select at least one configured bot or paste a bot token")
+        raise ValueError(ERROR_MESSAGES["select_bot_or_token"])
 
     chat_obj = await sess.client.get_chat(chat_id)
     chat_title = getattr(chat_obj, "title", None) or str(chat_id)

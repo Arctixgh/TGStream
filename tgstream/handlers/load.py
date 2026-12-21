@@ -7,6 +7,8 @@ from pyrogram.types import (
 from pyrogram.errors import MessageNotModified
 
 from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.content import UI_MESSAGES, UI_TITLES, UI_BUTTONS, UI_TOASTS, UI_LABELS
+from tgstream.content import FOOTER_WORKER_LOAD_MONITOR
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import delete_message, new_task, SetInterval
 from tgstream.utils.rich_styles import (
@@ -40,8 +42,8 @@ async def safe_edit_markup(message, reply_markup=None):
 def build_dashboard_text():
     if not ClientManager.multi_clients:
         return MESSAGE(
-            H("⚖️ Client Load Dashboard", size=2),
-            P(I("❌ No active clients.")),
+            H(f"⚖️ {UI_TITLES['client_load_dashboard']}", size=2),
+            P(I(f"❌ {UI_MESSAGES['no_active_clients']}")),
         )
 
     total_load = sum(ClientManager.work_loads.values())
@@ -53,11 +55,11 @@ def build_dashboard_text():
 
     worker_rows = [
         ROW(
-            CELL(B("Client"), header=True),
+            CELL(B(UI_LABELS["client"]), header=True),
             CELL(B("User"), header=True),
-            CELL(B("DC"), header=True),
+            CELL(B(UI_LABELS["dc"]), header=True),
             CELL(B("Load"), header=True),
-            CELL(B("Status"), header=True),
+            CELL(B(UI_LABELS["status"]), header=True),
         )
     ]
 
@@ -88,22 +90,22 @@ def build_dashboard_text():
         ))
 
     return MESSAGE(
-        H("⚖️ Client Load Dashboard", size=2),
+        H(f"⚖️ {UI_TITLES['client_load_dashboard']}", size=2),
         TABLE("Summary", summary_rows, bordered=True, compact=True),
         TABLE("Workers", worker_rows, bordered=True, striped=True, compact=True),
-        FOOTER("TG Stream • Worker Load Monitor"),
+        FOOTER(FOOTER_WORKER_LOAD_MONITOR),
     )
 
 
 def get_keyboard(auto=False):
     btn = ButtonBuilder()
-    btn.data_button("🔄 Refresh", "refresh_load", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "refresh_load", style=ButtonStyle.PRIMARY)
     btn.data_button(
-        "🟢 Auto ON" if auto else "⚪ Auto OFF",
+        f"🟢 {UI_BUTTONS['auto_on']}" if auto else f"⚪ {UI_BUTTONS['auto_off']}",
         "toggle_auto_update",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
-    btn.data_button("✖ Close", "close_load", position="footer", style=ButtonStyle.DANGER)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", "close_load", position="footer", style=ButtonStyle.DANGER)
     return btn.build_menu(b_cols=2)
 
 
@@ -140,10 +142,10 @@ async def refresh_handler(_: Client, query: CallbackQuery):
         reply_markup=get_keyboard(auto=is_auto),
     )
     if edited is None:
-        await query.answer("Already updated ✅")
+        await query.answer(UI_TOASTS["already_updated"])
         return
 
-    await query.answer("Refreshed 🔄")
+    await query.answer(UI_TOASTS["refreshed"])
 
 
 @new_task
@@ -155,12 +157,12 @@ async def toggle_auto_update(_: Client, query: CallbackQuery):
         interval = dashboard_intervals.pop(key)
         interval.cancel()
         await safe_edit_markup(msg, reply_markup=get_keyboard(auto=False))
-        await query.answer("Auto update disabled ❌")
+        await query.answer(UI_TOASTS["auto_disabled"])
         return
 
     dashboard_intervals[key] = SetInterval(15, auto_update, msg)
     await safe_edit_markup(msg, reply_markup=get_keyboard(auto=True))
-    await query.answer("Auto update enabled ✅")
+    await query.answer(UI_TOASTS["auto_enabled"])
 
 
 @new_task

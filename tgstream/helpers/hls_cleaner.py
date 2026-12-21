@@ -21,6 +21,8 @@ from tgstream.helpers.web_server import (
     web_server_ready,
 )
 from tgstream.logger import format_channel_label, get_logger
+from tgstream.content import ALERT_TITLES
+from tgstream.content import LOG_SEGMENT_JOB_STARTED
 from tgstream.utils.pro import clamp_seek_seconds
 
 LOGGER = get_logger("tgstream.hls_cleaner")
@@ -149,7 +151,7 @@ class VideoSegmentJob:
         self._run_task = asyncio.create_task(self._run())
 
         LOGGER.info_debug(
-            f"[{format_channel_label(self.cid)}] Segment job started: {self.file_name} ({self.file_size} bytes, {self.part_count} parts) via client {self.client_index}",
+            f"[{format_channel_label(self.cid)}] {LOG_SEGMENT_JOB_STARTED}: {self.file_name} ({self.file_size} bytes, {self.part_count} parts) via client {self.client_index}",
             job_id=self.job_id,
         )
 
@@ -465,7 +467,7 @@ class VideoSegmentJob:
                     f"[{format_channel_label(self.cid)}] FFmpeg copy failed for msg_id={self.msg_id} ({err_msg}); retrying with H.264 transcode"
                 )
                 schedule_log_alert(
-                    "FFmpeg Transcode Fallback",
+                    ALERT_TITLES["ffmpeg_fallback"],
                     [
                         ("Channel", self.cid),
                         ("Msg ID", self.msg_id),
@@ -482,7 +484,7 @@ class VideoSegmentJob:
 
             if not self.stopped and rc != 0 and self.segments_produced == 0:
                 schedule_log_alert(
-                    "FFmpeg Job Failed",
+                    ALERT_TITLES["ffmpeg_failed"],
                     [
                         ("Channel", self.cid),
                         ("Msg ID", self.msg_id),

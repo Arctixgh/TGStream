@@ -1,0 +1,433 @@
+"""Central user-facing text and reusable text templates."""
+
+SEEK_ABSOLUTE_EXAMPLES = "`05:30`, `1:10:00`, `1:2:3`"
+SEEK_DURATION_EXAMPLES = "`90`, `90s`, `2m`, `1.5h`"
+SEEK_OFFSET_EXAMPLES = "`+30s`, `-30s`"
+SEEK_PERCENTAGE_EXAMPLES = "`50%`"
+
+SEEK_FORMAT_HINT = (
+    f"Type an absolute time ({SEEK_ABSOLUTE_EXAMPLES}), "
+    f"duration ({SEEK_DURATION_EXAMPLES}), "
+    f"offset ({SEEK_OFFSET_EXAMPLES}), or percentage ({SEEK_PERCENTAGE_EXAMPLES})."
+)
+SEEK_START_FORMAT_HINT = (
+    f"Tap ▶ Play It or type a start time "
+    f"({SEEK_ABSOLUTE_EXAMPLES}, {SEEK_DURATION_EXAMPLES}"
+)
+SEEK_FORMAT_USAGE = (
+    "<05:30 | 1:10:00 | 1:2:3 | 90 | 90s | 2m | 1.5h "
+    "| +30s | -30s | 50%>"
+)
+
+LOG_CHANNEL_LABEL_TEMPLATE = "{name} ({cid})"
+ALERT_SERVICE_SHUTTING_DOWN = "Service Shutting Down"
+ALERT_CHANNEL_STREAM_PAUSED = "Channel Stream Paused"
+ALERT_CHANNEL_STREAM_RESUMED = "Channel Stream Resumed"
+
+# Common UI labels
+UI_CHANNEL_ID = "Channel ID"
+UI_CHANNEL = "Channel"
+UI_STATUS = "Status"
+UI_CLIENT = "Client"
+UI_PLAYLIST = "Playlist"
+UI_TRACK = "Track"
+UI_STARTED_AND_SAVED = "Started & Saved"
+UI_STOPPED_AND_REMOVED = "Stopped & Removed"
+UI_PLAYLIST_EMPTY = "Playlist empty"
+UI_NO_CHANNELS = "No channels available."
+UI_SELECT_CHANNEL = "Choose a channel below to manage playback:"
+UI_STREAM_MONITOR = "Stream Monitor"
+UI_MAIN_BOT_COMMANDS = "Main Bot Commands"
+UI_HELPER_BOT_COMMANDS = "Helper Bot Commands"
+UI_INVALID_USAGE = "Invalid Usage"
+UI_INVALID_CHANNEL_ID = "Invalid Channel ID"
+UI_CHANNEL_REMOVED = "Channel Removed"
+UI_CHANNEL_NOT_FOUND = "Not Found"
+UI_CHANNEL_ID_MUST_BE_NUMERIC = "Channel ID must be numeric."
+
+# Shared footers
+FOOTER_TG_STREAM_CONTROL = "TG Stream Control"
+FOOTER_TG_STREAM_REMOTE = "TG Stream Remote"
+FOOTER_WORKER_LOAD_MONITOR = "TG Stream • Worker Load Monitor"
+FOOTER_LOG_UPDATED = "TG Stream • Updated {now}"
+FOOTER_CHANNEL_CONTROL = "Channel {cid} • TG Stream Control"
+FOOTER_CHANNEL_REMOTE = "Channel {cid} • TG Stream Remote"
+FOOTER_CHANNEL_MSG_CONTROL = "Channel {cid} • Msg #{msg_id} • TG Stream Control"
+FOOTER_CHANNEL_MSG_REMOTE = "Channel {cid} | Msg #{msg_id} | TG Stream Remote"
+FOOTER_CHANNEL_TIMEOUT_REMOTE = "Channel {cid} | ⏱ {remaining}s | TG Stream Remote"
+FOOTER_CHANNEL_PLAYLIST = "Channel {cid} • Playlist Manager"
+FOOTER_EXPIRES_IN = "⏳ Expires in {remaining}s"
+FOOTER_TIMEOUT = "⏳ Timeout: {remaining}s"
+FOOTER_TOTAL_TIMEOUT = "⏳ Total timeout: {remaining}s"
+FOOTER_SECONDS_REMAINING = "⏳ {remaining}s remaining..."
+FOOTER_MONITORED_CHANNELS = "TG Stream • {count} channel(s) monitored"
+FOOTER_NEVER_SHARE_SESSION = "TG Stream • Never share your USER_SESSION string"
+FOOTER_ALL_SERVICES_READY = "✅ All services initialized and ready."
+FOOTER_ALL_ACCESS_OK = "✅ All bots and workers have channel access."
+FOOTER_ACCESS_ISSUES = "⚠️ Access issues detected. Add missing clients and re-check."
+FOOTER_ALL_ACCESS_ISSUES = FOOTER_ACCESS_ISSUES
+FOOTER_SAME_NETWORK = "Same-network users can open {url}/"
+FOOTER_REMOTE_ALERT_TEMPLATE = "{title} {version} • Remote Alert"
+FOOTER_OWNER_COMMANDS = "Owner commands: /load, /speed, /log, /check — or /help."
+FOOTER_HELPER_MAIN_BOT = "Use the Main Bot for playback controls, or /help here."
+FOOTER_USE_HELP = "Use /help to view available commands."
+FOOTER_OWNER_PANEL_HELP = "Use /panel, /status, /control, /streams, /addchannel, or /help."
+FOOTER_AUTHORIZED_PANEL_HELP = "Use /panel, /status, /control, /streams, or /help."
+FOOTER_PUBLIC_HELP = "Use /help to see public commands."
+FOOTER_GUEST_ACCESS = "Guest access • Public view"
+FOOTER_OWNER_ACCESS = "Owner access • Full control enabled."
+FOOTER_AUTHORIZED_ACCESS = "Authorized access • Playback & playlist commands."
+FOOTER_OWNER_DIAGNOSTICS = "Owner access • Full diagnostics & utilities."
+FOOTER_AUTHORIZED_UTILITIES = "Authorized access • Interactive utilities."
+
+# Service/log text
+LOG_LIVE_HLS_STARTED = "Live HLS session started"
+LOG_LIVE_HLS_STOPPING = "Stopping Live HLS session"
+LOG_PLAYLIST_UPDATED = "Playlist updated"
+LOG_SEGMENT_JOB_STARTED = "Segment job started"
+
+# Alert titles
+ALERT_TITLES = {
+    "channel_added": "Channel Added",
+    "channel_removed": "Channel Removed",
+    "channel_membership_lost": "Channel Membership Lost",
+    "channel_access_missing": "Channel Access Missing",
+    "membership_check_failed": "Channel Membership Check Failed",
+    "unknown_channel_start": "Unknown Channel Start Requested",
+    "hls_stop_failed": "HLS Stop Failed",
+    "stream_started": "Channel Stream Started",
+    "stream_stopped": "Channel Stream Stopped",
+    "stream_paused": ALERT_CHANNEL_STREAM_PAUSED,
+    "stream_resumed": ALERT_CHANNEL_STREAM_RESUMED,
+    "stream_restarted": "Channel Restarted",
+    "stream_hard_reset": "Channel Hard Reset",
+    "stream_skipped": "Stream Skipped",
+    "next_track": "Next Track",
+    "previous_track": "Previous Track",
+    "manual_track_jump": "Manual Track Jump",
+    "seek_preview_failed": "Seek Preview Failed",
+    "seek_preview_timeout": "Seek Preview Timed Out",
+    "prebuffer_failed": "Pre-buffer Failed",
+    "worker_lost": "Worker Lost Mid-Stream",
+    "stream_error": "Stream Error",
+    "runner_crashed": "Channel Runner Crashed",
+    "playlist_updated": "Playlist Updated",
+    "ffmpeg_fallback": "FFmpeg Transcode Fallback",
+    "ffmpeg_failed": "FFmpeg Job Failed",
+    "stream_seeked": "Stream Seeked",
+    "consecutive_failures": "Channel Consecutive Failures",
+    "unreadable_video_skipped": "Unreadable Video Skipped",
+    "deleted_video_removed": "Deleted Video Removed",
+    "stream_buffering": "Stream Buffering",
+    "stream_timeout": "Stream Timeout",
+    "stream_recovered": "Stream Buffer Recovered",
+    "seek_preview_created": "Seek Preview Created",
+    "playlist_built": "Playlist Built",
+    "playlist_scan_completed": "Playlist Scan Completed",
+    "deleted_videos_pruned": "Deleted Videos Pruned",
+    "telegram_floodwait": "Telegram FloodWait",
+    "playlist_track_removed": "Playlist Track Removed",
+    "admin_login_rate_limited": "Admin Login Rate-Limited",
+    "admin_action_failed": "Admin Action Failed",
+    "admin_web_login_failed": "Admin Web Login Failed",
+    "admin_web_login": "Admin Web Login",
+    "admin_bulk_stream_action": "Admin Bulk Stream Action",
+    "admin_playlist_action": "Admin Playlist Action",
+    "channel_created_setup": "Channel Created via Setup",
+    "workers_promoted_setup": "Workers Promoted via Setup",
+    "worker_floodwait": "Worker FloodWait",
+    "file_reference_refresh_failed": "File Reference Refresh Failed",
+    "worker_speed_test": "Worker Speed Test",
+    "worker_speed_test_failed": "Worker Speed Test Failed",
+    "startup_failed": "Startup Failed",
+}
+
+# Telegram bot command menu descriptions
+MAIN_COMMANDS = {
+    "start": "Bot overview & quick links",
+    "help": "List Main Bot commands",
+    "panel": "Playlist manager panel",
+    "status": "Live stream monitor",
+    "control": "Stream remote control",
+    "streams": "Active HLS stream URLs",
+    "pause": "Pause live stream",
+    "resume": "Resume live stream",
+    "next": "Skip to next video",
+    "prev": "Jump to previous video",
+    "skip": "Skip current video",
+    "jump": "Jump to message ID",
+    "seek": "Seek playback time [cid] <pos>",
+    "seekpreview": "Preview frame at seek time [cid] <pos>",
+    "check": "Verify bots & workers in channels",
+    "addchannel": "Add & start a channel (Owner)",
+    "removechannel": "Stop & remove a channel (Owner)",
+}
+
+HELPER_COMMANDS = {
+    "start": "Helper bot overview",
+    "help": "List Helper Bot commands",
+    "check": "Verify bots & workers in channels",
+    "ask": "Name prompt utility",
+    "upload": "Upload file or media",
+    "confirm": "Confirmation dialog utility",
+    "load": "Worker client load dashboard",
+    "speed": "Benchmark worker download speed",
+    "log": "Inspect runtime logs",
+}
+
+# Shared UI titles, messages, labels, and toasts
+UI_LABELS = {
+    "severity": "Severity",
+    "time": "Time",
+    "error": "Error",
+    "version": "Version",
+    "channel": "Channel",
+    "channel_id": "Channel ID",
+    "client": "Client",
+    "workers": "Workers",
+    "worker": "Worker",
+    "msg_id": "Msg ID",
+    "timestamp": "Timestamp",
+    "target_pos": "Target Pos",
+    "current_pos": "Current Pos",
+    "file": "File",
+    "file_name": "File Name",
+    "file_size": "File Size",
+    "status": "Status",
+    "progress": "Progress",
+    "playback": "Playback",
+    "track": "Track",
+    "seek_to": "Seek To",
+    "from": "From",
+    "summary": "Summary",
+    "dc": "DC",
+    "speed": "Speed",
+    "time_status": "Time / Status",
+    "name": "Name",
+    "state": "State",
+    "videos": "Videos",
+    "latest_id": "Latest ID",
+    "interval": "Interval",
+    "next_scan": "Next Scan",
+    "batch_size": "Batch Size",
+    "next_up": "Next Up",
+    "action": "Action",
+    "playlist": "Playlist",
+    "metrics": "Metrics",
+    "hls_url": "HLS URL",
+    "size": "Size",
+    "parts": "Parts",
+    "ends": "Ends",
+    "local_url": "Local URL",
+    "network_url": "Network URL",
+    "role": "Role",
+    "helper_bot": "Helper Bot",
+    "main_bot": "Main Bot",
+    "active_workers": "Active Workers",
+    "online_since": "Online Since",
+    "admin": "Admin",
+    "live_streams": "Live Streams",
+    "admin_web_ui": "Admin Web UI",
+    "admin_console": "Admin Console",
+    "local_web_ui": "Local Web UI",
+    "network_web_ui": "Network Web UI",
+    "channels": "Channels",
+    "booted_at": "Booted At",
+    "author": "Author",
+    "failed_workers": "⚠️ Failed Workers",
+    "channel_access": "Channel Access",
+    "account": "Account",
+    "user_id": "User ID",
+    "username": "Username",
+    "best": "Best",
+}
+
+UI_TITLES = {
+    "name_prompt": "Name Prompt",
+    "received": "Received",
+    "timeout": "Timeout",
+    "upload_media": "Upload Media / File",
+    "file_received": "File Received",
+    "upload_timed_out": "Upload Timed Out",
+    "confirm": "Confirm",
+    "invalid_usage": "Invalid Usage",
+    "invalid_numbers": "Invalid Numbers",
+    "live_speed_test": "Live Speed Test",
+    "speed_test_results": "Speed Test Results",
+    "live_worker_throughput": "Live Worker Throughput",
+    "final_benchmark": "Final Benchmark",
+    "client_load_dashboard": "Client Load Dashboard",
+    "seek_preview": "Seek Preview",
+    "manager_not_found": "Manager Not Found",
+    "stream_control_panel": "Stream Control Panel",
+    "playlist_control_panel": "Playlist Control Panel",
+    "playlist_details": "Playlist Details",
+    "playlist_manager": "Playlist Manager",
+    "configured_channels": "Configured Channels",
+    "no_channels_configured": "No Channels Configured",
+    "stream_monitor": "Stream Monitor",
+    "live_stream_remote": "Live Stream Remote",
+    "now_playing_cover": "Now Playing Cover",
+    "loading_video_cover": "Loading Video Cover…",
+    "channel_setup": "Channel Setup",
+    "bot_worker_access": "Bot & Worker Access",
+    "worker_access": "Bot & Worker Access",
+    "startup_summary": "Startup Summary",
+    "public_commands": "Public Commands",
+    "clear_playlist": "Clear Playlist?",
+    "channel_removed": "Channel Removed",
+    "channel_added": "Channel Added",
+    "access_matrix": "Bot & Worker Access",
+    "extracting_frame": "Extracting frame via FFmpeg…",
+}
+
+UI_MESSAGES = {
+    "send_name": "Send me your name:",
+    "name_timeout": "No response received. Try again.",
+    "send_upload": "Send any document, video, photo, or audio:",
+    "upload_timeout": "No file was sent in time.",
+    "confirm": "Are you sure?",
+    "no_active_clients": "No active clients.",
+    "manager_disappeared": "Was the bot restarted?",
+    "panel_closed": "Panel closed.",
+    "provide_speed_ids": "Provide a channel ID and message ID to benchmark:",
+    "speed_ids_must_be_integers": "Channel ID and Message ID must be integers.",
+    "no_speed_results": "No successful speed test results.",
+    "seek_preview_snapshot": "Seek preview snapshot",
+    "refreshed": "Refreshed.",
+    "already_updated": "Already updated.",
+    "seeking_playback": "Seeking playback",
+    "fetching_video_details": "Fetching cover & video details…",
+    "no_channels_available": "No channels available.",
+    "select_channel_playlist": "Select a channel below to manage its playlist:",
+    "no_cover_thumbnail": "No cover thumbnail available for this track.",
+    "fetching_cover": "Fetching cover thumbnail in background…",
+    "switching_track": "Switching track…",
+    "switching": "Switching",
+    "clear_playlist_confirm": "Remove {count} video(s) from {cid}?",
+    "worker_diagnostics_restricted": "Worker diagnostics and tools are restricted to Authorized Users & Owner.",
+    "stream_controls_restricted": "Control & playback commands are restricted.",
+    "gapless_active": "Gapless live HLS streaming is active.",
+}
+
+UI_BUTTONS = {
+    "yes": "Yes",
+    "no": "No",
+    "refresh": "Refresh",
+    "close": "Close",
+    "auto_on": "Auto ON",
+    "auto_off": "Auto OFF",
+    "start": "Start",
+    "start_scanner": "Start Scanner",
+    "stop": "Stop",
+    "pause": "Pause",
+    "resume": "Resume",
+    "restart": "Restart",
+    "scan": "Scan Now",
+    "clear_playlist": "Clear Playlist",
+    "channels": "Channels",
+    "back": "Back",
+    "auto": "Auto",
+    "control_panel": "Control Panel",
+}
+
+UI_TOASTS = {
+    "already_updated": "Already updated ✅",
+    "refreshed": "Refreshed 🔄",
+    "auto_disabled": "Auto update disabled ❌",
+    "auto_enabled": "Auto update enabled ✅",
+    "manager_not_found": "Manager not found.",
+    "panel_closed": "Panel closed.",
+    "starting": "Starting…",
+    "stopping": "Stopping…",
+    "restarting": "Restarting…",
+    "already_running": "Already running.",
+    "already_stopped": "Already stopped.",
+    "paused_manager": "Manager is paused. Use Resume.",
+    "not_running": "Not running.",
+    "already_paused": "Already paused.",
+    "not_paused": "Not paused.",
+    "manager_stopped": "Manager is stopped. Start it first.",
+    "manager_paused_resume": "Manager is paused. Resume first.",
+    "scan_triggered": "Scan triggered.",
+    "refreshed_short": "Refreshed.",
+    "cleared": "Cleared.",
+    "auto_refresh_off": "Auto-refresh OFF",
+    "auto_refresh_on": "Auto-refresh ON (3s)",
+}
+
+LOG_MESSAGES = {
+    "shutting_down": "Shutting down tgStream",
+    "stopped_cleanly": "tgStream stopped cleanly",
+    "all_services_started": "All services started",
+    "keyboard_interrupt": "KeyboardInterrupt received.",
+    "timed_out_controller": "Timed out stopping controller",
+    "timed_out_web": "Timed out stopping web server",
+    "timed_out_clients": "Timed out stopping Telegram clients",
+    "tasks_cancel_timeout": "Some background tasks did not cancel in time",
+    "startup_failed": "Startup failed",
+    "shutdown_error": "Shutdown error",
+    "channel_removed": "Channel removed and persisted",
+    "channel_membership_check_error": "Membership check error on add",
+    "controller_started": "Controller started",
+    "controller_stopped": "Stopped",
+    "stream_paused": "Paused",
+    "stream_resumed": "Resumed",
+    "stream_restarted": "Restarted",
+    "hard_reset_started": "Performing hard reset",
+    "hard_reset_complete": "Hard restarted",
+    "next_track": "Next track",
+    "previous_track": "Previous track",
+    "skip_requested": "Skip requested",
+    "video_interrupted": "Video interrupted/skipped",
+    "segment_stall": "Segment stall (>60s)",
+    "stream_error": "Stream error",
+    "runner_crashed": "Channel runner crashed",
+    "prebuffer_failed": "Pre-buffer failed",
+    "hls_stop_failed": "Failed stopping HLS",
+    "web_server_starting": "Starting web server",
+    "web_server_stopping": "Stopping web server",
+    "web_server_shutdown": "Web server shutdown gracefully",
+    "web_server_shutdown_timeout": "Web server shutdown timed out",
+    "failed_bind_port": "Failed to bind web server on any candidate port",
+    "cleaning_hls_session": "Cleaning stopped Live HLS session",
+    "stopping_services": "Stopping active streams and web server",
+}
+
+# Reusable API/validation error details. Dynamic IDs and exceptions stay at call sites.
+ERROR_MESSAGES = {
+    "authentication_required": "Authentication required",
+    "invalid_username_password": "Invalid username or password",
+    "invalid_asset_name": "Invalid asset name",
+    "asset_not_found": "Asset not found",
+    "media_source_not_found": "Media source not found",
+    "empty_media": "Empty media",
+    "invalid_range": "Invalid Range",
+    "range_not_satisfiable": "Range Not Satisfiable",
+    "invalid_path": "Invalid path",
+    "not_found": "Not found",
+    "segment_unavailable": "Segment unavailable",
+    "channel_not_found": "Channel not found",
+    "channel_logo_unavailable": "Channel logo unavailable",
+    "provide_position_delta": "Provide position, seconds, or delta",
+    "seek_timestamp_nonnegative": "Seek timestamp must be zero or greater",
+    "no_active_video": "No active video is available",
+    "video_message_not_found": "Video message not found",
+    "seek_preview_timed_out": "Seek preview timed out",
+    "log_file_not_found": "log.txt not found",
+    "user_session_not_connected": "User session is not connected",
+    "paste_bot_token": "Paste at least one bot token",
+    "channel_title_empty": "Channel title cannot be empty",
+    "channel_type_invalid": "Channel type must be 'channel' or 'supergroup'",
+    "channel_visibility_invalid": "Channel visibility must be 'private' or 'public'",
+    "qr_session_required": "User session string is required",
+    "qr_session_expired": "QR login session expired or cancelled.",
+    "qr_session_timed_out": "QR login timed out.",
+    "qr_login_failed": "QR login failed",
+    "two_factor_required": "Two-Step Verification password is required.",
+    "two_factor_incorrect": "Incorrect Two-Step Verification password.",
+    "select_bot_or_token": "Select at least one configured bot or paste a bot token",
+    "unsupported_action": "Unsupported action",
+    "unsupported_stream_action": "Unsupported stream action",
+    "channel_id_numeric": "Channel ID must be numeric.",
+}

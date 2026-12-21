@@ -9,6 +9,13 @@ from tgstream import __title__, __version__, timezone
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
+from tgstream.content import (
+    UI_LABELS,
+    UI_MESSAGES,
+    UI_TITLES,
+    ALERT_TITLES,
+    FOOTER_REMOTE_ALERT_TEMPLATE,
+)
 from tgstream.utils.rich_styles import (
     B,
     CODE,
@@ -114,7 +121,7 @@ def _channel_url(cid: int, msg_id: Optional[int] = None) -> Optional[str]:
 
 
 def _build_alert_footer():
-    base = f"{__title__} {__version__} • Remote Alert"
+    base = FOOTER_REMOTE_ALERT_TEMPLATE.format(title=__title__, version=__version__)
     if not Telegram.OWNER_ID:
         return base
     return CONCAT(base, " • ", TEXT_MENTION("Arctix", Telegram.OWNER_ID))
@@ -173,8 +180,8 @@ def build_alert_rich(
                 break
 
     rows = [
-        KV_ROW("Severity", CONCAT(icon, " ", B(lvl))),
-        KV_ROW("Time", CODE(ts)),
+        KV_ROW(UI_LABELS["severity"], CONCAT(icon, " ", B(lvl))),
+        KV_ROW(UI_LABELS["time"], CODE(ts)),
     ]
     for label, val in details:
         disp_label, disp_val = _enrich_alert_detail(label, val, hint_msg_id=hint_msg_id)
@@ -189,8 +196,8 @@ def build_alert_rich(
         if os.path.isfile(preview_path):
             blocks.append(
                 DETAILS(
-                    "Seek Preview",
-                    [PHOTO(preview_path, caption="Seek preview snapshot")],
+                    UI_TITLES["seek_preview"],
+                    [PHOTO(preview_path, caption=UI_MESSAGES["seek_preview_snapshot"])],
                     is_open=False,
                 )
             )
@@ -240,7 +247,12 @@ async def _enrich_track_switch_details(
     title: str,
     details: Sequence[Tuple[str, object]],
 ) -> Sequence[Tuple[str, object]]:
-    if title not in ("Next Track", "Previous Track", "Manual Track Jump", "Stream Seeked"):
+    if title not in (
+        ALERT_TITLES["next_track"],
+        ALERT_TITLES["previous_track"],
+        ALERT_TITLES["manual_track_jump"],
+        ALERT_TITLES["stream_seeked"],
+    ):
         return details
     if any(str(k).strip().lower() == "playing file" for k, _ in details):
         return details

@@ -241,6 +241,7 @@ TgStream3.0Code/
 │   ├── __init__.py                 # Version metadata (v3.3.3), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
+│   ├── content.py                  # Central UI labels, titles, footers, alerts & reusable text
 │   ├── logger.py                   # ConsoleAdaptiveFormatter + log.txt truncation/rotation
 │   ├── handlers/
 │   │   ├── ask.py                  # /ask, /upload, /confirm handlers
