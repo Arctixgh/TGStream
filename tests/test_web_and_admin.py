@@ -192,6 +192,8 @@ class TestWebAndAdmin(unittest.TestCase):
             self.assertIn("jumpToCurrentPlaylistPage", body)
             self.assertIn("seekTo", body)
             self.assertIn("seekDelta", body)
+            self.assertIn("jm-seek-preview-btn", body)
+            self.assertIn("previewJumpFrame", body)
             self.assertIn("startSeekDrag", body)
             self.assertIn("toggleSeekConfirm", body)
             self.assertIn("SEEK_COOLDOWN_MS", body)
@@ -290,6 +292,74 @@ class TestWebAndAdmin(unittest.TestCase):
                 ("play_now", cid, 10, 90.0),
             ],
         )
+
+    def test_admin_seek_preview_accepts_position_target(self):
+        cid = -100555
+        preview_calls = []
+        client = object()
+        message = SimpleNamespace(
+            document=None,
+            photo=None,
+            video=SimpleNamespace(duration=300, file_name="test.mp4"),
+            audio=None,
+            voice=None,
+            video_note=None,
+            sticker=None,
+            animation=None,
+        )
+
+        class _FakeCtrl:
+            playlist_managers = {cid: object()}
+
+            def status(self, _cid):
+                return {"playback": {"msg_id": 10}}
+
+        async def fetch_message(_cid, _msg_id):
+            return message, client
+
+        async def extract_preview(**kwargs):
+            preview_calls.append(kwargs)
+            return os.path.abspath(__file__)
+
+        async def run():
+            with (
+                patch.object(admin_web, "_ctrl", lambda: _FakeCtrl()),
+                patch.object(admin_web, "_fetch_admin_channel_message", fetch_message),
+                patch.object(admin_web, "extract_seek_preview", extract_preview),
+                patch.object(admin_web, "schedule_log_alert"),
+                patch.object(ClientManager, "multi_clients", {}),
+            ):
+                response = await admin_web.admin_channel_seek_preview(
+                    cid, msg_id=10, position="50%", _="admin"
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(preview_calls[-1]["seek_seconds"], 150.0)
+
+                with self.assertRaises(admin_web.HTTPException) as ctx:
+                    await admin_web.admin_channel_seek_preview(
+                        cid, msg_id=10, position="not-a-time", _="admin"
+                    )
+                self.assertEqual(ctx.exception.status_code, 400)
+                self.assertEqual(len(preview_calls), 1)
+
+        asyncio.run(run())
+
+    def test_admin_seek_preview_rejects_removed_channel(self):
+        class _FakeCtrl:
+            playlist_managers = {}
+
+            def status(self, _cid):
+                raise AssertionError("status must not be queried for a removed channel")
+
+        async def run():
+            with patch.object(admin_web, "_ctrl", lambda: _FakeCtrl()):
+                with self.assertRaises(admin_web.HTTPException) as ctx:
+                    await admin_web.admin_channel_seek_preview(
+                        -100555, msg_id=10, seconds=30.0, _="admin"
+                    )
+                self.assertEqual(ctx.exception.status_code, 404)
+
+        asyncio.run(run())
 
     def test_client_manager_creates_missing_session_directory(self):
         with tempfile.TemporaryDirectory() as tmpdir:

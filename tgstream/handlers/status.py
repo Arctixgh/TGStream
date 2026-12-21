@@ -107,6 +107,7 @@ from tgstream.utils.rich_styles import (
 
 status_intervals: dict = {}   # (chat_id, msg_id) → SetInterval  (global status panel)
 remote_intervals: dict = {}   # (chat_id, msg_id) → SetInterval  (per-channel panel)
+dashboard_intervals: dict = {}  # (chat_id, msg_id) → SetInterval (control dashboard)
 log_intervals: dict    = {}   # (chat_id, msg_id) → SetInterval  (live log viewer)
 log_states: dict       = {}   # (chat_id, msg_id) → (mode, page)
 confirm_locks: set     = set()   # (chat_id, msg_id) blocked during confirm dialogs
@@ -115,10 +116,13 @@ seek_sessions: dict    = {}   # (chat_id, msg_id) → interactive seek prompt st
 remote_cover_cache: dict = {} # (cid, msg_id) → uploaded file_id | temp jpg path | "__NONE__"
 remote_panel_state: dict = {} # (chat_id, msg_id) → {"cid": int|None, "gen": int, "track_mid": int}
 remote_cover_tasks: dict = {} # (chat_id, msg_id) → asyncio.Task
+control_dashboard_pages: dict[tuple[int, int], int] = {}
 
 JUMP_TIMEOUT = 120
 JUMP_PER_PAGE = 12
 SEEK_TIMEOUT = 60
+STATUS_CHANNELS_PER_PAGE = 4
+CONTROL_CHANNELS_PER_PAGE = 4
 
 
 # ──────────────────────────────────────────
@@ -213,19 +217,31 @@ def _status_channel_msg_id(stream: dict, player: dict) -> int:
         return 0
 
 
+def _status_page_channels(page: int = 0) -> tuple[list[int], int, int, int]:
+    channels = list(controller.playlist_managers)
+    total_pages = max(1, (len(channels) + STATUS_CHANNELS_PER_PAGE - 1) // STATUS_CHANNELS_PER_PAGE)
+    page = max(0, min(int(page), total_pages - 1))
+    start = page * STATUS_CHANNELS_PER_PAGE
+    return channels[start : start + STATUS_CHANNELS_PER_PAGE], page, total_pages, len(channels)
+
+
 def build_status_text(
     cover_map: dict[int, str] | None = None,
     loading_cids: set[int] | None = None,
+    page: int = 0,
 ):
-    channels = list(controller.playlist_managers)
+    channels, page, total_pages, total_channels = _status_page_channels(page)
 
-    if not channels:
+    if not total_channels:
         return MESSAGE(
             H(f"📡 {UI_STREAM_MONITOR}", size=2),
             P(I(f"📭 {UI_NO_CHANNELS}")),
         )
 
-    blocks = [H(f"📡 {UI_STREAM_MONITOR}", size=2)]
+    title = f"📡 {UI_STREAM_MONITOR}"
+    if total_pages > 1:
+        title += f" • {UI_BUTTONS['page_indicator'].format(page=page + 1, pages=total_pages)}"
+    blocks = [H(title, size=2)]
 
     for cid in channels:
         data   = controller.status(cid)
@@ -317,33 +333,75 @@ def build_status_text(
                     )
                 )
 
-    blocks.append(FOOTER(FOOTER_MONITORED_CHANNELS.format(count=len(channels))))
+    blocks.append(FOOTER(FOOTER_MONITORED_CHANNELS.format(count=total_channels)))
     return MESSAGE(*blocks)
 
 
-def build_status_buttons(auto: bool = False) -> object:
+def build_status_buttons(auto: bool = False, page: int = 0) -> object:
+    _, page, total_pages, _ = _status_page_channels(page)
     btn = ButtonBuilder()
     btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "status_refresh", "header", style=ButtonStyle.PRIMARY)
     btn.data_button(
-        "⏱ Auto ✅" if auto else "⏱ Auto",
+        f"⏱ {UI_BUTTONS['auto_on']}" if auto else f"⏱ {UI_BUTTONS['auto']}",
         "status_auto",
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
     btn.data_button(f"🎛 {UI_BUTTONS['control_panel']}", "remote_dashboard", style=ButtonStyle.PRIMARY)
+    if total_pages > 1:
+        if page > 0:
+            btn.data_button(
+                f"⬅️ {UI_BUTTONS['previous']}",
+                f"status_page:{page - 1}",
+                "footer",
+                style=ButtonStyle.PRIMARY,
+            )
+        btn.data_button(
+            UI_BUTTONS["page_indicator"].format(page=page + 1, pages=total_pages),
+            "status_page_info",
+            "footer",
+            style=ButtonStyle.PRIMARY,
+        )
+        if page + 1 < total_pages:
+            btn.data_button(
+                f"{UI_BUTTONS['next']} ➡️",
+                f"status_page:{page + 1}",
+                "footer",
+                style=ButtonStyle.PRIMARY,
+            )
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "status_close", "footer", style=ButtonStyle.DANGER)
-    return btn.build_menu(1)
+    return btn.build_menu(1, f_cols=4)
 
 
 # ──────────────────────────────────────────
 #  Dashboard (channel list)
 # ──────────────────────────────────────────
 
-def build_dashboard() -> tuple[object, object]:
+def _dashboard_page_channels(page: int = 0) -> tuple[list[int], int, int, int]:
     channels = list(controller.playlist_managers)
-    btn = ButtonBuilder()
+    total_pages = max(1, (len(channels) + CONTROL_CHANNELS_PER_PAGE - 1) // CONTROL_CHANNELS_PER_PAGE)
+    page = max(0, min(int(page), total_pages - 1))
+    start = page * CONTROL_CHANNELS_PER_PAGE
+    return channels[start : start + CONTROL_CHANNELS_PER_PAGE], page, total_pages, len(channels)
 
-    if not channels:
+
+def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
+    channels, page, total_pages, total_channels = _dashboard_page_channels(page)
+    btn = ButtonBuilder()
+    btn.data_button(
+        f"🔄 {UI_BUTTONS['refresh']}",
+        "remote_dashboard_refresh",
+        "header",
+        style=ButtonStyle.PRIMARY,
+    )
+    btn.data_button(
+        f"⏱ {UI_BUTTONS['auto_on']}" if auto else f"⏱ {UI_BUTTONS['auto']}",
+        "remote_dashboard_auto",
+        "header",
+        style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
+    )
+
+    if not total_channels:
         rich = MESSAGE(
             H(f"🎛 {UI_TITLES['stream_control_panel']}", size=2),
             P(I(UI_MESSAGES["no_channels_available"])),
@@ -356,7 +414,7 @@ def build_dashboard() -> tuple[object, object]:
             CELL(B(UI_LABELS["ends"]), header=True),
         )]
 
-        for cid in channels:
+        for index, cid in enumerate(channels):
             data   = controller.status(cid)
             ctrl   = data["controller"]
             stream = data["stream"]
@@ -366,7 +424,7 @@ def build_dashboard() -> tuple[object, object]:
             icon, label = state_icon(ctrl, stream)
             track       = player.get("current_index", 0) + 1
             total       = player.get("playlist_size", 0)
-            ch_name     = fmt_name(plist.get("channel_name") or str(cid), 22)
+            ch_name     = plist.get("channel_name") or str(cid)
             _, _, compact_ends = fmt_playback_end(ctrl, data.get("playback"))
 
             rows.append(ROW(
@@ -377,7 +435,12 @@ def build_dashboard() -> tuple[object, object]:
             ))
 
             btn.data_button(
-                f"{icon} {ch_name}  [{track}/{total}]",
+                UI_BUTTONS["channel_select"].format(
+                    icon=icon,
+                    name=ch_name,
+                    track=track,
+                    total=total,
+                ),
                 f"remote_open:{cid}",
                 style=(
                     ButtonStyle.SUCCESS
@@ -385,17 +448,61 @@ def build_dashboard() -> tuple[object, object]:
                     else (ButtonStyle.PRIMARY if (ctrl and ctrl.get("paused")) else None)
                 ),
             )
+            btn.new_row()
 
+        btn.new_row()
+        prompt = UI_SELECT_CHANNEL
+        if total_pages > 1:
+            prompt = f"{prompt} • {UI_BUTTONS['page_indicator'].format(page=page + 1, pages=total_pages)}"
         rich = MESSAGE(
-            H("🎛 Stream Control Panel", size=2),
-            P("Choose a channel below to manage playback:"),
+            H(f"🎛 {UI_TITLES['stream_control_panel']}", size=2),
+            P(prompt),
             TABLE("Channels Overview", rows, bordered=True, striped=True, compact=True),
         )
 
-    btn.data_button("📡 Status", "remote_status", "footer", style=ButtonStyle.PRIMARY)
-    btn.data_button("✖ Close", "remote_close", "footer", style=ButtonStyle.DANGER)
+    btn.data_button(
+        f"▶️ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['start_all'], count=total_channels)}",
+        "remote_start_all",
+        style=ButtonStyle.SUCCESS,
+    )
+    btn.data_button(
+        f"⏸ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['pause_all'], count=total_channels)}",
+        "remote_pause_all",
+        style=ButtonStyle.PRIMARY,
+    )
+    btn.new_row()
+    btn.data_button(
+        f"▶️ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['resume_all'], count=total_channels)}",
+        "remote_resume_all",
+        style=ButtonStyle.SUCCESS,
+    )
+    btn.data_button(
+        f"🔁 {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['restart_all'], count=total_channels)}",
+        "remote_restart_all",
+        style=ButtonStyle.PRIMARY,
+    )
+    btn.new_row()
+    btn.data_button(
+        f"🛑 {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['stop_all'], count=total_channels)}",
+        "remote_stop_all",
+        style=ButtonStyle.DANGER,
+    )
+    btn.new_row()
+    if total_pages > 1:
+        if page > 0:
+            btn.data_button(f"⬅️ {UI_BUTTONS['previous']}", f"remote_dashboard_page:{page - 1}", style=ButtonStyle.PRIMARY)
+        if page + 1 < total_pages:
+            btn.data_button(f"{UI_BUTTONS['next']} ➡️", f"remote_dashboard_page:{page + 1}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"📡 {UI_STATUS}", "remote_status", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
 
-    return rich, btn.build_menu(1)
+    return rich, btn.build_menu(b_cols=2, h_cols=2, f_cols=2)
+
+
+def _dashboard_for_key(key: tuple[int, int], auto: bool | None = None) -> tuple[object, object]:
+    _, page, _, _ = _dashboard_page_channels(control_dashboard_pages.get(key, 0))
+    control_dashboard_pages[key] = page
+    return build_dashboard(page, key in dashboard_intervals if auto is None else auto)
 
 
 # ──────────────────────────────────────────
@@ -567,36 +674,36 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     is_paused = bool((ctrl or {}).get("paused"))
 
     btn = ButtonBuilder()
-    btn.data_button("🔄 Refresh", f"remote_refresh:{cid}", "header", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", f"remote_refresh:{cid}", "header", style=ButtonStyle.PRIMARY)
     btn.data_button(
-        "⏱ Auto ✅" if auto else "⏱ Auto",
+        f"⏱ {UI_BUTTONS['auto_on']}" if auto else f"⏱ {UI_BUTTONS['auto']}",
         f"remote_auto:{cid}",
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
 
-    btn.data_button("⏮ Prev", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"⏮ {UI_BUTTONS['previous']}", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
     if is_paused:
-        btn.data_button("▶️ Resume", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
+        btn.data_button(f"▶️ {UI_BUTTONS['resume']}", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
     else:
-        btn.data_button("⏸ Pause", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏭ Next", f"remote_next:{cid}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"⏸ {UI_BUTTONS['pause']}", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"⏭ {UI_BUTTONS['next']}", f"remote_next:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
-    btn.data_button("⏪ -30s", f"remote_seek:{cid}:-30", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏱ Seek…", f"remote_seek_prompt:{cid}", style=ButtonStyle.PRIMARY)
-    btn.data_button("⏩ +30s", f"remote_seek:{cid}:30", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"⏪ {UI_BUTTONS['seek_back_30']}", f"remote_seek:{cid}:-30", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"⏱ {UI_BUTTONS['seek']}", f"remote_seek_prompt:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"⏩ {UI_BUTTONS['seek_forward_30']}", f"remote_seek:{cid}:30", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
-    btn.data_button("🎯 Jump To", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
-    btn.data_button("🖼 Seek Preview", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"🎯 {UI_BUTTONS['jump_to']}", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"🖼 {UI_BUTTONS['seek_preview']}", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
-    btn.data_button("🔁 Restart", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
-    btn.data_button("💥 Hard Reset", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
+    btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"💥 {UI_BUTTONS['hard_reset']}", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
 
-    btn.data_button("🏠 Dashboard", "remote_dashboard", "footer", style=ButtonStyle.PRIMARY)
-    btn.data_button("✖ Close", "remote_close", "footer", style=ButtonStyle.DANGER)
+    btn.data_button(f"🏠 {UI_BUTTONS['dashboard']}", "remote_dashboard", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
     return btn.build_menu(3)
 
 
@@ -697,6 +804,10 @@ async def _edit_channel_page(client, message, cid: int, auto: bool = False):
     msg_id = message.id
     key = (chat_id, msg_id)
 
+    if cid not in controller.playlist_managers:
+        await _recover_stale_control_panel(key, message)
+        return
+
     data = controller.status(cid)
     raw_mid = (data.get("player") or {}).get("current_id") or (data.get("stream") or {}).get("msg_id")
     try:
@@ -780,13 +891,14 @@ def _extract_all_uploaded_photo_file_ids(edited_msg) -> list[str]:
     return found
 
 
-def _collect_status_cover_state(client):
+def _collect_status_cover_state(client, page: int = 0):
     can_fetch = client is not None and (hasattr(client, "get_messages") or ClientManager.bot is not None)
     cover_map: dict[int, str] = {}
     missing_targets: list[tuple[int, int]] = []
     photo_targets: list[tuple[int, int, str]] = []
 
-    for cid in list(controller.playlist_managers):
+    channels, _, _, _ = _status_page_channels(page)
+    for cid in channels:
         data = controller.status(cid)
         cur_mid_int = _status_channel_msg_id(data.get("stream") or {}, data.get("player") or {})
         if cur_mid_int <= 0:
@@ -823,6 +935,7 @@ async def _bg_attach_status_covers(
     key: tuple[int, int],
     targets: tuple[tuple[int, int], ...],
     gen: int,
+    page: int,
 ) -> None:
     try:
         await asyncio.gather(
@@ -839,10 +952,10 @@ async def _bg_attach_status_covers(
         ):
             return
 
-        cover_map, _, photo_targets = _collect_status_cover_state(client)
+        cover_map, _, photo_targets = _collect_status_cover_state(client, page)
         auto_now = key in status_intervals
-        rich = build_status_text(cover_map=cover_map, loading_cids=None)
-        markup = build_status_buttons(auto_now)
+        rich = build_status_text(cover_map=cover_map, loading_cids=None, page=page)
+        markup = build_status_buttons(auto_now, page=page)
         try:
             edited_msg = await safe_edit(message, rich, reply_markup=markup)
         except Exception:
@@ -854,7 +967,7 @@ async def _bg_attach_status_covers(
                 fb_map = {c: "" for c in cover_map}
                 await safe_edit(
                     message,
-                    build_status_text(cover_map=fb_map, loading_cids=None),
+                    build_status_text(cover_map=fb_map, loading_cids=None, page=page),
                     reply_markup=markup,
                 )
             return
@@ -874,12 +987,24 @@ async def _bg_attach_status_covers(
             remote_cover_tasks.pop(key, None)
 
 
-async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_reply: bool = False):
-    cover_map, missing_targets, photo_targets = _collect_status_cover_state(client)
+async def _send_or_edit_status(
+    client,
+    target_msg,
+    auto: bool = False,
+    *,
+    is_reply: bool = False,
+    page: int | None = None,
+):
+    key = None if is_reply else (target_msg.chat.id, target_msg.id)
+    previous_state = remote_panel_state.get(key, {}) if key else {}
+    requested_page = previous_state.get("page", 0) if page is None else page
+    _, page, _, _ = _status_page_channels(requested_page)
+
+    cover_map, missing_targets, photo_targets = _collect_status_cover_state(client, page)
     targets_tuple = tuple(missing_targets)
     loading_cids = {c for c, _ in missing_targets}
-    rich = build_status_text(cover_map=cover_map, loading_cids=loading_cids)
-    markup = build_status_buttons(auto)
+    rich = build_status_text(cover_map=cover_map, loading_cids=loading_cids, page=page)
+    markup = build_status_buttons(auto, page=page)
 
     same_status_running = False
     if is_reply:
@@ -895,7 +1020,7 @@ async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_rep
                 fb_map = {c: "" for c in cover_map}
                 status_msg = await reply_rich(
                     target_msg,
-                    build_status_text(cover_map=fb_map, loading_cids=loading_cids),
+                    build_status_text(cover_map=fb_map, loading_cids=loading_cids, page=page),
                     reply_markup=markup,
                 )
             else:
@@ -911,10 +1036,10 @@ async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_rep
             "track_mid": 0,
             "gen": gen,
             "targets": targets_tuple,
+            "page": page,
         }
     else:
-        key = (target_msg.chat.id, target_msg.id)
-        prev = remote_panel_state.get(key)
+        prev = previous_state
         existing_task = remote_cover_tasks.get(key)
         same_status_running = (
             existing_task is not None
@@ -922,6 +1047,7 @@ async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_rep
             and prev is not None
             and prev.get("mode") == "status"
             and prev.get("targets") == targets_tuple
+            and prev.get("page", 0) == page
         )
         if same_status_running:
             gen = prev["gen"]
@@ -936,6 +1062,7 @@ async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_rep
             "track_mid": 0,
             "gen": gen,
             "targets": targets_tuple,
+            "page": page,
         }
         try:
             status_msg = await safe_edit(target_msg, rich, reply_markup=markup)
@@ -949,7 +1076,7 @@ async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_rep
                 fb_map = {c: "" for c in cover_map}
                 status_msg = await safe_edit(
                     target_msg,
-                    build_status_text(cover_map=fb_map, loading_cids=loading_cids),
+                    build_status_text(cover_map=fb_map, loading_cids=loading_cids, page=page),
                     reply_markup=markup,
                 )
             else:
@@ -960,7 +1087,7 @@ async def _send_or_edit_status(client, target_msg, auto: bool = False, *, is_rep
     _cache_uploaded_status_photos(status_msg, photo_targets)
     if missing_targets and not same_status_running:
         remote_cover_tasks[key] = asyncio.create_task(
-            _bg_attach_status_covers(client, status_msg, key, targets_tuple, gen)
+            _bg_attach_status_covers(client, status_msg, key, targets_tuple, gen, page)
         )
     return status_msg
 
@@ -978,6 +1105,23 @@ async def auto_refresh_status(client, chat_id: int, msg_id: int):
         await _send_or_edit_status(client, msg, auto=auto, is_reply=False)
     except Exception:
         _cancel_interval(status_intervals, key)
+
+
+async def auto_refresh_dashboard(client, chat_id: int, msg_id: int):
+    key = (chat_id, msg_id)
+    if key not in dashboard_intervals or key in confirm_locks:
+        return
+    try:
+        msg = await client.get_messages(chat_id, msg_id)
+        if not msg or msg.empty:
+            _cancel_interval(dashboard_intervals, key)
+            return
+        if key not in dashboard_intervals:
+            return
+        text, markup = _dashboard_for_key(key, auto=True)
+        await safe_edit(msg, text, reply_markup=markup)
+    except Exception:
+        _cancel_interval(dashboard_intervals, key)
 
 
 async def auto_update_remote(client, chat_id: int, msg_id: int, cid: int):
@@ -1031,6 +1175,17 @@ def _toggle_status_auto(client, chat_id: int, msg_id: int) -> bool:
     return True
 
 
+def _toggle_dashboard_auto(client, chat_id: int, msg_id: int) -> bool:
+    key = (chat_id, msg_id)
+    if key in dashboard_intervals:
+        _cancel_interval(dashboard_intervals, key)
+        return False
+    dashboard_intervals[key] = SetInterval(
+        3, auto_refresh_dashboard, client, chat_id, msg_id
+    )
+    return True
+
+
 def _toggle_remote_auto(client, chat_id: int, msg_id: int, cid: int) -> bool:
     key = (chat_id, msg_id)
     if key in remote_intervals:
@@ -1057,13 +1212,51 @@ def _cleanup_message(chat_id: int, msg_id: int):
     key = (chat_id, msg_id)
     _cancel_interval(status_intervals, key)
     _cancel_interval(remote_intervals, key)
+    _cancel_interval(dashboard_intervals, key)
     _cancel_interval(log_intervals, key)
     log_states.pop(key, None)
     confirm_locks.discard(key)
     _invalidate_remote_panel(key)
     remote_panel_state.pop(key, None)
+    control_dashboard_pages.pop(key, None)
     _cleanup_jump_session(key)
     _cleanup_seek_session(key)
+
+
+def _control_callback_channel_id(data: str) -> int | None:
+    parts = data.split(":")
+    action = parts[0]
+    if action.startswith("remote_dashboard") or action in {
+        "remote_close",
+        "remote_status",
+        "remote_start_all",
+        "remote_stop_all",
+        "remote_pause_all",
+        "remote_resume_all",
+        "remote_restart_all",
+    }:
+        return None
+
+    if action == "remote_confirm" or action in {"confirm_yes", "confirm_cancel"}:
+        raw_cid = parts[-1]
+    elif action.startswith("remote_") and len(parts) > 1:
+        raw_cid = parts[1]
+    else:
+        return None
+
+    try:
+        return int(raw_cid)
+    except ValueError:
+        return None
+
+
+async def _recover_stale_control_panel(key: tuple[int, int], message) -> None:
+    _cancel_interval(remote_intervals, key)
+    _cleanup_jump_session(key)
+    _cleanup_seek_session(key)
+    _invalidate_remote_panel(key)
+    text, markup = _dashboard_for_key(key)
+    await safe_edit(message, text, reply_markup=markup)
 
 
 # ──────────────────────────────────────────
@@ -1601,7 +1794,7 @@ async def _jump_watcher(key: tuple[int, int]) -> None:
                 auto = key in remote_intervals
                 await _edit_channel_page(sess["client"], sess["message"], cid, auto)
             else:
-                text, markup = build_dashboard()
+                text, markup = _dashboard_for_key(key)
                 await safe_edit(sess["message"], text, reply_markup=markup)
     except asyncio.CancelledError:
         return
@@ -1630,6 +1823,11 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
     async def on_typed_id(c, msg: Message):
         active = jump_sessions.get(key)
         if not active:
+            return
+        if cid not in controller.playlist_managers:
+            await _recover_stale_control_panel(key, active["message"])
+            await delete_message(msg)
+            msg.stop_propagation()
             return
         raw_txt = (msg.text or "").strip()
 
@@ -1865,6 +2063,10 @@ async def handle_jump_select(client, query: CallbackQuery, cid: int, target_id: 
 
 
 async def _execute_jump_play(client, message, key: tuple[int, int], cid: int, target_id: int, start_at: float = 0.0):
+    if cid not in controller.playlist_managers:
+        await _recover_stale_control_panel(key, message)
+        return
+
     chat_id, msg_id = key
     sess = _cleanup_jump_session(key)
     if sess:
@@ -1980,7 +2182,9 @@ async def status_cmd(client, message: Message):
 @new_task
 async def control_cmd(client, message: Message):
     text, markup = build_dashboard()
-    await reply_rich(message, text, reply_markup=markup)
+    sent_msg = await reply_rich(message, text, reply_markup=markup)
+    if sent_msg is not None:
+        control_dashboard_pages[(sent_msg.chat.id, sent_msg.id)] = 0
 
 
 @new_task
@@ -2783,6 +2987,11 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
         active = seek_sessions.get(key)
         if not active:
             return
+        if cid not in controller.playlist_managers:
+            await _recover_stale_control_panel(key, active["message"])
+            await delete_message(msg)
+            msg.stop_propagation()
+            return
         raw_txt = (msg.text or "").strip()
 
         st = controller.status(cid)
@@ -2853,6 +3062,10 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
 
 
 async def _execute_seek_preview(client, message: Message, key: tuple[int, int], cid: int, target_sec: float):
+    if cid not in controller.playlist_managers:
+        await _recover_stale_control_panel(key, message)
+        return
+
     st = controller.status(cid)
     pb = st.get("playback") or {}
     stream = st.get("stream") or {}
@@ -3025,6 +3238,11 @@ async def handle_seek_preview_prompt(
     async def on_typed_preview(c, msg: Message):
         active = seek_sessions.get(key)
         if not active:
+            return
+        if cid not in controller.playlist_managers:
+            await _recover_stale_control_panel(key, active["message"])
+            await delete_message(msg)
+            msg.stop_propagation()
             return
         raw_txt = (msg.text or "").strip()
 
@@ -3388,6 +3606,23 @@ async def status_callback(client, query: CallbackQuery):
         auto = _toggle_status_auto(client, chat_id, msg_id)
         return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
 
+    if data == "status_page_info":
+        return
+
+    if data.startswith("status_page:"):
+        try:
+            page = int(data.split(":", 1)[1])
+        except ValueError:
+            return
+        auto = key in status_intervals
+        return await _send_or_edit_status(
+            client,
+            query.message,
+            auto=auto,
+            is_reply=False,
+            page=page,
+        )
+
 
 # ──────────────────────────────────────────
 #  Control-panel callback
@@ -3399,6 +3634,11 @@ async def control_callback(client, query: CallbackQuery):
     chat_id = query.message.chat.id
     msg_id  = query.message.id
     key     = (chat_id, msg_id)
+
+    cid = _control_callback_channel_id(data)
+    if cid is not None and cid not in controller.playlist_managers:
+        await query.answer(UI_MESSAGES["channel_control_stale"], show_alert=True)
+        return await _recover_stale_control_panel(key, query.message)
 
     await query.answer()
 
@@ -3414,20 +3654,68 @@ async def control_callback(client, query: CallbackQuery):
         _cancel_interval(status_intervals, key)
         _cleanup_seek_session(key)
         _invalidate_remote_panel(key)
-        text, markup = build_dashboard()
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_dashboard_refresh":
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_dashboard_auto":
+        auto = _toggle_dashboard_auto(client, chat_id, msg_id)
+        text, markup = _dashboard_for_key(key, auto=auto)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data.startswith("remote_dashboard_page:"):
+        try:
+            control_dashboard_pages[key] = int(data.split(":", 1)[1])
+        except ValueError:
+            return
+        text, markup = _dashboard_for_key(key)
         return await safe_edit(query.message, text, reply_markup=markup)
 
     # ── switch to status panel ──────────────
     if data == "remote_status":
         _cancel_interval(remote_intervals, key)
+        _cancel_interval(dashboard_intervals, key)
         _cleanup_seek_session(key)
         _invalidate_remote_panel(key)
         auto = key in status_intervals
-        return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
+        return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False, page=0)
+
+    # ── centralized controls ───────────────
+    if data == "remote_start_all":
+        await controller.start()
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_stop_all":
+        await controller.stop()
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_pause_all":
+        for cid in list(controller.playlist_managers):
+            controller.pause(cid)
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_resume_all":
+        for cid in list(controller.playlist_managers):
+            controller.resume(cid)
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_restart_all":
+        for cid in list(controller.playlist_managers):
+            await controller.restart(cid)
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
 
     # ── open channel page ───────────────────
     if data.startswith("remote_open:"):
         _cancel_interval(status_intervals, key)
+        _cancel_interval(dashboard_intervals, key)
         cid  = int(data.split(":")[1])
         auto = key in remote_intervals
         return await _edit_channel_page(client, query.message, cid, auto)

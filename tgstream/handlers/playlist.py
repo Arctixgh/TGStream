@@ -392,6 +392,15 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
 
     key = (cq.message.chat.id, cq.message.id)
 
+    if action not in ("back", "list_refresh", "close") and _pm(channel_id) is None:
+        _cancel_panel_auto(key)
+        _invalidate_panel_view(key)
+        await cq.answer(UI_MESSAGES["channel_unavailable"], show_alert=True)
+        await _safe_edit(
+            cq.message, _list_text(), reply_markup=_channel_list_keyboard()
+        )
+        return
+
     async def refresh_panel(toast: str = "", answered: bool = False) -> None:
         pm = _pm(channel_id)
         if pm is None:

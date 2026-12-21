@@ -447,6 +447,14 @@
     }
     .jm-start-row label { font-size: 0.76rem; font-weight: 600; color: var(--text-soft); white-space: nowrap; }
     .jm-start-row input { flex: 1 1 130px; min-width: 0; }
+    .jm-seek-preview-output {
+      display: none; grid-template-columns: minmax(0, 1fr); gap: 8px;
+      padding: 10px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .jm-seek-preview-output img {
+      display: block; width: 100%; max-height: 360px; object-fit: contain;
+      border-radius: 8px; background: var(--media-bg);
+    }
 
     .table-wrap {
       width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
@@ -1014,6 +1022,9 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags">🛡 Seek Confirm: ON</button>
             <button type="button" class="btn-success" onclick="allStreams('start_all')">▶ Start All</button>
+            <button type="button" class="btn-warn" onclick="allStreams('pause_all')">⏸ Pause All</button>
+            <button type="button" class="btn-success" onclick="allStreams('resume_all')">▶ Resume All</button>
+            <button type="button" onclick="allStreams('restart_all', true)">🔁 Restart All</button>
             <button type="button" class="btn-danger" onclick="allStreams('stop_all', true)">🛑 Stop All</button>
           </div>
         </div>
@@ -1400,6 +1411,11 @@
         <div class="jm-start-row">
           <label for="jm-start-at">⏱ Start At (optional):</label>
           <input id="jm-start-at" type="text" placeholder="e.g. 05:30, 1:2:3, 1.5h, 90s, or 50% (leave empty for 0:00)" />
+          <button type="button" class="btn-primary" id="jm-seek-preview-btn" onclick="previewJumpFrame()" disabled>🖼 Seek Preview</button>
+        </div>
+        <div id="jm-seek-preview-output" class="jm-seek-preview-output">
+          <div class="ch-sub" id="jm-seek-preview-status" aria-live="polite"></div>
+          <img id="jm-seek-preview-img" alt="Seek preview frame" style="display:none" />
         </div>
         <div class="modal-actions">
           <button type="button" id="jm-back-btn" onclick="backToJumpPicker()">⬅️ Back to IDs</button>
@@ -2000,6 +2016,8 @@
     let jmSelectedMsgId = null;
     let jmCurMsgId = null;
     let jmNextMsgId = null;
+    let jmSeekPreviewRequest = 0;
+    let jmSeekPreviewObjectUrl = null;
 
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") closeJumpModal();
@@ -2019,6 +2037,26 @@
       const modal = document.getElementById("jump-modal");
       if (modal) modal.classList.remove("open");
       jmSelectedMsgId = null;
+      clearJumpSeekPreview();
+    }
+
+    function clearJumpSeekPreview() {
+      jmSeekPreviewRequest++;
+      if (jmSeekPreviewObjectUrl) {
+        URL.revokeObjectURL(jmSeekPreviewObjectUrl);
+        jmSeekPreviewObjectUrl = null;
+      }
+      const output = document.getElementById("jm-seek-preview-output");
+      const image = document.getElementById("jm-seek-preview-img");
+      const status = document.getElementById("jm-seek-preview-status");
+      const button = document.getElementById("jm-seek-preview-btn");
+      if (output) output.style.display = "none";
+      if (image) {
+        image.removeAttribute("src");
+        image.style.display = "none";
+      }
+      if (status) status.textContent = "";
+      if (button) button.disabled = true;
     }
 
     function previewQuickTrack(which) {
@@ -2139,6 +2177,7 @@
 
     function backToJumpPicker() {
       if (!jmCid) return closeJumpModal();
+      clearJumpSeekPreview();
       document.getElementById("jm-picker-view").style.display = "flex";
       document.getElementById("jm-preview-view").style.display = "none";
       loadJumpPage(jmOffset);
@@ -2147,6 +2186,7 @@
     async function previewJumpTrack(cid, msgId) {
       jmCid = cid;
       jmSelectedMsgId = msgId;
+      clearJumpSeekPreview();
       const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
       jmCurMsgId = chObj && chObj.player ? chObj.player.current_id : null;
       jmNextMsgId = chObj && chObj.player ? chObj.player.next_id : null;
@@ -2171,6 +2211,7 @@
       const statsGrid = document.getElementById("jm-stats-grid");
       const capBox = document.getElementById("jm-caption");
       const playBtn = document.getElementById("jm-play-btn");
+      const seekPreviewBtn = document.getElementById("jm-seek-preview-btn");
       const startAtInp = document.getElementById("jm-start-at");
       if (startAtInp) startAtInp.value = "";
       playBtn.dataset.duration = "0";
@@ -2220,9 +2261,65 @@
         playBtn.dataset.duration = String(Number(res.duration || 0));
         playBtn.disabled = !res.in_playlist;
         playBtn.innerHTML = res.in_playlist ? "▶ Play It" : "⚠️ Not in Playlist";
+        seekPreviewBtn.disabled = false;
       } catch (e) {
         coverBox.innerHTML = `<span class="ch-sub" style="color:var(--rose)">❌ ${esc(e.message)}</span>`;
         nameBox.textContent = "Failed loading video details";
+      }
+    }
+
+    async function previewJumpFrame() {
+      if (!jmCid || !jmSelectedMsgId) return;
+      const position = (document.getElementById("jm-start-at")?.value || "").trim() || "0";
+      const output = document.getElementById("jm-seek-preview-output");
+      const status = document.getElementById("jm-seek-preview-status");
+      const image = document.getElementById("jm-seek-preview-img");
+      const button = document.getElementById("jm-seek-preview-btn");
+      const requestId = ++jmSeekPreviewRequest;
+      const msgId = jmSelectedMsgId;
+      output.style.display = "grid";
+      status.textContent = `Loading frame at ${position}…`;
+      image.style.display = "none";
+      button.disabled = true;
+
+      try {
+        const query = new URLSearchParams({
+          msg_id: String(msgId),
+          position,
+          r: String(requestId),
+        });
+        const response = await fetch(
+          `/api/admin/channel/${encodeURIComponent(jmCid)}/seek-preview?${query}`,
+          { credentials: "same-origin" }
+        );
+        if (response.status === 401) {
+          location.replace("/admin");
+          throw new Error("Session expired");
+        }
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.detail || "Seek preview unavailable");
+        }
+
+        const blob = await response.blob();
+        if (requestId !== jmSeekPreviewRequest || msgId !== jmSelectedMsgId) return;
+        if (jmSeekPreviewObjectUrl) URL.revokeObjectURL(jmSeekPreviewObjectUrl);
+        jmSeekPreviewObjectUrl = URL.createObjectURL(blob);
+        image.src = jmSeekPreviewObjectUrl;
+        image.style.display = "block";
+        const actualSec = Number(response.headers.get("X-Seek-Preview-Timestamp"));
+        const actualTime = Number.isFinite(actualSec)
+          ? (fmtDurSec(actualSec) === "—" ? "0:00" : fmtDurSec(actualSec))
+          : position;
+        status.textContent = `Frame preview at ${actualTime} • Msg ${msgId}`;
+      } catch (e) {
+        if (requestId !== jmSeekPreviewRequest || msgId !== jmSelectedMsgId) return;
+        status.textContent = e.message;
+        showToast("❌ " + e.message);
+      } finally {
+        if (requestId === jmSeekPreviewRequest && msgId === jmSelectedMsgId) {
+          button.disabled = false;
+        }
       }
     }
 

@@ -11,6 +11,7 @@ from tgstream.helpers.command_handlers import (
     REACTIONS,
     global_command_reactor,
 )
+from tgstream.utils.filter_code import CustomFilters
 
 
 class CommandReactionTests(unittest.TestCase):
@@ -51,6 +52,52 @@ class CommandReactionTests(unittest.TestCase):
                 message.react.assert_not_awaited()
             finally:
                 Telegram.COMMAND_REACTIONS_ENABLED = original
+
+        asyncio.run(run())
+
+    def test_reaction_filters_follow_bot_commands_and_permissions(self):
+        main = SimpleNamespace(me=SimpleNamespace(username="mainbot"))
+        helper = SimpleNamespace(me=SimpleNamespace(username="helperbot"))
+        handler_map = {
+            "main_control": (
+                main,
+                None,
+                ["control", "c"],
+                CustomFilters.authorized,
+            ),
+            "helper_load": (
+                helper,
+                None,
+                "load",
+                CustomFilters.owner,
+            ),
+        }
+        main_filter = command_handlers._build_command_reaction_filter(handler_map, main)
+        helper_filter = command_handlers._build_command_reaction_filter(handler_map, helper)
+
+        async def matches(filter_, client, command, user_id):
+            message = SimpleNamespace(
+                text=command,
+                caption=None,
+                from_user=SimpleNamespace(id=user_id),
+                sender_chat=None,
+            )
+            return await filter_(client, message)
+
+        async def run():
+            original_owner = Telegram.OWNER_ID
+            original_authorized = list(Telegram.AUTHORIZED_USERS)
+            try:
+                Telegram.OWNER_ID = 10001
+                Telegram.AUTHORIZED_USERS = [10002]
+                self.assertFalse(await matches(main_filter, main, "/load", 10001))
+                self.assertFalse(await matches(helper_filter, helper, "/control", 10001))
+                self.assertTrue(await matches(helper_filter, helper, "/load", 10001))
+                self.assertFalse(await matches(helper_filter, helper, "/load", 10002))
+                self.assertTrue(await matches(main_filter, main, "/c", 10002))
+            finally:
+                Telegram.OWNER_ID = original_owner
+                Telegram.AUTHORIZED_USERS = original_authorized
 
         asyncio.run(run())
 

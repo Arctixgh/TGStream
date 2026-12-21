@@ -361,6 +361,15 @@ async def admin_all_streams(action: str, _: str = Depends(require_admin)):
         await controller.start()
     elif action == "stop_all":
         await controller.stop()
+    elif action == "pause_all":
+        for cid in list(controller.playlist_managers):
+            controller.pause(cid)
+    elif action == "resume_all":
+        for cid in list(controller.playlist_managers):
+            controller.resume(cid)
+    elif action == "restart_all":
+        for cid in list(controller.playlist_managers):
+            await controller.restart(cid)
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported action: {action}")
     schedule_log_alert(
@@ -514,14 +523,18 @@ async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(re
 @admin_router.get("/api/admin/channel/{cid}/seek-preview")
 async def admin_channel_seek_preview(
     cid: int,
-    seconds: float,
+    seconds: Optional[float] = None,
     msg_id: Optional[int] = None,
+    position: Optional[str] = None,
     _: str = Depends(require_admin),
 ):
-    if seconds < 0:
-        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["seek_timestamp_nonnegative"])
+    if seconds is not None and position is not None:
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["provide_position_delta"])
+    if seconds is None and position is None:
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["provide_position_delta"])
 
     controller = _ctrl()
+    _get_pm(cid)
     st = controller.status(cid)
     active_msg_id = int(msg_id or ((st.get("playback") or {}).get("msg_id") or 0))
     if active_msg_id <= 0:
@@ -530,6 +543,16 @@ async def admin_channel_seek_preview(
     msg, dl_client = await _fetch_admin_channel_message(cid, active_msg_id)
     if msg is None or dl_client is None:
         raise HTTPException(status_code=404, detail=ERROR_MESSAGES["video_message_not_found"])
+
+    media = is_media(msg)
+    if position is not None:
+        duration_sec = float(getattr(media, "duration", 0) or 0)
+        try:
+            seconds = parse_seek_spec(position, current_sec=0.0, duration_sec=duration_sec)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    if seconds is None or seconds < 0:
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["seek_timestamp_nonnegative"])
 
     try:
         if ClientManager.multi_clients:
@@ -546,7 +569,6 @@ async def admin_channel_seek_preview(
             seek_seconds=seconds,
             client_index=worker_index,
         )
-        media = is_media(msg)
         file_name = (
             getattr(media, "file_name", None)
             or f"video_{cid}_{active_msg_id}.mp4"

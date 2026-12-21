@@ -83,6 +83,24 @@ async def global_command_reactor(client: Client, message: Message):
     except Exception as e:
         LOGGER.debug(f"Reaction failed for msg {message.id}: {e}")
 
+
+def _build_command_reaction_filter(command_handlers, target_client):
+    reaction_filter = None
+    for client, _, command_name, custom_filter in command_handlers.values():
+        if client is not target_client:
+            continue
+
+        command_filter = filters.command(command_name, case_sensitive=False)
+        if custom_filter:
+            command_filter &= custom_filter
+        reaction_filter = (
+            command_filter
+            if reaction_filter is None
+            else reaction_filter | command_filter
+        )
+    return reaction_filter
+
+
 class BotCommands:
     StartCommand = "start"
     HelpCommand = "help"
@@ -148,19 +166,13 @@ def add_handlers():
         "confirm": (helper, confirm_handler, BotCommands.ConfirmCommand, CustomFilters.authorized),
     }
 
-    command_names = set()
-    for _, _, command_name, _ in command_handlers.values():
-        if isinstance(command_name, (list, tuple, set)):
-            command_names.update(command_name)
-        else:
-            command_names.add(command_name)
-
-    reaction_filter = filters.command(sorted(command_names), case_sensitive=False)
     for client in (main, helper):
-        client.add_handler(
-            MessageHandler(global_command_reactor, filters=reaction_filter),
-            group=-1,
-        )
+        reaction_filter = _build_command_reaction_filter(command_handlers, client)
+        if reaction_filter is not None:
+            client.add_handler(
+                MessageHandler(global_command_reactor, filters=reaction_filter),
+                group=-1,
+            )
 
     for client, handler_func, command_name, custom_filter in command_handlers.values():
         flt = filters.command(command_name, case_sensitive=False)

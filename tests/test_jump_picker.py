@@ -17,6 +17,10 @@ class TestInteractiveJumpPicker(unittest.TestCase):
         status_mod.remote_intervals.clear()
         status_mod.remote_cover_cache.clear()
         status_mod.remote_panel_state.clear()
+        status_mod.control_dashboard_pages.clear()
+        for interval in list(status_mod.dashboard_intervals.values()):
+            interval.cancel()
+        status_mod.dashboard_intervals.clear()
         for t in list(status_mod.remote_cover_tasks.values()):
             if t and not t.done():
                 t.cancel()
@@ -33,6 +37,10 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 t.cancel()
         status_mod.remote_cover_tasks.clear()
         status_mod.remote_panel_state.clear()
+        status_mod.control_dashboard_pages.clear()
+        for interval in list(status_mod.dashboard_intervals.values()):
+            interval.cancel()
+        status_mod.dashboard_intervals.clear()
         for v in list(status_mod.remote_cover_cache.values()):
             if v and (os.sep in str(v) or str(v).endswith(".jpg")):
                 status_mod._unlink_quiet(str(v))
@@ -69,6 +77,150 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 }
 
         return _FakeCtrl(), playlist
+
+    def test_status_panel_paginates_long_channel_lists(self):
+        cids = [-100000 - index for index in range(23)]
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace() for cid in cids}
+        )
+
+        with patch.object(status_mod, "controller", fake_ctrl):
+            page_one, page, total_pages, total_channels = status_mod._status_page_channels(0)
+            self.assertEqual(page_one, cids[:4])
+            self.assertEqual((page, total_pages, total_channels), (0, 6, 23))
+
+            page_last, page, _, _ = status_mod._status_page_channels(5)
+            self.assertEqual(page_last, cids[20:])
+            self.assertEqual(page, 5)
+
+            first_markup = status_mod.build_status_buttons(page=0)
+            last_markup = status_mod.build_status_buttons(page=5)
+            first_callbacks = [
+                button.callback_data
+                for row in first_markup.inline_keyboard
+                for button in row
+            ]
+            last_callbacks = [
+                button.callback_data
+                for row in last_markup.inline_keyboard
+                for button in row
+            ]
+            self.assertIn("status_page:1", first_callbacks)
+            self.assertNotIn("status_page:0", first_callbacks)
+            self.assertIn("status_page:4", last_callbacks)
+            self.assertNotIn("status_page:6", last_callbacks)
+
+    def test_control_dashboard_caps_keyboard_at_ten_rows(self):
+        cids = [-100000 - index for index in range(25)]
+
+        class _FakeCtrl:
+            last_client = {}
+
+            def status(self, cid):
+                return {
+                    "controller": {"running": False, "paused": False},
+                    "stream": {"running": False},
+                    "player": {"current_index": 0, "playlist_size": 0},
+                    "playlist": {"channel_name": f"Long Channel Name {cid}"},
+                }
+
+        fake_ctrl = _FakeCtrl()
+        fake_ctrl.playlist_managers = {cid: SimpleNamespace() for cid in cids}
+        with patch.object(status_mod, "controller", fake_ctrl):
+            _, markup = status_mod.build_dashboard()
+            rows = markup.inline_keyboard
+            channel_buttons = [
+                button
+                for row in rows
+                for button in row
+                if button.callback_data and button.callback_data.startswith("remote_open:")
+            ]
+            self.assertEqual(len(channel_buttons), 4)
+            self.assertEqual(len(rows), 10)
+            self.assertEqual(len(rows[0]), 2)
+            self.assertTrue(all(len(row) == 1 for row in rows[1:5]))
+            callbacks = [button.callback_data for row in rows for button in row]
+            self.assertIn("remote_dashboard_page:1", callbacks)
+            self.assertIn("remote_dashboard_refresh", callbacks)
+            self.assertIn("remote_dashboard_auto", callbacks)
+            labels = [button.text for row in rows for button in row]
+            self.assertIn("▶️ Start All (25)", labels)
+            self.assertIn("🛑 Stop All (25)", labels)
+            self.assertTrue(any("Long Channel Name -100000" in label for label in labels))
+            self.assertTrue(any("[1/0]" in label for label in labels))
+
+    def test_control_callback_recovers_when_channel_was_removed(self):
+        key = (9001, 77)
+        message = SimpleNamespace(chat=SimpleNamespace(id=key[0]), id=key[1])
+        query = SimpleNamespace(
+            data="remote_open:-100999",
+            message=message,
+            answer=AsyncMock(),
+        )
+        dashboard = (object(), object())
+        fake_ctrl = SimpleNamespace(playlist_managers={})
+
+        async def run():
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "_dashboard_for_key", return_value=dashboard),
+                patch.object(status_mod, "safe_edit", new=AsyncMock()) as mock_edit,
+            ):
+                await status_mod.control_callback.__wrapped__(SimpleNamespace(), query)
+
+            query.answer.assert_awaited_once_with(
+                status_mod.UI_MESSAGES["channel_control_stale"],
+                show_alert=True,
+            )
+            mock_edit.assert_awaited_once_with(
+                message,
+                dashboard[0],
+                reply_markup=dashboard[1],
+            )
+
+        asyncio.run(run())
+        for callback_data in (
+            "remote_pause:-100999",
+            "remote_seek:-100999:30",
+            "remote_confirm:restart:-100999",
+            "remote_jump_play:-100999:42:0",
+        ):
+            self.assertEqual(status_mod._control_callback_channel_id(callback_data), -100999)
+
+    def test_playlist_callback_refreshes_list_when_channel_was_removed(self):
+        from tgstream.handlers import playlist as playlist_mod
+
+        message = SimpleNamespace(chat=SimpleNamespace(id=9001), id=78)
+        query = SimpleNamespace(
+            data="ppl|open|-100999",
+            message=message,
+            answer=AsyncMock(),
+        )
+        list_text = object()
+        list_markup = object()
+
+        async def run():
+            with (
+                patch.object(playlist_mod, "_pm", return_value=None),
+                patch.object(playlist_mod, "_list_text", return_value=list_text),
+                patch.object(playlist_mod, "_channel_list_keyboard", return_value=list_markup),
+                patch.object(playlist_mod, "_cancel_panel_auto"),
+                patch.object(playlist_mod, "_invalidate_panel_view"),
+                patch.object(playlist_mod, "_safe_edit", new=AsyncMock()) as mock_edit,
+            ):
+                await playlist_mod.playlist_panel_callback.__wrapped__(SimpleNamespace(), query)
+
+            query.answer.assert_awaited_once_with(
+                playlist_mod.UI_MESSAGES["channel_unavailable"],
+                show_alert=True,
+            )
+            mock_edit.assert_awaited_once_with(
+                message,
+                list_text,
+                reply_markup=list_markup,
+            )
+
+        asyncio.run(run())
 
     def test_jump_picker_builds_paginated_buttons_and_timeout(self):
         self.assertGreaterEqual(status_mod.JUMP_TIMEOUT, 120)
