@@ -16,6 +16,24 @@ from functools import wraps
 
 LOGGER = get_logger("tgstream.utils.pro")
 
+SEEK_ABSOLUTE_EXAMPLES = "`05:30`, `1:10:00`, `1:2:3`"
+SEEK_DURATION_EXAMPLES = "`90`, `90s`, `2m`, `1.5h`"
+SEEK_OFFSET_EXAMPLES = "`+30s`, `-30s`"
+SEEK_PERCENTAGE_EXAMPLES = "`50%`"
+SEEK_FORMAT_HINT = (
+    f"Type an absolute time ({SEEK_ABSOLUTE_EXAMPLES}), "
+    f"duration ({SEEK_DURATION_EXAMPLES}), "
+    f"offset ({SEEK_OFFSET_EXAMPLES}), or percentage ({SEEK_PERCENTAGE_EXAMPLES})."
+)
+SEEK_START_FORMAT_HINT = (
+    f"Tap ▶ Play It or type a start time "
+    f"({SEEK_ABSOLUTE_EXAMPLES}, {SEEK_DURATION_EXAMPLES}"
+)
+SEEK_FORMAT_USAGE = (
+    "<05:30 | 1:10:00 | 1:2:3 | 90 | 90s | 2m | 1.5h "
+    "| +30s | -30s | 50%>"
+)
+
 
 async def delete_message(*args):
     tasks = [msg.delete() for msg in args if isinstance(msg, Message)]
@@ -359,7 +377,7 @@ def _parse_time_span(token: str) -> float:
         val = float(text)
     except ValueError as exc:
         raise ValueError(
-            f"Invalid seek format '{token}'. Try 05:30, 1:05:00, 90s, +30s, -30s, or 50%."
+            f"Invalid seek format '{token}'. {SEEK_FORMAT_HINT}"
         ) from exc
     if val < 0:
         raise ValueError("Seek value cannot be negative")

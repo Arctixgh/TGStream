@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Deque, Dict, Optional, Tuple
 
-from tgstream.logger import get_logger
+from tgstream.logger import format_channel_label, get_logger
 
 LOGGER = get_logger("tgstream.hls")
 
@@ -267,7 +267,7 @@ class HLSStreamSession:
         self._interrupt_event.clear()
         self.running = True
 
-        LOGGER.info(f"[{self.cid}] Live HLS session started")
+        LOGGER.info(f"[{format_channel_label(self.cid)}] Live HLS session started")
 
     def pause(self) -> None:
         self.paused = True
@@ -495,9 +495,9 @@ class HLSStreamSession:
         self.latest_playlist = ""
         self.current_job_published_sec = 0.0
         if was_running:
-            LOGGER.info(f"[{self.cid}] Stopping Live HLS session")
+            LOGGER.info(f"[{format_channel_label(self.cid)}] Stopping Live HLS session")
         else:
-            LOGGER.info(f"[{self.cid}] Cleaning stopped Live HLS session")
+            LOGGER.info(f"[{format_channel_label(self.cid)}] Cleaning stopped Live HLS session")
         await self.cleanup()
 
     async def cleanup(self) -> None:
@@ -505,4 +505,4 @@ class HLSStreamSession:
             if os.path.exists(self.output_dir):
                 await asyncio.to_thread(shutil.rmtree, self.output_dir, True)
         except Exception as e:
-            LOGGER.warning(f"[{self.cid}] cleanup error: {e}")
+            LOGGER.warning(f"[{format_channel_label(self.cid)}] cleanup error: {e}")

@@ -10,6 +10,7 @@ from tgstream.helpers.hls_cleaner import VideoSegmentJob
 from tgstream.helpers.hls_session import HLSStreamSession
 from tgstream.helpers import stream_controller as sc_mod
 from tgstream.helpers.stream_controller import StreamController
+from tgstream.logger import enrich_log_channel_ids, format_channel_label
 from tgstream.utils.pro import format_seek_ts, parse_seek_spec
 from tests.test_hls_pts import (
     _build_pat_packet,
@@ -27,6 +28,23 @@ class _DummyStreamer:
 
 
 class TestPlaybackETA(unittest.TestCase):
+    def test_format_channel_label_keeps_cid_and_truncates_long_name(self):
+        cid = -100123456789
+        self.assertEqual(format_channel_label(cid, "My Channel"), "My Channel (-100123456789)")
+        long_name = "A very long Telegram channel name that should not overflow logs"
+        label = format_channel_label(cid, long_name)
+        self.assertIn(str(cid), label)
+        self.assertIn("…", label)
+        self.assertLessEqual(len(label), 32 + len(str(cid)) + 3)
+        self.assertEqual(format_channel_label(cid, ""), str(cid))
+
+    def test_enrich_log_channel_ids_replaces_exact_cid_brackets(self):
+        cid = -100555
+        text = f"[{cid}] Live HLS session started"
+        enriched = enrich_log_channel_ids(text)
+        self.assertIn(str(cid), enriched)
+        self.assertTrue(enriched.startswith("["))
+
     def test_hls_session_tracks_published_seconds_and_resets_per_job(self):
         async def run():
             with tempfile.TemporaryDirectory() as tmpdir:
@@ -87,6 +105,9 @@ class TestPlaybackETA(unittest.TestCase):
 
     def test_parse_seek_spec_variants(self):
         self.assertEqual(parse_seek_spec("90", 10.0, 200.0), 90.0)
+        self.assertEqual(parse_seek_spec("90s", 10.0, 200.0), 90.0)
+        self.assertEqual(parse_seek_spec("1.5h", 10.0, 7200.0), 5400.0)
+        self.assertEqual(parse_seek_spec("1:2:3", 0.0, 4000.0), 3723.0)
         self.assertEqual(parse_seek_spec("02:30", 0.0, 300.0), 150.0)
         self.assertEqual(parse_seek_spec("1:05:10", 0.0, 5000.0), 3910.0)
         self.assertEqual(parse_seek_spec("+30s", 40.0, 200.0), 70.0)

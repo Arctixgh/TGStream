@@ -1399,7 +1399,7 @@
         <div id="jm-caption" class="preview-caption-box" style="display:none"></div>
         <div class="jm-start-row">
           <label for="jm-start-at">⏱ Start At (optional):</label>
-          <input id="jm-start-at" type="text" placeholder="e.g. 05:30, 90s, or 50% (leave empty for 0:00)" />
+          <input id="jm-start-at" type="text" placeholder="e.g. 05:30, 1:2:3, 1.5h, 90s, or 50% (leave empty for 0:00)" />
         </div>
         <div class="modal-actions">
           <button type="button" id="jm-back-btn" onclick="backToJumpPicker()">⬅️ Back to IDs</button>
@@ -1688,7 +1688,7 @@
                 <button type="button" onclick="seekDelta(${ch.cid}, -30)" title="Rewind 30 seconds">⏪ -30s</button>
                 <button type="button" onclick="seekDelta(${ch.cid}, 30)" title="Forward 30 seconds">⏩ +30s</button>
                 <button type="button" onclick="seekDelta(${ch.cid}, 120)" title="Forward 2 minutes">⏭ +2m</button>
-                <input id="seek-${ch.cid}" class="seek-input" type="text" placeholder="Seek mm:ss or 50%..." onkeydown="if(event.key==='Enter')seekTo(${ch.cid})" />
+                <input id="seek-${ch.cid}" class="seek-input" type="text" placeholder="Seek 05:30, 1:2:3, 1.5h, or 50%..." onkeydown="if(event.key==='Enter')seekTo(${ch.cid})" />
                 <button type="button" class="btn-primary" onclick="seekTo(${ch.cid})">⏱ Seek</button>
               </div>
 

@@ -15,6 +15,7 @@ from tgstream.helpers import web_server
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.seek_preview import extract_seek_preview
 from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.logger import enrich_log_channel_ids
 from tgstream.utils.button import Button
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import (
@@ -28,6 +29,10 @@ from tgstream.utils.pro import (
     is_media,
     new_task,
     parse_seek_spec,
+    SEEK_FORMAT_HINT,
+    SEEK_FORMAT_USAGE,
+    SEEK_PERCENTAGE_EXAMPLES,
+    SEEK_START_FORMAT_HINT,
 )
 from tgstream.utils.rich_styles import (
     B,
@@ -1392,9 +1397,9 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
         blocks.append(P(I("⚠️ Metadata/cover unavailable from Telegram; you can still attempt to play it.")))
     dur_sec = float(meta.get("duration_sec") or 0.0)
     hint_text = (
-        "Tap ▶ Play It or type a start time (`05:30`, `1:10:00`, `90`, `90s`, `2m`, or `50%`)."
+        f"{SEEK_START_FORMAT_HINT}, or {SEEK_PERCENTAGE_EXAMPLES})."
         if dur_sec > 0
-        else "Tap ▶ Play It or type a start time (`05:30`, `1:10:00`, `90`, `90s`, or `2m`)."
+        else f"{SEEK_START_FORMAT_HINT})."
     )
     blocks.append(QUOTE(hint_text))
     blocks.append(FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"))
@@ -2161,17 +2166,17 @@ async def skip_cmd(_, message: Message):
 async def seek_cmd(_, message: Message):
     args = (message.text or "").split()
     if len(args) == 2:
-        cid = await _resolve_target_channel(message, None, "/seek <channel_id> <mm:ss | +30s | -30s | 50%>")
+        cid = await _resolve_target_channel(message, None, f"/seek <channel_id> {SEEK_FORMAT_USAGE}")
         raw_pos = args[1]
     elif len(args) == 3:
-        cid = await _resolve_target_channel(message, args[1], "/seek <channel_id> <mm:ss | +30s | -30s | 50%>")
+        cid = await _resolve_target_channel(message, args[1], f"/seek <channel_id> {SEEK_FORMAT_USAGE}")
         raw_pos = args[2]
     else:
         return await reply_rich(
             message,
             MESSAGE(
                 H("❌ Invalid Usage", size=2),
-                PRE("/seek <mm:ss | +30s | -30s | 50%>  or  /seek <channel_id> <pos>", language="text"),
+                PRE(f"/seek {SEEK_FORMAT_USAGE}  or  /seek <channel_id> <pos>", language="text"),
                 FOOTER("TG Stream Control"),
             ),
         )
@@ -2400,7 +2405,7 @@ def _build_seek_preview_card(
 @new_task
 async def seekpreview_cmd(client, message: Message):
     args = (message.text or "").split()
-    usage = "/seekpreview <channel_id> <mm:ss | +30s | -30s | 50%>"
+    usage = f"/seekpreview <channel_id> {SEEK_FORMAT_USAGE}"
     if len(args) == 2:
         cid = await _resolve_target_channel(message, None, usage)
         raw_pos = args[1]
@@ -2412,7 +2417,7 @@ async def seekpreview_cmd(client, message: Message):
             message,
             MESSAGE(
                 H("❌ Invalid Usage", size=2),
-                PRE("/seekpreview <mm:ss | +30s | -30s | 50%>  or  /seekpreview <channel_id> <pos>", language="text"),
+                PRE(f"/seekpreview {SEEK_FORMAT_USAGE}  or  /seekpreview <channel_id> <pos>", language="text"),
                 FOOTER("TG Stream Control"),
             ),
         )
@@ -2565,7 +2570,7 @@ def _build_seek_prompt(cid: int, remaining: int = SEEK_TIMEOUT):
     rich = MESSAGE(
         H("⏱ Seek Playback Position", size=2),
         TABLE("Active Track", rows, bordered=True, striped=True, compact=True),
-        QUOTE("Type a timestamp (`05:30`, `1:10:00`), seconds/units (`90`, `90s`, `2m`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
+        QUOTE(f"{SEEK_FORMAT_HINT} — or tap a preset below."),
         FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"),
     )
 
@@ -2623,7 +2628,7 @@ def _build_seek_preview_prompt(
     rich = MESSAGE(
         H("🖼 Seek Preview", size=2),
         TABLE(table_title, rows, bordered=True, striped=True, compact=True),
-        QUOTE("Type a timestamp (`05:30`, `1:10:00`), seconds/units (`90`, `90s`, `2m`), offset (`+45s`, `-30s`), or `%` (`50%`) — or tap a preset below."),
+        QUOTE(f"{SEEK_FORMAT_HINT} — or tap a preset below."),
         FOOTER(f"Channel {cid} | ⏱ {max(0, int(remaining))}s | TG Stream Remote"),
     )
 
@@ -3133,10 +3138,10 @@ _LEVEL_TAG = {
 def _format_log_line(line: str) -> str:
     m = _LOG_LINE_RE.match(line)
     if not m:
-        return line
+        return enrich_log_channel_ids(line)
     ts, level, rest = m.groups()
     tag = _LEVEL_TAG.get(level.upper(), level[:3].upper())
-    return f"[{ts}] [{tag}] {rest}"
+    return f"[{ts}] [{tag}] {enrich_log_channel_ids(rest)}"
 
 
 def _build_log_rich(mode: str = "all", page: int = 0, auto: bool = False):

@@ -20,7 +20,7 @@ from tgstream.helpers.web_server import (
     unregister_media_source,
     web_server_ready,
 )
-from tgstream.logger import get_logger
+from tgstream.logger import format_channel_label, get_logger
 from tgstream.utils.pro import clamp_seek_seconds
 
 LOGGER = get_logger("tgstream.hls_cleaner")
@@ -149,7 +149,7 @@ class VideoSegmentJob:
         self._run_task = asyncio.create_task(self._run())
 
         LOGGER.info_debug(
-            f"[{self.cid}] Segment job started: {self.file_name} ({self.file_size} bytes, {self.part_count} parts) via client {self.client_index}",
+            f"[{format_channel_label(self.cid)}] Segment job started: {self.file_name} ({self.file_size} bytes, {self.part_count} parts) via client {self.client_index}",
             job_id=self.job_id,
         )
 
@@ -290,7 +290,7 @@ class VideoSegmentJob:
         browser_safe = codec == "h264" and pix_fmt in ("yuv420p", "yuvj420p", "nv12", "")
         if not browser_safe:
             LOGGER.info(
-                f"[{self.cid}] Video codec '{codec}' ({pix_fmt or 'unknown'}) is not browser-MSE safe; transcoding to H.264 yuv420p"
+                f"[{format_channel_label(self.cid)}] Video codec '{codec}' ({pix_fmt or 'unknown'}) is not browser-MSE safe; transcoding to H.264 yuv420p"
             )
         return not browser_safe
 
@@ -381,9 +381,9 @@ class VideoSegmentJob:
                         self._stderr_lines.append(line)
                         if not self.stopped:
                             if any(marker in line for marker in _BENIGN_FFMPEG_WARNINGS):
-                                LOGGER.debug(f"[{self.cid}] ffmpeg ({self.msg_id}): {line}")
+                                LOGGER.debug(f"[{format_channel_label(self.cid)}] ffmpeg ({self.msg_id}): {line}")
                             else:
-                                LOGGER.warning(f"[{self.cid}] ffmpeg ({self.msg_id}): {line}")
+                                LOGGER.warning(f"[{format_channel_label(self.cid)}] ffmpeg ({self.msg_id}): {line}")
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -462,7 +462,7 @@ class VideoSegmentJob:
 
             if not self.stopped and not use_transcode and rc != 0 and self.segments_produced == 0:
                 LOGGER.warning(
-                    f"[{self.cid}] FFmpeg copy failed for msg_id={self.msg_id} ({err_msg}); retrying with H.264 transcode"
+                    f"[{format_channel_label(self.cid)}] FFmpeg copy failed for msg_id={self.msg_id} ({err_msg}); retrying with H.264 transcode"
                 )
                 schedule_log_alert(
                     "FFmpeg Transcode Fallback",
@@ -499,14 +499,14 @@ class VideoSegmentJob:
             else:
                 if not self.stopped and rc != 0:
                     LOGGER.warning(
-                        f"[{self.cid}] FFmpeg exited with rc={rc} after {self.segments_produced} segments: {err_msg}"
+                        f"[{format_channel_label(self.cid)}] FFmpeg exited with rc={rc} after {self.segments_produced} segments: {err_msg}"
                     )
                 await self.segment_queue.put(None)
 
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            LOGGER.error(f"[{self.cid}] Segment job error for msg_id={self.msg_id}: {exc}")
+            LOGGER.error(f"[{format_channel_label(self.cid)}] Segment job error for msg_id={self.msg_id}: {exc}")
             await self.segment_queue.put(exc)
         finally:
             self.streamer._status.update({"running": False, "speed": 0})

@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import shutil
 import sys
 from datetime import datetime
@@ -56,12 +57,66 @@ def banner_bar(max_width: int = 52, columns: int | None = None) -> str:
     return "=" * max_width
 
 
+def format_channel_label(cid: int, name: str | None = None, max_name: int = 32) -> str:
+    """Format a channel for logs as `Name (CID)` and fall back to the CID."""
+    cid_text = str(cid)
+    if name is None:
+        try:
+            from tgstream import controller
+
+            pm = controller.playlist_managers.get(int(cid))
+            name = getattr(pm, "channel_name", None)
+        except Exception:
+            name = None
+
+        if not name:
+            try:
+                from tgstream.helpers.tgstream_client import ClientManager
+
+                membership = ClientManager.channel_membership.get(int(cid)) or {}
+                name = membership.get("title")
+            except Exception:
+                name = None
+
+    clean_name = str(name).strip() if name is not None else ""
+    if not clean_name or clean_name == cid_text:
+        return cid_text
+
+    if len(clean_name) > max_name:
+        clean_name = f"{clean_name[: max(1, max_name - 1)].rstrip()}…"
+    return f"{clean_name} ({cid_text})"
+
+
+_CHANNEL_BRACKET_RE = re.compile(r"\[-100\d+\]")
+
+
+def enrich_log_channel_ids(text: str) -> str:
+    """Replace CID-only log brackets with the shared channel-name/CID label."""
+    if not text:
+        return text
+
+    def replace(match: re.Match[str]) -> str:
+        cid_text = match.group(0)[1:-1]
+        try:
+            cid = int(cid_text)
+        except (TypeError, ValueError):
+            return match.group(0)
+        return f"[{format_channel_label(cid)}]"
+
+    return _CHANNEL_BRACKET_RE.sub(replace, text)
+
+
 class ISTFormatter(Formatter):
     """Formats log timestamps in Indian Standard Time (IST / UTC+5:30)."""
 
     def formatTime(self, record, datefmt=None) -> str:
         dt = datetime.fromtimestamp(record.created, _IST)
         return dt.strftime(datefmt or _DATEFMT)
+
+    def format(self, record: logging.LogRecord) -> str:
+        record.message = enrich_log_channel_ids(record.getMessage())
+        record.asctime = self.formatTime(record, self.datefmt)
+        return self.formatMessage(record)
 
 
 class ConsoleAdaptiveFormatter(ISTFormatter):
@@ -85,7 +140,7 @@ class ConsoleAdaptiveFormatter(ISTFormatter):
 
         ts = self.formatTime(record, _COMPACT_DATEFMT)
         tag = _COMPACT_TAGS.get(record.levelno, record.levelname[:3].upper())
-        line = f"{ts} [{tag}] {record.getMessage()}"
+        line = f"{ts} [{tag}] {enrich_log_channel_ids(record.getMessage())}"
         if record.exc_info:
             line = f"{line}\n{self.formatException(record.exc_info)}"
         elif record.stack_info:

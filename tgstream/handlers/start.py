@@ -6,7 +6,7 @@ from tgstream import __version__, __title__, now
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.tgstream_client import ClientManager
-from tgstream.utils.pro import new_task
+from tgstream.utils.pro import SEEK_FORMAT_USAGE, new_task
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.rich_styles import (
     B,
@@ -276,7 +276,7 @@ def _build_help_main_rich(role: str = "guest"):
         KV_ROW("/prev", "Jump to previous video [channel_id]"),
         KV_ROW("/skip", "Skip current stream [channel_id]"),
         KV_ROW("/jump", "Jump to msg_id (/jump [cid] <msg_id>)"),
-        KV_ROW("/seek", "Seek active stream (/seek [cid] <mm:ss | +30s | 50%>)"),
+        KV_ROW("/seek", f"Seek active stream (/seek [cid] {SEEK_FORMAT_USAGE})"),
         KV_ROW("/seekpreview", "Preview frame at seek time (/seekpreview [cid] <pos>)"),
         KV_ROW("/check", "Check if bots & workers are in channels (/access)"),
     ]

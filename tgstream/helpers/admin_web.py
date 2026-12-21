@@ -15,7 +15,7 @@ from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.seek_preview import extract_seek_preview
 from tgstream.helpers.tgstream_client import ClientManager
-from tgstream.logger import get_logger
+from tgstream.logger import format_channel_label, get_logger
 from tgstream.utils.pro import format_seek_ts, get_thumb_download_target, is_media, parse_seek_spec
 from tgstream.web import get_asset_version, load_template
 
@@ -578,7 +578,7 @@ async def admin_channel_seek_preview(
         )
         raise HTTPException(status_code=504, detail="Seek preview timed out")
     except Exception as e:
-        LOGGER.warning(f"[{cid}] Seek preview failed at {seconds:.3f}s: {e}")
+        LOGGER.warning(f"[{format_channel_label(cid)}] Seek preview failed at {seconds:.3f}s: {e}")
         schedule_log_alert(
             "Seek Preview Failed",
             [

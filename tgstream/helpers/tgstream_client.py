@@ -25,7 +25,7 @@ from pyrogram.errors import (
 )
 
 from tgstream.config import Telegram
-from tgstream.logger import get_logger
+from tgstream.logger import format_channel_label, get_logger
 
 LOGGER = get_logger("tgstream.client")
 
@@ -581,7 +581,7 @@ class ClientManager:
 
             if missing:
                 LOGGER.warning(
-                    f"[{cid}] Channel access check: Main={'OK' if main_res['present'] else 'MISSING'} | "
+                    f"[{format_channel_label(cid, title)}] Channel access check: Main={'OK' if main_res['present'] else 'MISSING'} | "
                     f"Helper={'OK' if helper_res['present'] else 'MISSING'} | "
                     f"Workers {len(ready_workers)}/{len(worker_ids)} | Missing: {', '.join(missing)}"
                 )
@@ -603,7 +603,7 @@ class ClientManager:
                     pass
             else:
                 LOGGER.info(
-                    f"[{cid}] Channel access OK — Main ✅ | Helper ✅ | Workers {len(ready_workers)}/{len(worker_ids)} ✅"
+                    f"[{format_channel_label(cid, title)}] Channel access OK — Main ✅ | Helper ✅ | Workers {len(ready_workers)}/{len(worker_ids)} ✅"
                 )
 
         return results

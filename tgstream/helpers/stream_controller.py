@@ -5,7 +5,7 @@ from time import time
 from typing import Dict, Iterable, List, Optional, Set
 from pyrogram.errors import MessageIdInvalid
 
-from tgstream.logger import get_logger
+from tgstream.logger import format_channel_label, get_logger
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.helpers.byteStreamer import ByteStreamer
@@ -127,7 +127,14 @@ class StreamController:
         try:
             await ClientManager.check_channels_membership([cid])
         except Exception as e:
-            LOGGER.warning(f"[{cid}] Membership check error on add: {e}")
+            LOGGER.warning(f"[{format_channel_label(cid)}] Membership check error on add: {e}")
+            schedule_log_alert(
+                "Channel Membership Check Failed",
+                [("Channel", cid), ("Error", str(e)[:140])],
+                level="WARNING",
+                key=f"membership_check_error:{cid}",
+                cooldown=300.0,
+            )
 
         if start_now:
             await self.start(cid)
@@ -169,7 +176,7 @@ class StreamController:
         if cid in self._env_channels:
             self._removed_env.add(cid)
         self._save_channels()
-        LOGGER.info(f"[{cid}] 🗑 Channel removed and persisted")
+        LOGGER.info(f"[{format_channel_label(cid)}] 🗑 Channel removed and persisted")
         ch_disp = f"{ch_name} ({cid})" if ch_name and str(ch_name) != str(cid) else cid
         schedule_log_alert(
             "Channel Removed",
@@ -212,7 +219,14 @@ class StreamController:
 
         for target_cid in targets:
             if target_cid not in self.states:
-                LOGGER.warning(f"[{target_cid}] Unknown channel")
+                LOGGER.warning(f"[{format_channel_label(target_cid)}] Unknown channel")
+                schedule_log_alert(
+                    "Unknown Channel Start Requested",
+                    [("Channel", target_cid)],
+                    level="WARNING",
+                    key=f"unknown_start:{target_cid}",
+                    cooldown=60.0,
+                )
                 continue
             if self.states[target_cid]["running"]:
                 continue
@@ -231,7 +245,7 @@ class StreamController:
             running_loop = asyncio.get_running_loop()
             self.runners[target_cid] = running_loop.create_task(self._runner(target_cid))
 
-            LOGGER.info(f"[{target_cid}] Controller started")
+            LOGGER.info(f"[{format_channel_label(target_cid)}] Controller started")
 
     async def _stop_channel(self, target_cid: int) -> None:
         self.pending_seek.pop(target_cid, None)
@@ -256,13 +270,19 @@ class StreamController:
                 try:
                     await hls.stop()
                 except Exception as e:
-                    LOGGER.warning(f"[{target_cid}] Failed stopping HLS: {e}")
+                    LOGGER.warning(f"[{format_channel_label(target_cid)}] Failed stopping HLS: {e}")
+                    schedule_log_alert(
+                        "HLS Stop Failed",
+                        [("Channel", target_cid), ("Error", str(e)[:140])],
+                        level="ERROR",
+                        key=f"hls_stop_error:{target_cid}",
+                        cooldown=120.0,
+                    )
 
         if target_cid in self.playlist_managers:
             await self.playlist_managers[target_cid].stop()
 
-        LOGGER.info(f"[{target_cid}] ⏹ Stopped")
-
+        LOGGER.info(f"[{format_channel_label(target_cid)}] ⏹ Stopped")
     async def stop(self, cid: Optional[int] = None):
         if cid is not None:
             targets = [cid]
@@ -295,7 +315,7 @@ class StreamController:
         hls = self.hls_sessions.get(cid)
         if hls:
             hls.pause()
-        LOGGER.info(f"[{cid}] ⏸ Paused")
+        LOGGER.info(f"[{format_channel_label(cid)}] ⏸ Paused")
         schedule_log_alert(
             "Channel Stream Paused",
             [("Channel", cid)],
@@ -310,7 +330,7 @@ class StreamController:
         hls = self.hls_sessions.get(cid)
         if hls:
             hls.resume()
-        LOGGER.info(f"[{cid}] Resumed")
+        LOGGER.info(f"[{format_channel_label(cid)}] Resumed")
         schedule_log_alert(
             "Channel Stream Resumed",
             [("Channel", cid)],
@@ -322,7 +342,7 @@ class StreamController:
     async def restart(self, cid: int):
         await self.stop(cid)
         await self.start(cid)
-        LOGGER.info(f"[{cid}] Restarted")
+        LOGGER.info(f"[{format_channel_label(cid)}] Restarted")
         schedule_log_alert(
             "Channel Restarted",
             [("Channel", cid)],
@@ -332,11 +352,11 @@ class StreamController:
         )
 
     async def reset(self, cid: int):
-        LOGGER.info(f"[{cid}] Performing hard reset")
+        LOGGER.info(f"[{format_channel_label(cid)}] Performing hard reset")
         await self.stop(cid)
         await self.playlist_managers[cid].restart()
         await self.start(cid)
-        LOGGER.info(f"[{cid}] Hard restarted")
+        LOGGER.info(f"[{format_channel_label(cid)}] Hard restarted")
         schedule_log_alert(
             "Channel Hard Reset",
             [("Channel ID", cid)],
@@ -422,7 +442,7 @@ class StreamController:
 
     def skip(self, cid: int):
         self._trigger_skip(cid)
-        LOGGER.info(f"[{cid}] ⏭ Skip requested")
+        LOGGER.info(f"[{format_channel_label(cid)}] ⏭ Skip requested")
 
         cur = self._player_snap(cid)
         msg_id = cur.get("id")
@@ -450,7 +470,7 @@ class StreamController:
         self.manual_jump[cid] = True
         self._trigger_skip(cid)
         cur = self._player_snap(cid)
-        LOGGER.info(f"[{cid}] ⏭ Next track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
+        LOGGER.info(f"[{format_channel_label(cid)}] ⏭ Next track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
         self._emit_track_switch_alert(cid, "Next Track", "next", prev)
 
     def previous_video(self, cid: int):
@@ -460,7 +480,7 @@ class StreamController:
         self.manual_jump[cid] = True
         self._trigger_skip(cid)
         cur = self._player_snap(cid)
-        LOGGER.info(f"[{cid}] ⏮ Previous track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
+        LOGGER.info(f"[{format_channel_label(cid)}] ⏮ Previous track → {cur['pos']}/{cur['total']} (Msg {cur['id']})")
         self._emit_track_switch_alert(cid, "Previous Track", "prev", prev)
 
     def push(self, cid: int, msg_id: int):
@@ -477,7 +497,7 @@ class StreamController:
             self.manual_jump[cid] = True
             self._trigger_skip(cid)
             LOGGER.info(
-                f"[{cid}] Jumped to {msg_id}"
+                f"[{format_channel_label(cid)}] Jumped to {msg_id}"
                 + (f" at {format_seek_ts(offset)}" if offset > 0.05 else "")
             )
             self._emit_track_switch_alert(
@@ -490,7 +510,7 @@ class StreamController:
             )
             return True
 
-        LOGGER.warning(f"[{cid}] msg_id {msg_id} not found")
+        LOGGER.warning(f"[{format_channel_label(cid)}] msg_id {msg_id} not found")
         return False
 
     def seek(
@@ -525,7 +545,7 @@ class StreamController:
         playing_file = self._known_file_name(cid, msg_id)
         client_idx = self.last_client.get(cid)
         LOGGER.info(
-            f"[{cid}] ⏩ Seek requested on msg_id={msg_id}: "
+            f"[{format_channel_label(cid)}] ⏩ Seek requested on msg_id={msg_id}: "
             f"{format_seek_ts(cur_elapsed)} → {format_seek_ts(target)}"
         )
 
@@ -633,14 +653,14 @@ class StreamController:
             try:
                 await active.stop()
             except Exception as e:
-                LOGGER.warning(f"[{cid}] Active job stop error: {e}")
+                LOGGER.warning(f"[{format_channel_label(cid)}] Active job stop error: {e}")
 
         pre = self.prebuffer_jobs.pop(cid, None)
         if pre:
             try:
                 await pre.stop()
             except Exception as e:
-                LOGGER.warning(f"[{cid}] Prebuffer job stop error: {e}")
+                LOGGER.warning(f"[{format_channel_label(cid)}] Prebuffer job stop error: {e}")
 
     async def _prepare_job(self, cid: int, msg_id: int, seek_sec: float = 0.0) -> VideoSegmentJob:
         previous_worker = self.last_client.get(cid)
@@ -714,11 +734,18 @@ class StreamController:
             try:
                 job = await self._prepare_job(cid, next_msg_id)
                 self.prebuffer_jobs[cid] = job
-                LOGGER.debug(f"[{cid}] Pre-buffering next msg_id={next_msg_id}")
+                LOGGER.debug(f"[{format_channel_label(cid)}] Pre-buffering next msg_id={next_msg_id}")
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                LOGGER.warning(f"[{cid}] Pre-buffer failed for msg_id={next_msg_id}: {e}")
+                LOGGER.warning(f"[{format_channel_label(cid)}] Pre-buffer failed for msg_id={next_msg_id}: {e}")
+                schedule_log_alert(
+                    "Pre-buffer Failed",
+                    [("Channel", cid), ("Msg ID", next_msg_id), ("Error", str(e)[:140])],
+                    level="WARNING",
+                    key=f"prebuffer_fail:{cid}:{next_msg_id}",
+                    cooldown=120.0,
+                )
 
         try:
             while self.states[cid]["running"]:
@@ -758,7 +785,7 @@ class StreamController:
                     except asyncio.CancelledError:
                         raise
                     except Exception as e:
-                        LOGGER.warning(f"[{cid}] Invalid/unreadable message {msg_id}: {e}")
+                        LOGGER.warning(f"[{format_channel_label(cid)}] Invalid/unreadable message {msg_id}: {e}")
                         schedule_log_alert(
                             "Unreadable Video Skipped",
                             [
@@ -803,7 +830,7 @@ class StreamController:
                     prebuffer_task = asyncio.create_task(_start_prebuffer(next_msg_id))
 
                 LOGGER.info_debug(
-                    f"[{cid}] Streaming msg_id={msg_id}: {current_job.file_name} via client {current_job.client_index}"
+                    f"[{format_channel_label(cid)}] Streaming msg_id={msg_id}: {current_job.file_name} via client {current_job.client_index}"
                 )
 
                 is_first_segment_of_video = True
@@ -833,7 +860,7 @@ class StreamController:
                             if self.states[cid]["paused"]:
                                 continue
                             LOGGER.warning(
-                                f"[{cid}] Segment stall (>60s) on msg_id={msg_id} "
+                                f"[{format_channel_label(cid)}] Segment stall (>60s) on msg_id={msg_id} "
                                 f"(bytes_fed={current_job._bytes_fed}, stderr={current_job.last_stderr() or 'none'}); advancing"
                             )
                             self._buffering_channels.add(cid)
@@ -924,7 +951,7 @@ class StreamController:
                     raise
                 except Exception as e:
                     had_error = True
-                    LOGGER.error(f"[{cid}] ❌ Stream error on msg_id={msg_id}: {e}")
+                    LOGGER.error(f"[{format_channel_label(cid)}] ❌ Stream error on msg_id={msg_id}: {e}")
                     schedule_log_alert(
                         "Stream Error",
                         [
@@ -947,7 +974,7 @@ class StreamController:
                     _record_failure(msg_id)
 
                 if skipped:
-                    LOGGER.info(f"[{cid}] ⏭ Video interrupted/skipped")
+                    LOGGER.info(f"[{format_channel_label(cid)}] ⏭ Video interrupted/skipped")
                     self.skip_flags[cid] = False
                     self._interrupt_events[cid].clear()
                     hls.prepare_after_skip()
@@ -963,7 +990,7 @@ class StreamController:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            LOGGER.error(f"[{cid}] Channel runner crashed: {exc}")
+            LOGGER.error(f"[{format_channel_label(cid)}] Channel runner crashed: {exc}")
             schedule_log_alert(
                 "Channel Runner Crashed",
                 [("Channel", cid), ("Error", str(exc)[:140])],

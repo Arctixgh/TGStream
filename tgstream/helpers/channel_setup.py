@@ -16,7 +16,7 @@ from pyrogram.errors import FloodWait, PasswordHashInvalid, SessionPasswordNeede
 
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager, TokenParser, USER_FLOOD_LOCKS
-from tgstream.logger import get_logger
+from tgstream.logger import format_channel_label, get_logger
 from tgstream.utils.qr_svg import render_qr_svg
 from tgstream.utils.rich_styles import (
     B,
@@ -893,7 +893,7 @@ async def add_workers_to_channel(
                 new_token_objs.append(item)
         except Exception as e:
             entry_res["error"] = str(e)
-            LOGGER.warning(f"[{chat_id}] Failed adding {item['label']}: {e}")
+            LOGGER.warning(f"[{format_channel_label(chat_id, chat_title)}] Failed adding {item['label']}: {e}")
 
         results.append(entry_res)
 
@@ -912,7 +912,7 @@ async def add_workers_to_channel(
             await send_user_text(sess.client, "me", notice_html)
             notified = True
         except Exception as e:
-            LOGGER.warning(f"[{chat_id}] Failed sending Saved Messages reminder: {e}")
+            LOGGER.warning(f"[{format_channel_label(chat_id, chat_title)}] Failed sending Saved Messages reminder: {e}")
 
     registered_now = False
     if register_in_stream and promoted_labels:
@@ -921,7 +921,7 @@ async def add_workers_to_channel(
                 await controller.add_channel(chat_id, start_now=True)
                 registered_now = True
             except Exception as e:
-                LOGGER.warning(f"[{chat_id}] Auto-register after worker add failed: {e}")
+                LOGGER.warning(f"[{format_channel_label(chat_id, chat_title)}] Auto-register after worker add failed: {e}")
         else:
             await ClientManager.check_channels_membership([chat_id])
     elif chat_id in controller.playlist_managers and promoted_labels:

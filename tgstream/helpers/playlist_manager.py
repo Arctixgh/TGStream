@@ -6,7 +6,7 @@ from typing import AsyncGenerator, Dict, List, Optional
 from pyrogram.errors import FloodWait, MessageIdInvalid
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager, USER_FLOOD_LOCKS
-from tgstream.logger import get_logger
+from tgstream.logger import format_channel_label, get_logger
 
 LOGGER = get_logger("tgstream.main")
 
@@ -63,13 +63,13 @@ class PlaylistManager:
 
         if not loaded:
             LOGGER.info_debug(
-                f"[{self.chat_id}] No saved playlist found — building from scratch",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] No saved playlist found — building from scratch",
                 chat_id=self.chat_id,
             )
             await self.build(emit_alerts=False)
         else:
             LOGGER.info_debug(
-                f"[{self.chat_id}] Playlist loaded — {len(self.playlist)} videos | latest_id={self.latest_id}",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist loaded — {len(self.playlist)} videos | latest_id={self.latest_id}",
                 chat_id=self.chat_id,
                 size=len(self.playlist),
                 latest_id=self.latest_id,
@@ -77,7 +77,7 @@ class PlaylistManager:
             await self.update_playlist(emit_alerts=False)
 
         if self.running:
-            LOGGER.warning(f"[{self.chat_id}] PlaylistManager is already running.")
+            LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] PlaylistManager is already running.")
             return
 
         self.running = True
@@ -87,7 +87,7 @@ class PlaylistManager:
         self._task = asyncio.create_task(self._loop())
 
         LOGGER.info_debug(
-            f"[{self.chat_id}] PlaylistManager started — auto-check every {self.check_interval}s",
+            f"[{format_channel_label(self.chat_id, self.channel_name)}] PlaylistManager started — auto-check every {self.check_interval}s",
             chat_id=self.chat_id,
             interval=self.check_interval,
         )
@@ -108,12 +108,12 @@ class PlaylistManager:
             except asyncio.CancelledError:
                 pass
         LOGGER.info_debug(
-            f"[{self.chat_id}] PlaylistManager stopped",
+            f"[{format_channel_label(self.chat_id, self.channel_name)}] PlaylistManager stopped",
             chat_id=self.chat_id,
         )
 
     async def restart(self):
-        LOGGER.info_debug(f"[{self.chat_id}] Restarting PlaylistManager", chat_id=self.chat_id)
+        LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Restarting PlaylistManager", chat_id=self.chat_id)
         await self.stop()
         if os.path.exists(self.save_path):
             os.remove(self.save_path)
@@ -125,10 +125,10 @@ class PlaylistManager:
     def pause(self):
         """Pause the auto-update loop."""
         if not self.running:
-            LOGGER.warning(f"[{self.chat_id}] Cannot pause — PlaylistManager is not running.")
+            LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] Cannot pause — PlaylistManager is not running.")
             return
         if self._paused:
-            LOGGER.warning(f"[{self.chat_id}] Cannot pause — already paused.")
+            LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] Cannot pause — already paused.")
             return
         self._paused = True
         if self._next_scan_at is not None:
@@ -136,12 +136,12 @@ class PlaylistManager:
             self._saved_remaining = self._next_scan_at - now
             self._next_scan_at = None
         self._pause_event.clear()
-        LOGGER.info_debug(f"[{self.chat_id}] PlaylistManager paused", chat_id=self.chat_id)
+        LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] PlaylistManager paused", chat_id=self.chat_id)
 
     def resume(self):
         """Resume a paused loop."""
         if not self._paused:
-            LOGGER.warning(f"[{self.chat_id}] Cannot resume — PlaylistManager is not paused.")
+            LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] Cannot resume — PlaylistManager is not paused.")
             return
         self._paused = False
         if self._saved_remaining is not None:
@@ -149,15 +149,15 @@ class PlaylistManager:
             self._next_scan_at = now + self._saved_remaining
             self._saved_remaining = None
         self._pause_event.set()
-        LOGGER.info_debug(f"[{self.chat_id}] PlaylistManager resumed", chat_id=self.chat_id)
+        LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] PlaylistManager resumed", chat_id=self.chat_id)
 
     def force_update(self):
         if not self.running:
-            LOGGER.warning(f"[{self.chat_id}] Cannot force update — PlaylistManager is not running.")
+            LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] Cannot force update — PlaylistManager is not running.")
             return
         self._force_update_now = True
         self._force_event.set()
-        LOGGER.info_debug(f"[{self.chat_id}] Force update triggered", chat_id=self.chat_id)
+        LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Force update triggered", chat_id=self.chat_id)
 
     def clear(self):
         self.playlist = []
@@ -166,9 +166,9 @@ class PlaylistManager:
         try:
             if os.path.exists(self.save_path):
                 os.remove(self.save_path)
-            LOGGER.info_debug(f"[{self.chat_id}] Playlist cleared", chat_id=self.chat_id)
+            LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist cleared", chat_id=self.chat_id)
         except OSError as e:
-            LOGGER.error(f"[{self.chat_id}] Failed to delete playlist file: {e}")
+            LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to delete playlist file: {e}")
 
     def remove_id(self, message_id: int) -> bool:
         if message_id in self.playlist:
@@ -182,12 +182,12 @@ class PlaylistManager:
                 self.current_index = 0
             self.save()
             LOGGER.info_debug(
-                f"[{self.chat_id}] Removed message_id={message_id} from playlist",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Removed message_id={message_id} from playlist",
                 chat_id=self.chat_id,
                 message_id=message_id,
             )
             return True
-        LOGGER.warning(f"[{self.chat_id}] message_id={message_id} not found in playlist.")
+        LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] message_id={message_id} not found in playlist.")
         return False
    
     async def prune_dead_ids(self) -> int:
@@ -204,7 +204,7 @@ class PlaylistManager:
                         msgs = [msgs]
                     alive.update(m.id for m in msgs if m and not getattr(m, "empty", False))
             except Exception:
-                LOGGER.error(f"[{self.chat_id}] Prune check failed:\n{format_exc()}")
+                LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Prune check failed:\n{format_exc()}")
                 return 0
 
             dead = [mid for mid in ids if mid not in alive]
@@ -221,7 +221,7 @@ class PlaylistManager:
             self.save()
 
             LOGGER.info_debug(
-                f"[{self.chat_id}] Pruned {len(dead)} deleted video(s) from playlist",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Pruned {len(dead)} deleted video(s) from playlist",
                 chat_id=self.chat_id,
                 removed=len(dead),
             )
@@ -314,7 +314,7 @@ class PlaylistManager:
             self._next_scan_at = None
             self._saved_remaining = None
             LOGGER.info_debug(
-                f"[{self.chat_id}] PlaylistManager loop exited",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] PlaylistManager loop exited",
                 chat_id=self.chat_id,
             )
 
@@ -325,10 +325,10 @@ class PlaylistManager:
             chat = await client.get_chat(self.chat_id)
             name = chat.title or chat.first_name or str(self.chat_id)
             self.channel_name = name
-            LOGGER.debug(f"[{self.chat_id}] Resolved channel name: {name}")
+            LOGGER.debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Resolved channel name: {name}")
             return name
         except Exception:
-            LOGGER.error(f"[{self.chat_id}] Failed to fetch channel name:\n{format_exc()}")
+            LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to fetch channel name:\n{format_exc()}")
             return None
 
     async def iter_messages(
@@ -341,7 +341,7 @@ class PlaylistManager:
             cid, client = ClientManager.get_least_loaded()
             ClientManager.add_load(cid)
             LOGGER.debug(
-                f"[{self.chat_id}] Using client {cid} | loads={ClientManager.work_loads}"
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Using client {cid} | loads={ClientManager.work_loads}"
             )
             try:
                 await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
@@ -354,7 +354,7 @@ class PlaylistManager:
                     yield msg
                 break
             except FloodWait as e:
-                LOGGER.warning(f"[{self.chat_id}] FloodWait — retrying after {e.value}s")
+                LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] FloodWait — retrying after {e.value}s")
                 USER_FLOOD_LOCKS[f"worker:{cid}"].set_lock(e.value + 1)
                 if e.value >= 10:
                     schedule_log_alert(
@@ -370,12 +370,12 @@ class PlaylistManager:
                     )
                 await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
             except Exception:
-                LOGGER.error(f"[{self.chat_id}] iter_messages error:\n{format_exc()}")
+                LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] iter_messages error:\n{format_exc()}")
                 break
             finally:
                 ClientManager.remove_load(cid)
                 LOGGER.debug(
-                    f"[{self.chat_id}] Released client {cid} | loads={ClientManager.work_loads}"
+                    f"[{format_channel_label(self.chat_id, self.channel_name)}] Released client {cid} | loads={ClientManager.work_loads}"
                 )
 
     @staticmethod
@@ -405,13 +405,13 @@ class PlaylistManager:
                     if len(temp) - last_log >= 200:
                         last_log = len(temp)
                         LOGGER.info(
-                            f"[{self.chat_id}] Scanning playlist... {len(temp)} videos found (latest_id={latest})"
+                            f"[{format_channel_label(self.chat_id, self.channel_name)}] Scanning playlist... {len(temp)} videos found (latest_id={latest})"
                         )
             self.playlist = sorted(set(temp))
             self.latest_id = latest
             self.save()
             LOGGER.info(
-                f"[{self.chat_id}] Playlist build complete — {len(self.playlist)} videos | latest_id={self.latest_id}"
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist build complete — {len(self.playlist)} videos | latest_id={self.latest_id}"
             )
             if emit_alerts:
                 schedule_log_alert(
@@ -486,7 +486,7 @@ class PlaylistManager:
                 self.latest_id = local_latest
                 self.save()
                 LOGGER.info_debug(
-                    f"[{self.chat_id}] Playlist updated — {len(new_ids)} new video(s) added | latest_id={self.latest_id}",
+                    f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist updated — {len(new_ids)} new video(s) added | latest_id={self.latest_id}",
                     chat_id=self.chat_id,
                     added=len(new_ids),
                     latest_id=self.latest_id,
@@ -501,18 +501,6 @@ class PlaylistManager:
                         ],
                         level="INFO",
                         key=f"pl_upd:{self.chat_id}",
-                        cooldown=60.0,
-                    )
-                    schedule_log_alert(
-                        "Playlist Scan Completed",
-                        [
-                            ("Channel", f"{self.channel_name or self.chat_id} ({self.chat_id})"),
-                            ("New Videos", len(new_ids)),
-                            ("Total Videos", len(self.playlist)),
-                            ("Latest ID", self.latest_id),
-                        ],
-                        level="INFO",
-                        key=f"pl_scan:{self.chat_id}",
                         cooldown=60.0,
                     )
             finally:
@@ -541,10 +529,10 @@ class PlaylistManager:
                 json.dump(data, f)
             os.replace(tmp_path, self.save_path)
             LOGGER.debug(
-                f"[{self.chat_id}] Playlist saved — {len(self.playlist)} video(s) → {self.save_path}",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist saved — {len(self.playlist)} video(s) → {self.save_path}",
             )
         except OSError as e:
-            LOGGER.error(f"[{self.chat_id}] Failed to save playlist: {e}")
+            LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to save playlist: {e}")
 
     def load(self) -> bool:
         if not os.path.exists(self.save_path):
@@ -554,7 +542,7 @@ class PlaylistManager:
                 data = json.load(f)
             if data.get("chat_id") != self.chat_id:
                 LOGGER.warning(
-                    f"[{self.chat_id}] chat_id mismatch in saved file — rebuilding playlist."
+                    f"[{format_channel_label(self.chat_id, self.channel_name)}] chat_id mismatch in saved file — rebuilding playlist."
                 )
                 return False
             self.playlist = sorted(data.get("playlist", []))
@@ -571,9 +559,9 @@ class PlaylistManager:
                 else:
                     self.current_index = 0
             LOGGER.debug(
-                f"[{self.chat_id}] Playlist loaded — {len(self.playlist)} video(s) → {self.save_path}",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist loaded — {len(self.playlist)} video(s) → {self.save_path}",
             )
             return True
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
-            LOGGER.error(f"[{self.chat_id}] Failed to load playlist: {e}")
+            LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to load playlist: {e}")
             return False
