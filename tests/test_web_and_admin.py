@@ -55,17 +55,76 @@ class TestWebAndAdmin(unittest.TestCase):
         cors = [m for m in web_server.app.user_middleware if m.cls.__name__ == "CORSMiddleware"]
         self.assertTrue(cors)
         self.assertFalse(cors[0].kwargs.get("allow_credentials", True))
+        sessions = [m for m in web_server.app.user_middleware if m.cls.__name__ == "SessionMiddleware"]
+        self.assertEqual(sessions[0].kwargs.get("max_age"), 8 * 60 * 60)
+        self.assertEqual(sessions[0].kwargs.get("same_site"), "lax")
+        self.assertEqual(sessions[0].kwargs.get("session_cookie"), "tgstream_admin")
+        self.assertEqual(sessions[0].kwargs.get("https_only"), Telegram.ADMIN_COOKIE_SECURE)
+
+    def test_web_server_rejects_weak_admin_credentials(self):
+        with (
+            patch.object(Telegram, "ADMIN_USING_DEFAULT_CREDS", True),
+            patch.object(Telegram, "ADMIN_PASSWORD", "a-strong-password"),
+            self.assertRaises(RuntimeError),
+        ):
+            web_server._validate_admin_credentials()
+
+        with (
+            patch.object(Telegram, "ADMIN_USING_DEFAULT_CREDS", False),
+            patch.object(Telegram, "ADMIN_PASSWORD", "short-pass"),
+            self.assertRaises(RuntimeError),
+        ):
+            web_server._validate_admin_credentials()
+
+        with (
+            patch.object(Telegram, "ADMIN_USERNAME", " "),
+            patch.object(Telegram, "ADMIN_USING_DEFAULT_CREDS", False),
+            patch.object(Telegram, "ADMIN_PASSWORD", "a-strong-password"),
+            self.assertRaises(RuntimeError),
+        ):
+            web_server._validate_admin_credentials()
+
+        with (
+            patch.object(Telegram, "ADMIN_USING_DEFAULT_CREDS", False),
+            patch.object(Telegram, "ADMIN_PASSWORD", "a-strong-password"),
+        ):
+            web_server._validate_admin_credentials()
+
+    def test_web_server_logs_invalid_credentials_without_raising(self):
+        with (
+            patch.object(Telegram, "ADMIN_USING_DEFAULT_CREDS", True),
+            patch.object(Telegram, "ADMIN_PASSWORD", "a-strong-password"),
+            self.assertLogs(web_server.LOGGER.name, level="ERROR") as logs,
+        ):
+            asyncio.run(web_server.start_web_server())
+
+        self.assertIn("Web server startup skipped", logs.output[0])
+        self.assertIn("Admin web credentials are unsafe", logs.output[0])
 
     def test_templates_assets_and_js_syntax(self):
         node = shutil.which("node") or r"C:\Program Files\nodejs\node.EXE"
         if not os.path.exists(node):
             self.skipTest("node executable not available for JS check")
 
-        for url in ("/", "/hls", "/admin", "/assets/theme.css", "/assets/common.js"):
+        for url in (
+            "/",
+            "/hls",
+            "/admin",
+            "/assets/theme.css",
+            "/assets/studio.css",
+            "/assets/common.js",
+        ):
             with urllib.request.urlopen(self.base + url) as r:
                 self.assertEqual(r.status, 200)
                 body = r.read().decode("utf-8")
                 self.assertNotRegex(body, r"__[A-Z0-9_]+__")
+                if url in ("/", "/hls", "/admin"):
+                    self.assertNotIn("cdn.tailwindcss.com", body)
+                    self.assertNotIn("fonts.googleapis.com", body)
+                if url == "/assets/studio.css":
+                    self.assertIn("@media (max-width: 640px)", body)
+                    self.assertIn("font-size: 16px", body)
+                    self.assertIn("prefers-reduced-motion", body)
                 if url in ("/", "/hls"):
                     self.assertIn("Live HLS Studio Player", body)
                     self.assertIn("chLogoCache", body)
@@ -139,6 +198,11 @@ class TestWebAndAdmin(unittest.TestCase):
             opener.open(self.base + "/api/admin/overview")
         self.assertEqual(ctx.exception.code, 401)
 
+        for path in ("/api/v1/admin/overview", "/api/v1/admin/status", "/status"):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                opener.open(self.base + path)
+            self.assertEqual(ctx.exception.code, 401)
+
         # Trigger rate-limit after 5 failed attempts
         for _ in range(5):
             req = urllib.request.Request(
@@ -203,6 +267,38 @@ class TestWebAndAdmin(unittest.TestCase):
         with opener.open(self.base + "/api/admin/overview") as r:
             ov = json.loads(r.read().decode("utf-8"))
             self.assertIn("system", ov)
+
+        with opener.open(self.base + "/api/v1") as r:
+            api_index = json.loads(r.read().decode("utf-8"))
+            self.assertEqual(api_index["version"], "v1")
+            self.assertEqual(api_index["resources"]["streams"], "/api/v1/streams")
+
+        with opener.open(self.base + "/api/v1/health") as r:
+            self.assertEqual(json.loads(r.read().decode("utf-8"))["status"], "ok")
+
+        with opener.open(self.base + "/health") as r:
+            self.assertIn("workloads", json.loads(r.read().decode("utf-8")))
+
+        with opener.open(self.base + "/openapi.json") as r:
+            openapi = json.loads(r.read().decode("utf-8"))
+            paths = openapi["paths"]
+            self.assertIn("/api/v1/streams", paths)
+            self.assertIn("/api/v1/admin/overview", paths)
+            self.assertNotIn("/api/streams", paths)
+            self.assertTrue(paths["/api/v1/admin/overview"]["get"].get("security"))
+            self.assertIn(
+                "APIKeyCookie",
+                openapi["components"]["securitySchemes"],
+            )
+
+        with opener.open(self.base + "/api/v1/admin/overview") as r:
+            self.assertEqual(r.status, 200)
+
+        with opener.open(self.base + "/api/v1/admin/status") as r:
+            self.assertEqual(r.status, 200)
+
+        with opener.open(self.base + "/status") as r:
+            self.assertEqual(r.status, 200)
 
         req_logout = urllib.request.Request(self.base + "/api/admin/logout", method="POST", data=b"")
         with opener.open(req_logout) as r:
@@ -333,6 +429,7 @@ class TestWebAndAdmin(unittest.TestCase):
                     cid, msg_id=10, position="50%", _="admin"
                 )
                 self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers.get("cache-control"), "private, no-store")
                 self.assertEqual(preview_calls[-1]["seek_seconds"], 150.0)
 
                 with self.assertRaises(admin_web.HTTPException) as ctx:
@@ -343,6 +440,178 @@ class TestWebAndAdmin(unittest.TestCase):
                 self.assertEqual(len(preview_calls), 1)
 
         asyncio.run(run())
+
+    def test_admin_message_preview_returns_document_metadata_pending(self):
+        cid = -100556
+        msg_id = 42
+        client = object()
+        message = SimpleNamespace(
+            document=SimpleNamespace(
+                file_name="document-video.mp4",
+                file_size=4096,
+                mime_type="video/mp4",
+            ),
+            video=None,
+            photo=None,
+            caption="",
+        )
+        probe_calls = []
+
+        async def fetch_message(_cid, _msg_id):
+            return message, client
+
+        async def probe_metadata(probe_client, probe_cid, probe_msg_id):
+            probe_calls.append((probe_client, probe_cid, probe_msg_id))
+            return {"duration": 120.5, "width": 1280, "height": 720}
+
+        async def run():
+            with (
+                patch.object(admin_web, "_get_pm", lambda _cid: SimpleNamespace(playlist=[msg_id])),
+                patch.object(admin_web, "_fetch_admin_channel_message", fetch_message),
+                patch.object(admin_web, "probe_video_metadata", probe_metadata),
+            ):
+                response = await admin_web.admin_channel_message_preview(
+                    cid, msg_id, "admin"
+                )
+            return json.loads(response.body.decode("utf-8"))
+
+        result = asyncio.run(run())
+        self.assertEqual(result["duration"], 0)
+        self.assertTrue(result["metadata_pending"])
+        self.assertTrue(result["has_thumb"])
+        self.assertEqual(
+            result["thumb_url"],
+            f"/api/v1/admin/channel/{cid}/message/{msg_id}/thumb",
+        )
+        self.assertEqual(result["file_name"], "document-video.mp4")
+        self.assertEqual(probe_calls, [])
+
+    def test_admin_document_video_metadata_is_probed_and_alerted(self):
+        cid = -100556
+        msg_id = 42
+        client = object()
+        message = SimpleNamespace(
+            document=SimpleNamespace(
+                file_name="document-video.mp4",
+                duration=0,
+                width=0,
+                height=0,
+                mime_type="video/mp4",
+            ),
+            video=None,
+        )
+        alert_calls = []
+
+        async def fetch_message(_cid, _msg_id):
+            return message, client
+
+        async def probe_metadata(probe_client, probe_cid, probe_msg_id):
+            self.assertIs(probe_client, client)
+            self.assertEqual((probe_cid, probe_msg_id), (cid, msg_id))
+            return {"duration": 120.5, "width": 1280, "height": 720}
+
+        def capture_alert(*args, **kwargs):
+            alert_calls.append((args, kwargs))
+
+        async def run():
+            with (
+                patch.object(admin_web, "_get_pm", lambda _cid: SimpleNamespace(playlist=[msg_id])),
+                patch.object(admin_web, "_fetch_admin_channel_message", fetch_message),
+                patch.object(admin_web, "probe_video_metadata", probe_metadata),
+                patch.object(admin_web, "schedule_log_alert", capture_alert),
+            ):
+                response = await admin_web.admin_channel_message_metadata(
+                    cid, msg_id, "admin"
+                )
+            return json.loads(response.body.decode("utf-8"))
+
+        result = asyncio.run(run())
+        self.assertEqual(result["duration"], 120)
+        self.assertEqual(result["width"], 1280)
+        self.assertEqual(result["height"], 720)
+        self.assertEqual(result["metadata_warning"], "")
+        self.assertEqual(len(alert_calls), 1)
+        alert_args, alert_kwargs = alert_calls[0]
+        self.assertEqual(alert_args[0], "Document Video Preview Used")
+        self.assertEqual(alert_kwargs["level"], "INFO")
+        self.assertEqual(alert_kwargs["key"], f"document_video_preview:{cid}:{msg_id}")
+        self.assertEqual(alert_kwargs["cooldown"], 600.0)
+        self.assertIn(("Outcome", "Complete"), alert_args[1])
+        self.assertIn(("Resolution", "1280×720"), alert_args[1])
+
+    def test_admin_document_video_thumb_falls_back_to_extracted_frame(self):
+        cid = -100556
+        msg_id = 42
+        client = object()
+        message = SimpleNamespace(
+            document=SimpleNamespace(mime_type="video/mp4", thumbs=None),
+            video=None,
+            photo=None,
+        )
+        extracted = []
+
+        async def fetch_message(_cid, _msg_id):
+            return message, client
+
+        async def extract_preview(**kwargs):
+            extracted.append(kwargs)
+            return os.path.abspath(__file__)
+
+        async def run():
+            with (
+                patch.object(admin_web, "_get_pm", lambda _cid: SimpleNamespace()),
+                patch.object(admin_web, "_fetch_admin_channel_message", fetch_message),
+                patch.object(admin_web, "extract_seek_preview", extract_preview),
+            ):
+                return await admin_web.admin_channel_message_thumb(cid, msg_id, "admin")
+
+        response = asyncio.run(run())
+        self.assertEqual(response.path, os.path.abspath(__file__))
+        self.assertEqual(response.media_type, "image/jpeg")
+        self.assertEqual(extracted[0]["client"], client)
+        self.assertEqual(extracted[0]["seek_seconds"], 0)
+
+    def test_admin_document_metadata_failure_alert_includes_reason(self):
+        cid = -100556
+        msg_id = 42
+        message = SimpleNamespace(
+            document=SimpleNamespace(
+                file_name="broken-video.mp4",
+                duration=0,
+                width=0,
+                height=0,
+                mime_type="video/mp4",
+            ),
+            video=None,
+        )
+        alert_calls = []
+
+        async def fetch_message(_cid, _msg_id):
+            return message, object()
+
+        async def probe_metadata(*_args):
+            raise RuntimeError("ffprobe could not parse stream")
+
+        def capture_alert(*args, **kwargs):
+            alert_calls.append((args, kwargs))
+
+        async def run():
+            with (
+                patch.object(admin_web, "_get_pm", lambda _cid: SimpleNamespace(playlist=[msg_id])),
+                patch.object(admin_web, "_fetch_admin_channel_message", fetch_message),
+                patch.object(admin_web, "probe_video_metadata", probe_metadata),
+                patch.object(admin_web, "schedule_log_alert", capture_alert),
+            ):
+                with self.assertRaises(admin_web.HTTPException) as ctx:
+                    await admin_web.admin_channel_message_metadata(cid, msg_id, "admin")
+            return ctx.exception
+
+        error = asyncio.run(run())
+        self.assertEqual(error.status_code, 503)
+        alert_args, alert_kwargs = alert_calls[0]
+        self.assertEqual(alert_kwargs["level"], "WARNING")
+        self.assertIn(("Outcome", "Unavailable"), alert_args[1])
+        self.assertIn(("Reason", "ffprobe could not parse stream"), alert_args[1])
 
     def test_admin_seek_preview_rejects_removed_channel(self):
         class _FakeCtrl:

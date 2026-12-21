@@ -153,7 +153,7 @@
       },
     ])
   );
-  const DEFAULT_THEME = "amoled_midnight";
+  const DEFAULT_THEME = "graphite_amber";
   const LEGACY_THEME_MAP = {
     dark: "classic_dark",
     light: "minimal_white",

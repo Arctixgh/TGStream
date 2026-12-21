@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import (
     HTMLResponse,
@@ -21,7 +21,11 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from tgstream import __title__, __version__
 from tgstream.config import Telegram
-from tgstream.helpers.admin_web import admin_router
+from tgstream.helpers.admin_web import (
+    admin_router,
+    admin_ui_router,
+    require_admin,
+)
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
 from tgstream.content import ERROR_MESSAGES, LOG_MESSAGES
@@ -96,12 +100,19 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title=f"{__title__} Web Server",
-    description="Lightweight web server for tgStream with status APIs and HLS media streaming support.",
+    description="TG Stream's versioned streaming and authenticated administration API.",
     version=__version__,
     lifespan=lifespan,
 )
 
-app.add_middleware(SessionMiddleware, secret_key=Telegram.ADMIN_SESSION_SECRET)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=Telegram.ADMIN_SESSION_SECRET,
+    session_cookie="tgstream_admin",
+    max_age=8 * 60 * 60,
+    same_site="lax",
+    https_only=Telegram.ADMIN_COOKIE_SECURE,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -109,7 +120,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(admin_router)
+app.include_router(admin_router, prefix="/api", include_in_schema=False)
+app.include_router(admin_router, prefix="/api/v1")
+app.include_router(admin_ui_router)
+
+public_api_router = APIRouter(tags=["Public API"])
+
+
+@app.get("/api/v1", tags=["API"], summary="Discover version 1 API resources")
+async def api_v1_index():
+    return {
+        "version": "v1",
+        "application": __title__,
+        "application_version": __version__,
+        "openapi": app.openapi_url,
+        "docs": app.docs_url,
+        "resources": {
+            "health": "/api/v1/health",
+            "streams": "/api/v1/streams",
+            "admin_overview": "/api/v1/admin/overview",
+            "admin_status": "/api/v1/admin/status",
+        },
+    }
 
 
 os.makedirs(HLS_PATH, exist_ok=True)
@@ -249,7 +281,7 @@ def _collect_streams_payload() -> dict:
             "state": state,
             "hls_ready": hls_ready,
             "hls_url": f"/hls/{cid}/index.m3u8",
-            "logo_url": f"/api/channel/{cid}/logo",
+            "logo_url": f"/api/v1/channel/{cid}/logo",
             "track_index": (player.get("current_index", 0) + 1) if player.get("playlist_size") else 0,
             "playlist_size": player.get("playlist_size", 0),
             "msg_id": stream.get("msg_id") or player.get("current_id"),
@@ -302,7 +334,7 @@ def _collect_streams_payload() -> dict:
     }
 
 
-@app.get("/api/streams")
+@public_api_router.get("/streams")
 async def api_streams():
     return JSONResponse(_collect_streams_payload())
 
@@ -380,7 +412,7 @@ async def hls_files(cid: str, file_name: str):
     return Response(content=data, media_type="application/octet-stream")
 
 
-@app.get("/api/channel/{cid}/logo")
+@public_api_router.get("/channel/{cid}/logo")
 async def channel_logo(cid: int):
     from tgstream import controller
 
@@ -398,26 +430,36 @@ async def channel_logo(cid: int):
     )
 
 
-@app.get("/health")
+@public_api_router.get("/health", summary="Check service liveness")
+@app.get("/health", include_in_schema=False)
 async def health():
     from tgstream import controller
 
     return {
+        "status": "ok",
         "clients": len(ClientManager.multi_clients),
         "workloads": ClientManager.work_loads,
         "playlists": len(controller.playlist_managers),
     }
 
 
-@app.get("/status")
-async def status():
+def _collect_status_payload() -> dict:
     from tgstream import controller
 
-    return JSONResponse({
+    return {
         "clients": len(ClientManager.multi_clients),
         "dc_map": ClientManager.client_dc_map,
         "playlist_managers": list(controller.playlist_managers.keys()),
-    })
+    }
+
+
+@app.get("/status", include_in_schema=False)
+async def status(_: str = Depends(require_admin)):
+    return JSONResponse(_collect_status_payload())
+
+
+app.include_router(public_api_router, prefix="/api", include_in_schema=False)
+app.include_router(public_api_router, prefix="/api/v1")
 
 
 class _NoSignalServer(uvicorn.Server):
@@ -437,14 +479,27 @@ def _can_bind_port(port: int, host: str = "0.0.0.0"):
             return False, exc
 
 
+def _validate_admin_credentials() -> None:
+    if (
+        not Telegram.ADMIN_USERNAME.strip()
+        or Telegram.ADMIN_USING_DEFAULT_CREDS
+        or len(Telegram.ADMIN_PASSWORD) < 12
+    ):
+        raise RuntimeError(
+            "Admin web credentials are unsafe. Set a non-empty username, avoid the "
+            "default admin/admin pair, and use a password of at least 12 characters "
+            "before starting the web server."
+        )
+
+
 async def start_web_server():
     global _server, _server_task, ACTIVE_PORT
+    try:
+        _validate_admin_credentials()
+    except RuntimeError as exc:
+        LOGGER.error(f"Web server startup skipped: {exc}")
+        return
     _server_task = asyncio.current_task()
-    if Telegram.ADMIN_USING_DEFAULT_CREDS:
-        LOGGER.warning(
-            "Admin Console is using default credentials (admin/admin). "
-            "Set ADMIN_USERNAME and ADMIN_PASSWORD in .env for production use."
-        )
 
     candidates = []
     for p in (Telegram.PORT, 8000, 8081, 8082, 8888):

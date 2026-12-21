@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="amoled_midnight">
+<html lang="en" data-theme="graphite_amber">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#0E0F12" />
   <title>__APP_TITLE__ • Live HLS Studio Player</title>
   <script>
     (() => {
@@ -22,25 +22,6 @@
         }
       } catch (_) {}
     })();
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
-  <script>
-    if (window.tailwind) {
-      tailwind.config = {
-        corePlugins: { preflight: false },
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['"Space Grotesk"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-            },
-          },
-        },
-      };
-    }
   </script>
   <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VER__" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
@@ -289,6 +270,7 @@
       input, select { font-size: 16px; }
     }
   </style>
+  <link rel="stylesheet" href="/assets/studio.css?v=__ASSET_VER__" />
 </head>
 <body>
   <header class="navbar">
@@ -319,6 +301,15 @@
   </header>
 
   <div class="wrap">
+    <section class="page-heading" aria-labelledby="page-title">
+      <div>
+        <div class="eyebrow">TG STREAM / LIVE OPERATIONS</div>
+        <h2 id="page-title">Channel monitor</h2>
+        <p>Browse active broadcasts and open a live stream. Status refreshes every three seconds.</p>
+      </div>
+      <span class="badge live"><span class="dot"></span> LIVE MONITOR</span>
+    </section>
+
     <section class="lan-banner" id="lan-banner">
       <div class="lan-info">
         <span class="lan-label">🌐 Same-Network LAN</span>
@@ -683,7 +674,7 @@
 
     async function fetchStreams(force = false) {
       try {
-        const res = await fetch("/api/streams", { cache: "no-store" });
+        const res = await fetch("/api/v1/streams", { cache: "no-store" });
         if (res.ok) render(await res.json(), force);
       } catch (e) {}
     }

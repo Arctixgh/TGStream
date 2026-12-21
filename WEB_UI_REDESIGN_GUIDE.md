@@ -1,6 +1,6 @@
 # 🎨 TG Stream Web UI/UX Redesign Guide (AI Handoff Specification)
 
-Give this document to any AI coding assistant when you want to **redesign the entire TG Stream Web UI/UX** (HTML, CSS, Tailwind, or vanilla JS) without breaking backend APIs, theme switching, mobile responsiveness, or automated tests.
+Use this document when changing TG Stream's web UI without breaking its versioned API, theme switching, mobile layouts, or automated tests.
 
 ---
 
@@ -10,13 +10,14 @@ All frontend files live in `tgstream/web/` and are loaded by FastAPI via `tgstre
 
 | File | Route(s) | Purpose |
 |---|---|---|
-| `tgstream/web/theme.css` | `GET /assets/theme.css` | Shared CSS design tokens (`:root`), buttons, inputs, status badges, progress bars, modals, toast, and the 54-theme popover styles |
+| `tgstream/web/theme.css` | `GET /assets/theme.css` | Shared theme tokens, base controls, status badges, progress bars, modal, toast, and theme-picker styles |
+| `tgstream/web/studio.css` | `GET /assets/studio.css` | Responsive broadcast-console presentation shared by the player, login, and admin pages |
 | `tgstream/web/common.js` | `GET /assets/common.js` | All 54 theme definitions (`THEMES`), instant boot-flash prevention (`tgstream_theme_boot`), theme picker popover, formatting helpers (`fmtBytes`, `fmtDuration`, `fmtEndsText`), toast, and HTTP-safe clipboard copy (`window.TgUI`) |
 | `tgstream/web/hls.html` | `GET /`, `GET /hls` | Public **Live HLS Studio Player** (`hls.js` video player, LAN banner, search/state filters, channel broadcast cards) |
-| `tgstream/web/admin_login.html` | `GET /admin` *(unauthenticated)* | Admin login screen (`/api/admin/login`) |
+| `tgstream/web/admin_login.html` | `GET /admin` *(unauthenticated)* | Admin login screen (`/api/v1/admin/login`) |
 | `tgstream/web/admin_console.html` | `GET /admin` *(authenticated)* | 5-tab **Admin Console** (`Channels`, `Playlists`, `Workers`, `Logs`, `Setup`), Jump Browser modal, Seek controls, and Setup wizard |
 
-> **Important Cache Behavior**: `load_template()` uses `@lru_cache(maxsize=8)` in Python, so restart the server after editing HTML files. `get_asset_version()` automatically computes a cache-busting query string (`?v=__ASSET_VER__`) from the modification times of `theme.css` and `common.js`.
+> **Important Cache Behavior**: `load_template()` uses `@lru_cache(maxsize=8)` in Python, so restart the server after editing HTML files. `get_asset_version()` computes a cache-busting query string (`?v=__ASSET_VER__`) from `theme.css`, `studio.css`, and `common.js`.
 
 ---
 
@@ -41,21 +42,15 @@ The Python backend injects these exact placeholders via `.replace(...)` before s
 
 ---
 
-## 3. Fonts, Tailwind & 54-Theme System
+## 3. Visual System & 54-Theme Support
 
-### Typography & Tailwind
-All three HTML templates load:
-```html
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-<script src="https://cdn.tailwindcss.com/3.4.16"></script>
-```
-`tailwind.config` sets `corePlugins: { preflight: false }` so custom CSS resets in `theme.css` are not overridden.
+The interface uses a restrained graphite-and-amber broadcast-control-room direction, native system fonts, and no runtime Tailwind or web-font CDN dependency. `graphite_amber` is the default; all other theme presets remain selectable.
 
 ### Zero-Flash Boot Script
 Keep the tiny inline `<script>` in `<head>` (reading `localStorage.getItem("tgstream_theme_boot")`) before stylesheets load so switching pages never flashes the wrong theme.
 
 ### Required CSS Custom Properties (`theme.css` + `common.js`)
-`common.js` dynamically writes theme colors onto `document.documentElement.style` for all **54 themes** (17 Dark/AMOLED, 22 Deep/Soft Dark, 15 Light/Soft Light; default `amoled_midnight`). Your CSS **must** consume these variables instead of hardcoded colors:
+`common.js` dynamically writes theme colors onto `document.documentElement.style` for all **54 themes** (17 Dark/AMOLED, 22 Deep/Soft Dark, 15 Light/Soft Light; default `graphite_amber`). Your CSS **must** consume these variables instead of hardcoded colors:
 - **Backgrounds & Surfaces**: `--bg`, `--bg-2`, `--surface`, `--surface-solid`, `--surface-glass`, `--surface-2`, `--surface-3`, `--surface-subtle`, `--topbar-bg`, `--backdrop-bg`, `--media-bg`
 - **Text**: `--text`, `--text-soft`, `--muted`, `--dim`, `--on-accent`
 - **Accents & Status**: `--emerald` (primary accent), `--cyan` (secondary accent), `--amber` (warning/paused), `--rose` (danger/error), `--accent-grad`, `--accent-grad-h`, `--accent-grad-v`, `--accent-soft`, `--accent-soft-2`, `--accent-border`, `--accent-glow`, `--focus-ring`, `--success`, `--success-bg`, `--success-text`, `--danger-text`
@@ -73,58 +68,62 @@ Exposed globally on `window.TgUI`:
 
 ## 4. Complete Backend API Contract
 
+The FastAPI application publishes `/api/v1` as its canonical JSON API. `GET /api/v1` provides discovery metadata, and `/docs` plus `/openapi.json` describe the versioned routes. Existing `/api/*` paths remain backwards-compatible aliases and are excluded from the schema.
+
 ### Public Endpoints (`web_server.py`)
 | Method & Path | Purpose | Key Response Fields |
 |---|---|---|
-| `GET /api/streams` | Polled every `3s` by `hls.html` | `title`, `version`, `local_base`, `network_base`, `workers`, `total_load`, `channels[]` (`cid`, `channel_name`, `logo_url`, `state`, `hls_url`, `hls_ready`, `file_name`, `track_index`, `playlist_size`, `progress`, `bytes_sent`, `file_size`, `speed_bps`, `client_index`, `duration_sec`, `elapsed_sec`, `remaining_sec`, `ends_at_ts`) |
-| `GET /api/channel/{cid}/logo` | Channel avatar JPEG (`404` if none) | Image bytes (`image/jpeg`) |
+| `GET /api/v1/health` | Liveness status and aggregate counts | `status`, `clients`, `playlists` |
+| `GET /api/v1/streams` | Polled every `3s` by `hls.html` | `title`, `version`, `local_base`, `network_base`, `workers`, `total_load`, `channels[]` (`cid`, `channel_name`, `logo_url`, `state`, `hls_url`, `hls_ready`, `file_name`, `track_index`, `playlist_size`, `progress`, `bytes_sent`, `file_size`, `speed_bps`, `client_index`, `duration_sec`, `elapsed_sec`, `remaining_sec`, `ends_at_ts`) |
+| `GET /api/v1/channel/{cid}/logo` | Channel avatar JPEG (`404` if none) | Image bytes (`image/jpeg`) |
 | `GET /hls/{cid}/index.m3u8` | Live HLS playlist for `hls.js` / VLC / MPV | `application/vnd.apple.mpegurl` |
 
 ### Admin Auth & Overview (`admin_web.py`)
-All `/api/admin/*` routes (except `/api/admin/login`) require the signed session cookie (`401` redirects to `/admin`).
+All `/api/v1/admin/*` routes except login and logout require a valid signed admin session (`401` JSON response), declared as cookie authentication in OpenAPI. Sessions use the `tgstream_admin` cookie, `SameSite=Lax`, and expire after eight hours. Set `ADMIN_COOKIE_SECURE=true` behind HTTPS. Login is rate-limited to five failed attempts in five minutes, followed by a five-minute lockout; the web server rejects the default `admin/admin` pair and passwords shorter than 12 characters.
 
 | Method & Path | Payload / Query | Purpose |
 |---|---|---|
-| `POST /api/admin/login` | `{ username, password }` | Sets session cookie (`429` + `Retry-After` on rate limit) |
-| `POST /api/admin/logout` | — | Clears session cookie |
-| `GET /api/admin/overview` | — | Returns `{ system, workers[], channels[] }` (polled every `3s`) |
+| `POST /api/v1/admin/login` | `{ username, password }` | Sets session cookie (`429` + `Retry-After` on rate limit) |
+| `POST /api/v1/admin/logout` | — | Clears session cookie |
+| `GET /api/v1/admin/overview` | — | Returns `{ system, workers[], channels[] }` (polled every `3s`) |
+| `GET /api/v1/admin/status` | — | Internal client/DC and playlist diagnostics |
 
 ### Channel & Playback Controls (`admin_web.py`)
 | Method & Path | Payload / Query | Purpose |
 |---|---|---|
-| `POST /api/admin/channels/add` | `{ cid, start_now: true }` | Add & start a channel |
-| `DELETE /api/admin/channel/{cid}` | — | Stop & remove channel persistently |
-| `POST /api/admin/streams/{action}` | `action` in `start_all`, `stop_all`, `pause_all`, `resume_all`, `restart_all` | Global stream actions |
-| `POST /api/admin/channel/{cid}/stream/{action}` | `action` in `start`, `stop`, `pause`, `resume`, `next`, `prev`, `skip`, `restart`, `reset` | Per-channel stream actions |
-| `POST /api/admin/channel/{cid}/jump` | `{ msg_id, start_at?, position?, duration_sec? }` | Jump to `msg_id`, optionally starting at `mm:ss`, `90s`, or `50%` |
-| `POST /api/admin/channel/{cid}/seek` | `{ position?, seconds?, delta? }` | Seek active track (`05:30`, `+30s`, `-30s`, `50%`) |
-| `POST /api/admin/channel_access/refresh` | — | Re-check Main, Helper & Worker bot membership |
+| `POST /api/v1/admin/channels/add` | `{ cid, start_now: true }` | Add & start a channel |
+| `DELETE /api/v1/admin/channel/{cid}` | — | Stop & remove channel persistently |
+| `POST /api/v1/admin/streams/{action}` | `action` in `start_all`, `stop_all`, `pause_all`, `resume_all`, `restart_all` | Global stream actions |
+| `POST /api/v1/admin/channel/{cid}/stream/{action}` | `action` in `start`, `stop`, `pause`, `resume`, `next`, `prev`, `skip`, `restart`, `reset` | Per-channel stream actions |
+| `POST /api/v1/admin/channel/{cid}/jump` | `{ msg_id, start_at?, position?, duration_sec? }` | Jump to `msg_id`, optionally starting at `mm:ss`, `90s`, or `50%` |
+| `POST /api/v1/admin/channel/{cid}/seek` | `{ position?, seconds?, delta? }` | Seek active track (`05:30`, `+30s`, `-30s`, `50%`) |
+| `POST /api/v1/admin/channel_access/refresh` | — | Re-check Main, Helper & Worker bot membership |
 
 ### Playlists, Jump Browser & Cover Previews (`admin_web.py`)
 | Method & Path | Payload / Query | Purpose |
 |---|---|---|
-| `POST /api/admin/channel/{cid}/playlist/{action}` | `action` in `start`, `stop`, `pause`, `resume`, `scan`, `restart`, `clear` | Playlist scanner controls |
-| `GET /api/admin/channel/{cid}/playlist/items` | `?offset=0&limit=60&q=` (`q` supports Msg ID or `#track`) | Returns `{ cid, channel_name, current_index, total, full_total, offset, ranges[], items[] }` |
-| `DELETE /api/admin/channel/{cid}/playlist/{msg_id}` | — | Remove single track from playlist |
-| `GET /api/admin/channel/{cid}/message/{msg_id}/preview` | — | Metadata + `has_thumb`, `thumb_url`, `duration`, `file_size`, `resolution`, `mime_type`, `caption`, `in_playlist` |
-| `GET /api/admin/channel/{cid}/message/{msg_id}/thumb` | — | In-memory video cover / thumbnail JPEG (`404` if none) |
+| `POST /api/v1/admin/channel/{cid}/playlist/{action}` | `action` in `start`, `stop`, `pause`, `resume`, `scan`, `restart`, `clear` | Playlist scanner controls |
+| `GET /api/v1/admin/channel/{cid}/playlist/items` | `?offset=0&limit=60&q=` (`q` supports Msg ID or `#track`) | Returns `{ cid, channel_name, current_index, total, full_total, offset, ranges[], items[] }` |
+| `DELETE /api/v1/admin/channel/{cid}/playlist/{msg_id}` | — | Remove single track from playlist |
+| `GET /api/v1/admin/channel/{cid}/message/{msg_id}/preview` | — | Metadata + `has_thumb`, `thumb_url`, `duration`, `file_size`, `resolution`, `mime_type`, `caption`, `in_playlist` |
+| `GET /api/v1/admin/channel/{cid}/message/{msg_id}/thumb` | — | In-memory video cover / thumbnail JPEG (`404` if none) |
 
 ### Logs & Interactive Channel/Worker Setup (`admin_web.py`)
 | Method & Path | Payload / Query | Purpose |
 |---|---|---|
-| `GET /api/admin/logs` | `?mode=all\|err&page=0&per_page=50` | Paginated `log.txt` tail + error/warning counts |
-| `GET /api/admin/logs/download` | — | Download `log.txt` |
-| `GET /api/admin/channel_setup/state` | — | Returns user session status, `.env` session availability, QR login state, and configured worker bots |
-| `POST /api/admin/user_session/connect` | `{ session_string, use_env }` | Connect user session on demand |
-| `POST /api/admin/user_session/disconnect` | — | Disconnect shared user session |
-| `POST /api/admin/user_session/qr/start` | — | Start QR login (`qr_id`, `svg`, `expires_in`) |
-| `GET /api/admin/user_session/qr/poll` | `?qr_id=...` | Poll QR status (`waiting`, `need_password`, `authorized`, `expired`) |
-| `POST /api/admin/user_session/qr/password` | `{ qr_id, password }` | Submit Telegram 2FA password |
-| `POST /api/admin/user_session/qr/cancel` | — | Cancel active QR login |
-| `GET /api/admin/user_session/channels` | — | List creator/admin channels (`GetDialogs`) |
-| `POST /api/admin/user_session/create_channel` | `{ title, description, channel_type, visibility, username }` | Create Channel or Supergroup |
-| `POST /api/admin/user_session/resolve_bots` | `{ tokens: [...] }` | Validate custom bot tokens via Telegram `getMe` |
-| `POST /api/admin/user_session/add_workers` | `{ chat_id, selected_bots, custom_tokens, privileges, register_in_stream, notify_user }` | Promote bots as channel admins & optionally start stream |
+| `GET /api/v1/admin/logs` | `?mode=all\|err&page=0&per_page=50` | Paginated `log.txt` tail + error/warning counts |
+| `GET /api/v1/admin/logs/download` | — | Download `log.txt` |
+| `GET /api/v1/admin/channel_setup/state` | — | Returns user session status, `.env` session availability, QR login state, and configured worker bots |
+| `POST /api/v1/admin/user_session/connect` | `{ session_string, use_env }` | Connect user session on demand |
+| `POST /api/v1/admin/user_session/disconnect` | — | Disconnect shared user session |
+| `POST /api/v1/admin/user_session/qr/start` | — | Start QR login (`qr_id`, `svg`, `expires_in`) |
+| `GET /api/v1/admin/user_session/qr/poll` | `?qr_id=...` | Poll QR status (`waiting`, `need_password`, `authorized`, `expired`) |
+| `POST /api/v1/admin/user_session/qr/password` | `{ qr_id, password }` | Submit Telegram 2FA password |
+| `POST /api/v1/admin/user_session/qr/cancel` | — | Cancel active QR login |
+| `GET /api/v1/admin/user_session/channels` | — | List creator/admin channels (`GetDialogs`) |
+| `POST /api/v1/admin/user_session/create_channel` | `{ title, description, channel_type, visibility, username }` | Create Channel or Supergroup |
+| `POST /api/v1/admin/user_session/resolve_bots` | `{ tokens: [...] }` | Validate custom bot tokens via Telegram `getMe` |
+| `POST /api/v1/admin/user_session/add_workers` | `{ chat_id, selected_bots, custom_tokens, privileges, register_in_stream, notify_user }` | Promote bots as channel admins & optionally start stream |
 
 ---
 
@@ -154,7 +153,7 @@ After any UI redesign, run:
 .\myenv\Scripts\python.exe -m compileall -q tgstream tests
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-All 52 tests (including `test_templates_assets_and_js_syntax`, `test_auth_login_rate_limit_and_logout`, and `test_admin_browser_message_preview_and_in_memory_thumb`) must pass.
+The full test suite must pass, including `test_templates_assets_and_js_syntax`, `test_auth_login_rate_limit_and_logout`, and `test_admin_browser_message_preview_and_in_memory_thumb`.
 
 ---
 
@@ -168,4 +167,4 @@ Copy and paste this prompt when asking another AI to redesign your Web UI:
 > 1. Read `WEB_UI_REDESIGN_GUIDE.md` first and follow every API route, placeholder (`__APP_TITLE__`, `__APP_VERSION__`, `__ASSET_VER__`, etc.), CSS variable, `window.TgUI` helper, and test marker listed there.
 > 2. Keep all 54 themes in `tgstream/web/common.js` working via CSS variables (no hardcoded hex backgrounds/text that break light or dark themes).
 > 3. Preserve all features: `hls.js` player + audio track switcher + LAN banner, Admin login + 2FA QR setup wizard, Jump Browser with 10k+ range drill-down + cover preview + Start-At input, smooth draggable seek bar with `15s` cooldown + Seek Confirm toggle, Playlists Studio with range drawer + 3s auto-refresh, Workers matrix, and Live Logs.
-> 4. Run `.\myenv\Scripts\python.exe -m unittest discover -s tests -v` after editing and ensure all 52 tests (including `node --check`) pass.
+> 4. Run `.\myenv\Scripts\python.exe -m unittest discover -s tests -v` after editing and ensure the full suite (including `node --check`) passes.

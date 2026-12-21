@@ -678,7 +678,7 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 self.assertEqual(pdata["duration"], 3661)
                 self.assertEqual(pdata["width"], 1920)
                 self.assertTrue(pdata["has_thumb"])
-                self.assertEqual(pdata["thumb_url"], f"/api/admin/channel/{cid}/message/{target_mid}/thumb")
+                self.assertEqual(pdata["thumb_url"], f"/api/v1/admin/channel/{cid}/message/{target_mid}/thumb")
 
             with opener.open(f"{base}/api/admin/channel/{cid}/message/{target_mid}/thumb") as r:
                 self.assertEqual(r.status, 200)
@@ -853,11 +853,11 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                     self.assertEqual(ov["channels"][0]["logo_url"], f"/api/channel/{cid}/logo")
                     st = ov["channels"][0]["stream"]
                     self.assertEqual(st["msg_id"], playlist[0])
-                    self.assertEqual(st["thumb_url"], f"/api/admin/channel/{cid}/message/{playlist[0]}/thumb")
+                    self.assertEqual(st["thumb_url"], f"/api/v1/admin/channel/{cid}/message/{playlist[0]}/thumb")
 
                 with opener.open(f"{base}/api/streams") as r:
                     st_ov = json.loads(r.read().decode("utf-8"))
-                    self.assertEqual(st_ov["channels"][0]["logo_url"], f"/api/channel/{cid}/logo")
+                    self.assertEqual(st_ov["channels"][0]["logo_url"], f"/api/v1/channel/{cid}/logo")
 
             from tgstream.helpers.tgstream_client import ClientManager
             ClientManager.channel_logos.clear()

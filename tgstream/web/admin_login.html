@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="amoled_midnight">
+<html lang="en" data-theme="graphite_amber">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -21,25 +21,6 @@
         }
       } catch (_) {}
     })();
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
-  <script>
-    if (window.tailwind) {
-      tailwind.config = {
-        corePlugins: { preflight: false },
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['"Space Grotesk"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-            },
-          },
-        },
-      };
-    }
   </script>
   <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VER__" />
   <style>
@@ -159,6 +140,7 @@
       .gate-form-pane { padding: 24px 18px 20px; }
     }
   </style>
+  <link rel="stylesheet" href="/assets/studio.css?v=__ASSET_VER__" />
 </head>
 <body>
   <main class="gate-shell">
@@ -242,7 +224,7 @@
       btn.disabled = true;
       btn.textContent = "Signing in...";
       try {
-        const res = await fetch("/api/admin/login", {
+        const res = await fetch("/api/v1/admin/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

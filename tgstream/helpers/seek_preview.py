@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -294,3 +295,93 @@ async def extract_seek_preview(
                         tmp_path.unlink(missing_ok=True)
     finally:
         await _release_preview_lock(lock_key)
+
+
+async def probe_video_metadata(
+    client: Client,
+    cid: int,
+    msg_id: int,
+    timeout: float = 8.0,
+) -> dict:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("FFprobe is not installed or is not available in PATH")
+
+    from tgstream.helpers import web_server
+
+    if not web_server.web_server_ready.is_set():
+        await asyncio.wait_for(web_server.web_server_ready.wait(), timeout=5.0)
+
+    streamer = await _get_preview_streamer(client, -1)
+    file_id, metadata = await _get_media_info(streamer, cid, msg_id)
+    file_size = int(getattr(file_id, "file_size", 0) or metadata.get("file_size", 0) or 0)
+    if file_size <= 0:
+        raise RuntimeError("Telegram returned an empty or unknown file size")
+
+    job_id = f"metadata_{cid}_{msg_id}_{uuid.uuid4().hex}"
+    source = PreviewMediaSource(
+        streamer=streamer,
+        file_id=file_id,
+        file_size=file_size,
+        mime_type=metadata.get("mime_type") or "application/octet-stream",
+    )
+    web_server.register_media_source(job_id, source)
+    input_url = f"http://127.0.0.1:{web_server.ACTIVE_PORT}/_internal/media/{job_id}"
+    command = [
+        ffprobe,
+        "-v", "error",
+        "-analyzeduration", "2000000",
+        "-probesize", "2000000",
+        "-select_streams", "v:0",
+        "-show_entries", "format=duration:stream=width,height,duration",
+        "-of", "json",
+        input_url,
+    ]
+    process = None
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+            raise RuntimeError("FFprobe timed out while reading document video metadata") from exc
+
+        if process.returncode != 0:
+            detail = stderr.decode("utf-8", "replace").strip()
+            raise RuntimeError(detail or "FFprobe could not read document video metadata")
+
+        data = json.loads(stdout.decode("utf-8", "replace") or "{}")
+        streams = data.get("streams") or []
+        video = streams[0] if streams else {}
+        fmt = data.get("format") or {}
+        duration_value = fmt.get("duration") or video.get("duration") or 0
+        try:
+            duration = float(duration_value)
+        except (TypeError, ValueError):
+            duration = 0.0
+        try:
+            width = int(video.get("width") or 0)
+        except (TypeError, ValueError):
+            width = 0
+        try:
+            height = int(video.get("height") or 0)
+        except (TypeError, ValueError):
+            height = 0
+        return {
+            "duration": duration,
+            "width": width,
+            "height": height,
+        }
+    finally:
+        if process is not None and process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+        web_server.unregister_media_source(job_id)

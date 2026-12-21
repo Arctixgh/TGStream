@@ -24,7 +24,7 @@
 - **⏱ Progress Seek & Start-At Playback** — Seek live tracks with timestamps (`05:30`, `1:10:00`, `1:2:3`), durations (`90`, `90s`, `2m`, `1.5h`), relative offsets (`+30s`, `-30s`, `+2m`), or percentages (`50%`) via `/seek`, `/control` quick buttons, or `/admin` (clickable progress bar + seek input), and jump directly to tracks at a chosen start time using FFmpeg HTTP `Range` input seeking (`-ss` before `-i`) with seek-aligned `Size`, `Parts`, `Progress`, and `Ends` metrics.
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (non-blocking background fetch with `file_id` caching), action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
-- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 54-theme picker (**17 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **AMOLED Midnight**), automatic LAN URL banner, and mobile-safe clipboard fallback.
+- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 54-theme picker (**17 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **Graphite Amber**), automatic LAN URL banner, and mobile-safe clipboard fallback.
 - **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels**, **Playlists**, **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion).
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, displays channel names with CID fallbacks and truncates long names in runtime logs, and truncates `log.txt` cleanly on every app startup.
 
@@ -131,9 +131,10 @@ On startup, TG Stream truncates `log.txt` for a clean run, binds the web server 
 | `MAX_CONCURRENT_TRANSMISSIONS` | No | `10` | Max concurrent transmissions per client |
 | `LOG_LEVEL` | No | `INFO` | Minimum log level. At `INFO`, warnings are hidden; see logging levels below. |
 | `USER_SESSION` | No | `""` | Optional Pyrogram user session string (also obtainable via Admin QR Login) |
-| `ADMIN_USERNAME` | No | `admin` | Web `/admin` console username |
-| `ADMIN_PASSWORD` | No | `admin` | Web `/admin` console password |
+| `ADMIN_USERNAME` | Yes for web console | — | Choose a unique web console username |
+| `ADMIN_PASSWORD` | Yes for web console | — | Set a unique password of at least 12 characters |
 | `ADMIN_SESSION_SECRET` | No | Random hex | Secret key for signing `/admin` session cookies |
+| `ADMIN_COOKIE_SECURE` | No | `false` | Set `true` when HTTPS terminates in front of the app |
 
 ### Logging Levels
 
@@ -201,7 +202,9 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 
 ---
 
-## 🌐 Web Endpoints & Admin Console
+## 🌐 Versioned API & Admin Console
+
+The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-documented JSON API; `/docs` and `/openapi.json` describe its available routes. Existing `/api/*` URLs remain as backwards-compatible aliases but are omitted from the schema. The web UI uses same-origin `/api/v1` endpoints.
 
 ### Public Routes
 
@@ -209,21 +212,24 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 |---|---|
 | `GET /` | Mobile-responsive Live Broadcast Console (`hls.js` player, search, filters, `Ends` countdown, LAN share bar) |
 | `GET /hls` | Compatibility alias serving the same Live Broadcast Console |
-| `GET /api/streams` | Live channel state, track progress, `Ends` ETA, throughput, and base URLs |
-| `GET /api/channel/{cid}/logo` | Cached Telegram channel logo JPEG (`404` when unavailable) |
+| `GET /api/v1` | API version and resource discovery |
+| `GET /api/v1/health` | Liveness and aggregate client/playlist counts |
+| `GET /api/v1/streams` | Live channel state, track progress, `Ends` ETA, throughput, and base URLs |
+| `GET /api/v1/channel/{cid}/logo` | Cached Telegram channel logo JPEG (`404` when unavailable) |
 | `GET /hls/{cid}/{file_name}` | Live `.m3u8` playlist and `.ts` media segments |
-| `GET /health` | JSON client count, worker loads, and active playlist count |
-| `GET /status` | JSON client count, DC map, and playlist manager IDs |
-| `GET /assets/{file_name}` | Shared theme CSS (`theme.css`) and UI utilities (`common.js`) |
+| `GET /health` | Backwards-compatible liveness alias |
+| `GET /status` | Backwards-compatible diagnostic alias; requires an admin session |
+| `GET /assets/{file_name}` | Shared theme, studio styles, and UI utilities |
 
 ### Authenticated Admin Console (`/admin`)
 
-- `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies (`require_admin`) and login brute-force rate limiting (`5` attempts / `300s` lockout with alert to `LOG_CHANNEL`).
-- Every `/api/admin/*` route requires a valid admin session (`401 Unauthorized` otherwise):
-  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/admin/channels/add`), channel logo avatars, collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview, and optional **Start At** timestamp).
+- `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies and login rate limiting (`5` attempts in `300s`, followed by a `300s` lockout). Sessions expire after 8 hours, use `SameSite=Lax`, and are marked `Secure` when `ADMIN_COOKIE_SECURE=true` behind HTTPS. The web server refuses to start with the default `admin/admin` credential pair or a password shorter than 12 characters.
+- Every `/api/v1/admin/*` route except login and logout requires a valid admin session (`401 Unauthorized` otherwise). The diagnostic `/status` compatibility route is also protected:
+  - **Session & Overview**: `POST /api/v1/admin/login`, `POST /api/v1/admin/logout`, `GET /api/v1/admin/overview`, and `GET /api/v1/admin/status`.
+  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/v1/admin/channels/add`), channel logo avatars, collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview, and optional **Start At** timestamp).
   - **Playlists**: Start, Stop, Pause, Resume, Scan Now, Restart, Clear, channel logo header, manual Refresh + 3s Auto-Refresh toggle, browse/search track IDs, jump-to-play, or delete single track IDs.
-  - **Workers & Access Matrix**: Live worker load/DC table and per-channel bot membership check (`/api/admin/channels/check_access`).
-  - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/admin/logs/download`).
+  - **Workers & Access Matrix**: Live worker load/DC table and per-channel bot membership check (`/api/v1/admin/channels/check_access`).
+  - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/v1/admin/logs/download`).
   - **Interactive Channel & Worker Setup (`🛠 Setup`)**:
     - **On-Demand Shared User Session**: Never connects automatically on page open; connects only when triggered and shares a single Pyrogram user client across all open admin tabs.
     - **3 Login Modes**: **⚡ Connect `.env Session`**, **📱 Login via QR** (local pure-Python SVG QR code with DC migration, 2FA password prompt, and automatic `InputRichMessage` `USER_SESSION` delivery to Saved Messages), or **🔑 Custom String**.
@@ -288,8 +294,9 @@ TgStream3.0Code/
 │   └── web/
 │       ├── admin_console.html      # 5-tab /admin console UI (Channels, Playlists, Workers, Logs, Setup)
 │       ├── admin_login.html        # /admin login screen
-│       ├── common.js               # 54 theme presets (AMOLED Midnight default), formatting & clipboard utilities
+│       ├── common.js               # 54 theme presets (Graphite Amber default), formatting & clipboard utilities
 │       ├── hls.html                # Root `/` Live HLS Studio Player UI
+│       ├── studio.css              # Responsive broadcast-console UI system
 │       └── theme.css               # Shared CSS design tokens, theme picker & UI components
 ├── tests/
 │   ├── test_alerts.py

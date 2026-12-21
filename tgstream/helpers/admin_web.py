@@ -6,6 +6,7 @@ from time import monotonic, time
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.security import APIKeyCookie
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -13,7 +14,7 @@ from tgstream import StartTime, __author__, __title__, __version__
 from tgstream.config import Telegram
 from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
-from tgstream.helpers.seek_preview import extract_seek_preview
+from tgstream.helpers.seek_preview import extract_seek_preview, probe_video_metadata
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES, ERROR_MESSAGES
@@ -22,7 +23,8 @@ from tgstream.web import get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.admin_web")
 
-admin_router = APIRouter()
+admin_router = APIRouter(prefix="/admin", tags=["Admin API"])
+admin_ui_router = APIRouter()
 
 _LOGIN_MAX_ATTEMPTS = 5
 _LOGIN_WINDOW_SEC = 300.0
@@ -31,6 +33,7 @@ _MAX_LOG_READ_BYTES = 1024 * 1024
 
 _login_failures: Dict[str, List[float]] = {}
 _login_locked_until: Dict[str, float] = {}
+_admin_session_cookie = APIKeyCookie(name="tgstream_admin", auto_error=False)
 
 
 class LoginPayload(BaseModel):
@@ -144,7 +147,10 @@ def is_admin_authenticated(request: Request) -> bool:
     return hmac.compare_digest(sess_user, Telegram.ADMIN_USERNAME)
 
 
-def require_admin(request: Request) -> str:
+def require_admin(
+    request: Request,
+    _session_cookie: Optional[str] = Depends(_admin_session_cookie),
+) -> str:
     if not is_admin_authenticated(request):
         raise HTTPException(status_code=401, detail=ERROR_MESSAGES["authentication_required"])
     return Telegram.ADMIN_USERNAME
@@ -230,7 +236,7 @@ def _build_overview() -> dict:
             "stream": {
                 "running": bool(stream.get("running")),
                 "msg_id": cur_msg_id,
-                "thumb_url": f"/api/admin/channel/{cid}/message/{cur_msg_id_int}/thumb" if cur_msg_id_int > 0 else "",
+                "thumb_url": f"/api/v1/admin/channel/{cid}/message/{cur_msg_id_int}/thumb" if cur_msg_id_int > 0 else "",
                 "file_name": f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or "Preparing..."),
                 "progress": 0 if switching else stream.get("progress", 0),
                 "bytes_sent": 0 if switching else stream.get("bytes_sent", 0),
@@ -303,7 +309,7 @@ def _build_overview() -> dict:
     }
 
 
-@admin_router.post("/api/admin/login")
+@admin_router.post("/login")
 async def admin_login(payload: LoginPayload, request: Request):
     ip = _client_ip(request)
     retry_after = _check_login_rate_limit(ip)
@@ -343,18 +349,25 @@ async def admin_login(payload: LoginPayload, request: Request):
     return JSONResponse({"ok": True, "username": Telegram.ADMIN_USERNAME})
 
 
-@admin_router.post("/api/admin/logout")
+@admin_router.post("/logout")
 async def admin_logout(request: Request):
     request.session.clear()
     return JSONResponse({"ok": True})
 
 
-@admin_router.get("/api/admin/overview")
+@admin_router.get("/overview")
 async def admin_overview(_: str = Depends(require_admin)):
     return JSONResponse(_build_overview())
 
 
-@admin_router.post("/api/admin/streams/{action}")
+@admin_router.get("/status")
+async def admin_status(_: str = Depends(require_admin)):
+    from tgstream.helpers.web_server import _collect_status_payload
+
+    return JSONResponse(_collect_status_payload())
+
+
+@admin_router.post("/streams/{action}")
 async def admin_all_streams(action: str, _: str = Depends(require_admin)):
     controller = _ctrl()
     if action == "start_all":
@@ -382,14 +395,14 @@ async def admin_all_streams(action: str, _: str = Depends(require_admin)):
     return JSONResponse({"ok": True, "action": action, "overview": _build_overview()})
 
 
-@admin_router.post("/api/admin/channel_access/refresh")
+@admin_router.post("/channel_access/refresh")
 async def admin_refresh_channel_access(_: str = Depends(require_admin)):
     channels = list(_ctrl().playlist_managers.keys())
     await ClientManager.check_channels_membership(channels)
     return JSONResponse({"ok": True, "overview": _build_overview()})
 
 
-@admin_router.post("/api/admin/channels/add")
+@admin_router.post("/channels/add")
 async def admin_add_channel(payload: AddChannelPayload, _: str = Depends(require_admin)):
     controller = _ctrl()
     cid = payload.cid
@@ -406,7 +419,7 @@ async def admin_add_channel(payload: AddChannelPayload, _: str = Depends(require
     return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
 
 
-@admin_router.delete("/api/admin/channel/{cid}")
+@admin_router.delete("/channel/{cid}")
 async def admin_remove_channel(cid: int, _: str = Depends(require_admin)):
     controller = _ctrl()
     if not await controller.remove_channel(cid):
@@ -415,7 +428,7 @@ async def admin_remove_channel(cid: int, _: str = Depends(require_admin)):
     return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
 
 
-@admin_router.post("/api/admin/channel/{cid}/stream/{action}")
+@admin_router.post("/channel/{cid}/stream/{action}")
 async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_admin)):
     controller = _ctrl()
     _get_pm(cid)
@@ -450,7 +463,7 @@ async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_a
     return JSONResponse({"ok": True, "cid": cid, "action": action, "overview": _build_overview()})
 
 
-@admin_router.post("/api/admin/channel/{cid}/jump")
+@admin_router.post("/channel/{cid}/jump")
 async def admin_channel_jump(cid: int, payload: JumpPayload, _: str = Depends(require_admin)):
     controller = _ctrl()
     _get_pm(cid)
@@ -487,7 +500,7 @@ async def admin_channel_jump(cid: int, payload: JumpPayload, _: str = Depends(re
     })
 
 
-@admin_router.post("/api/admin/channel/{cid}/seek")
+@admin_router.post("/channel/{cid}/seek")
 async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(require_admin)):
     controller = _ctrl()
     _get_pm(cid)
@@ -520,7 +533,7 @@ async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(re
     })
 
 
-@admin_router.get("/api/admin/channel/{cid}/seek-preview")
+@admin_router.get("/channel/{cid}/seek-preview")
 async def admin_channel_seek_preview(
     cid: int,
     seconds: Optional[float] = None,
@@ -620,13 +633,13 @@ async def admin_channel_seek_preview(
         preview_path,
         media_type="image/jpeg",
         headers={
-            "Cache-Control": "public, max-age=1800",
+            "Cache-Control": "private, no-store",
             "X-Seek-Preview-Timestamp": f"{seconds:.3f}",
         },
     )
 
 
-@admin_router.post("/api/admin/channel/{cid}/playlist/{action}")
+@admin_router.post("/channel/{cid}/playlist/{action}")
 async def admin_channel_playlist(cid: int, action: str, _: str = Depends(require_admin)):
     pm = _get_pm(cid)
     try:
@@ -663,7 +676,7 @@ async def admin_channel_playlist(cid: int, action: str, _: str = Depends(require
     return JSONResponse({"ok": True, "cid": cid, "action": action, "overview": _build_overview()})
 
 
-@admin_router.get("/api/admin/channel/{cid}/playlist/items")
+@admin_router.get("/channel/{cid}/playlist/items")
 async def admin_playlist_items(
     cid: int,
     offset: int = 0,
@@ -738,7 +751,7 @@ async def _fetch_admin_channel_message(cid: int, msg_id: int):
     return None, None
 
 
-@admin_router.get("/api/admin/channel/{cid}/message/{msg_id}/preview")
+@admin_router.get("/channel/{cid}/message/{msg_id}/preview")
 async def admin_channel_message_preview(
     cid: int,
     msg_id: int,
@@ -749,7 +762,7 @@ async def admin_channel_message_preview(
     pos = (playlist.index(msg_id) + 1) if msg_id in playlist else 0
     total = len(playlist)
 
-    msg, _ = await _fetch_admin_channel_message(cid, msg_id)
+    msg, dl_client = await _fetch_admin_channel_message(cid, msg_id)
     out = {
         "ok": True,
         "cid": cid,
@@ -772,7 +785,7 @@ async def admin_channel_message_preview(
     if msg is None:
         return JSONResponse(out)
 
-    media = is_media(msg)
+    media = getattr(msg, "video", None) or is_media(msg)
     if media:
         out["file_name"] = getattr(media, "file_name", None) or f"video_{cid}_{msg_id}.mp4"
         out["file_size"] = int(getattr(media, "file_size", 0) or 0)
@@ -780,10 +793,21 @@ async def admin_channel_message_preview(
         out["width"] = int(getattr(media, "width", 0) or 0)
         out["height"] = int(getattr(media, "height", 0) or 0)
         out["mime_type"] = getattr(media, "mime_type", None) or "video/*"
+        document = getattr(msg, "document", None)
+        document_mime_type = str(
+            getattr(document, "mime_type", None) or getattr(media, "mime_type", "") or ""
+        ).lower()
+        document_video = (
+            document is not None
+            and not getattr(msg, "video", None)
+            and document_mime_type.startswith("video/")
+        )
+        if document_video and (not out["duration"] or not out["width"] or not out["height"]):
+            out["metadata_pending"] = True
         target_obj = get_thumb_download_target(msg) or getattr(msg, "photo", None)
-        if target_obj is not None:
+        if target_obj is not None or document_video:
             out["has_thumb"] = True
-            out["thumb_url"] = f"/api/admin/channel/{cid}/message/{msg_id}/thumb"
+            out["thumb_url"] = f"/api/v1/admin/channel/{cid}/message/{msg_id}/thumb"
 
     cap = getattr(msg, "caption", None) or ""
     if cap:
@@ -793,7 +817,89 @@ async def admin_channel_message_preview(
     return JSONResponse(out)
 
 
-@admin_router.get("/api/admin/channel/{cid}/message/{msg_id}/thumb")
+@admin_router.get("/channel/{cid}/message/{msg_id}/metadata")
+async def admin_channel_message_metadata(
+    cid: int,
+    msg_id: int,
+    _: str = Depends(require_admin),
+):
+    _get_pm(cid)
+    msg, dl_client = await _fetch_admin_channel_message(cid, msg_id)
+    if msg is None or dl_client is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    media = getattr(msg, "document", None)
+    mime_type = str(getattr(media, "mime_type", "") or "").lower()
+    if media is None or getattr(msg, "video", None) or not mime_type.startswith("video/"):
+        raise HTTPException(status_code=400, detail="Message is not a document video")
+
+    details = {
+        "duration": int(getattr(media, "duration", 0) or 0),
+        "width": int(getattr(media, "width", 0) or 0),
+        "height": int(getattr(media, "height", 0) or 0),
+    }
+    probe_error = None
+    if not all(details.values()):
+        try:
+            probed = await probe_video_metadata(dl_client, cid, msg_id)
+        except Exception as exc:
+            probe_error = exc
+            LOGGER.warning(
+                "Could not probe document video metadata for channel %s message %s: %s",
+                cid,
+                msg_id,
+                exc,
+            )
+        else:
+            for key in ("duration", "width", "height"):
+                details[key] = int(probed.get(key) or details[key])
+
+    metadata_complete = bool(details["duration"] and details["width"] and details["height"])
+    if probe_error:
+        outcome = "Unavailable"
+        alert_level = "WARNING"
+    elif metadata_complete:
+        outcome = "Complete"
+        alert_level = "INFO"
+    else:
+        outcome = "Partial"
+        alert_level = "WARNING"
+
+    alert_details = [
+        ("Channel", cid),
+        ("Msg ID", msg_id),
+        ("File", getattr(media, "file_name", None) or f"video_{cid}_{msg_id}"),
+        ("Outcome", outcome),
+        ("Duration", format_seek_ts(details["duration"]) if details["duration"] else "Unavailable"),
+        (
+            "Resolution",
+            f"{details['width']}×{details['height']}"
+            if details["width"] and details["height"]
+            else "Unavailable",
+        ),
+    ]
+    if probe_error:
+        alert_details.append(("Reason", str(probe_error)[:140]))
+    schedule_log_alert(
+        ALERT_TITLES["document_video_preview"],
+        alert_details,
+        level=alert_level,
+        key=f"document_video_preview:{cid}:{msg_id}",
+        cooldown=600.0,
+    )
+
+    if probe_error:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not detect document video duration or resolution",
+        )
+    return JSONResponse({
+        **details,
+        "metadata_warning": "" if metadata_complete else "Some video details are unavailable.",
+    })
+
+
+@admin_router.get("/channel/{cid}/message/{msg_id}/thumb")
 async def admin_channel_message_thumb(
     cid: int,
     msg_id: int,
@@ -808,7 +914,34 @@ async def admin_channel_message_thumb(
     thumb_id = getattr(target_obj, "file_id", None) if target_obj is not None else None
     if not thumb_id and isinstance(target_obj, str):
         thumb_id = target_obj
-    if not thumb_id or not hasattr(dl_client, "download_media"):
+    if not thumb_id:
+        media = getattr(msg, "document", None)
+        mime_type = str(getattr(media, "mime_type", "") or "").lower()
+        if media is None or not mime_type.startswith("video/"):
+            raise HTTPException(status_code=404, detail="Cover thumbnail unavailable")
+        try:
+            preview_path = await extract_seek_preview(
+                client=dl_client,
+                cid=cid,
+                msg_id=msg_id,
+                seek_seconds=0,
+                client_index=-1,
+            )
+        except Exception as exc:
+            LOGGER.warning(
+                "Could not extract document video cover for channel %s message %s: %s",
+                cid,
+                msg_id,
+                exc,
+            )
+            raise HTTPException(status_code=503, detail="Could not generate video cover") from exc
+        return FileResponse(
+            preview_path,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=300"},
+        )
+
+    if not hasattr(dl_client, "download_media"):
         raise HTTPException(status_code=404, detail="Cover thumbnail unavailable")
 
     try:
@@ -831,7 +964,7 @@ async def admin_channel_message_thumb(
     )
 
 
-@admin_router.delete("/api/admin/channel/{cid}/playlist/{msg_id}")
+@admin_router.delete("/channel/{cid}/playlist/{msg_id}")
 async def admin_delete_playlist_item(cid: int, msg_id: int, _: str = Depends(require_admin)):
     pm = _get_pm(cid)
     if not pm.remove_id(msg_id):
@@ -903,7 +1036,7 @@ def _read_log_page(
     }
 
 
-@admin_router.get("/api/admin/logs")
+@admin_router.get("/logs")
 async def admin_logs(
     mode: str = "all",
     page: int = 0,
@@ -920,7 +1053,7 @@ def _require_connected_user():
     return sess
 
 
-@admin_router.get("/api/admin/channel_setup/state")
+@admin_router.get("/channel_setup/state")
 async def admin_channel_setup_state(_: str = Depends(require_admin)):
     sess = channel_setup.get_user_session()
     return JSONResponse({
@@ -933,7 +1066,7 @@ async def admin_channel_setup_state(_: str = Depends(require_admin)):
     })
 
 
-@admin_router.post("/api/admin/user_session/connect")
+@admin_router.post("/user_session/connect")
 async def admin_user_session_connect(
     payload: UserSessionConnectPayload,
     _: str = Depends(require_admin),
@@ -955,13 +1088,13 @@ async def admin_user_session_connect(
     })
 
 
-@admin_router.post("/api/admin/user_session/disconnect")
+@admin_router.post("/user_session/disconnect")
 async def admin_user_session_disconnect(_: str = Depends(require_admin)):
     await channel_setup.disconnect_user_session()
     return JSONResponse({"ok": True, "connected": False})
 
 
-@admin_router.post("/api/admin/user_session/qr/start")
+@admin_router.post("/user_session/qr/start")
 async def admin_user_session_qr_start(_: str = Depends(require_admin)):
     try:
         res = await channel_setup.start_qr_login()
@@ -970,7 +1103,7 @@ async def admin_user_session_qr_start(_: str = Depends(require_admin)):
     return JSONResponse(res)
 
 
-@admin_router.get("/api/admin/user_session/qr/poll")
+@admin_router.get("/user_session/qr/poll")
 async def admin_user_session_qr_poll(qr_id: str, _: str = Depends(require_admin)):
     try:
         res = await channel_setup.poll_qr_login(qr_id)
@@ -981,7 +1114,7 @@ async def admin_user_session_qr_poll(qr_id: str, _: str = Depends(require_admin)
     return JSONResponse(res)
 
 
-@admin_router.post("/api/admin/user_session/qr/password")
+@admin_router.post("/user_session/qr/password")
 async def admin_user_session_qr_password(
     payload: QrPasswordPayload,
     _: str = Depends(require_admin),
@@ -995,13 +1128,13 @@ async def admin_user_session_qr_password(
     return JSONResponse(res)
 
 
-@admin_router.post("/api/admin/user_session/qr/cancel")
+@admin_router.post("/user_session/qr/cancel")
 async def admin_user_session_qr_cancel(_: str = Depends(require_admin)):
     await channel_setup.cancel_qr_login()
     return JSONResponse({"ok": True})
 
 
-@admin_router.get("/api/admin/user_session/channels")
+@admin_router.get("/user_session/channels")
 async def admin_user_session_channels(_: str = Depends(require_admin)):
     sess = _require_connected_user()
     try:
@@ -1011,7 +1144,7 @@ async def admin_user_session_channels(_: str = Depends(require_admin)):
     return JSONResponse({"ok": True, "channels": sess.channels_cache})
 
 
-@admin_router.post("/api/admin/user_session/create_channel")
+@admin_router.post("/user_session/create_channel")
 async def admin_user_session_create_channel(
     payload: CreateChannelPayload,
     _: str = Depends(require_admin),
@@ -1044,7 +1177,7 @@ async def admin_user_session_create_channel(
     return JSONResponse({"ok": True, "channel": created, "channels": sess.channels_cache})
 
 
-@admin_router.post("/api/admin/user_session/resolve_bots")
+@admin_router.post("/user_session/resolve_bots")
 async def admin_user_session_resolve_bots(
     payload: ResolveBotsPayload,
     _: str = Depends(require_admin),
@@ -1080,7 +1213,7 @@ async def admin_user_session_resolve_bots(
     return JSONResponse({"ok": True, "resolved": resolved, "errors": errors})
 
 
-@admin_router.post("/api/admin/user_session/add_workers")
+@admin_router.post("/user_session/add_workers")
 async def admin_user_session_add_workers(
     payload: AddWorkersPayload,
     _: str = Depends(require_admin),
@@ -1134,7 +1267,7 @@ async def admin_user_session_add_workers(
     })
 
 
-@admin_router.get("/api/admin/logs/download")
+@admin_router.get("/logs/download")
 async def admin_logs_download(_: str = Depends(require_admin)):
     log_path = "log.txt"
     if not os.path.isfile(log_path):
@@ -1168,7 +1301,7 @@ def _render_html(template_name: str) -> str:
     )
 
 
-@admin_router.get("/admin")
+@admin_ui_router.get("/admin")
 async def admin_page(request: Request):
     headers = {"Cache-Control": "no-store"}
     if not is_admin_authenticated(request):

@@ -54,6 +54,12 @@ class Telegram:
         os.getenv("ADMIN_SESSION_SECRET", "").strip()
         or secrets.token_hex(32)
     )
+    ADMIN_COOKIE_SECURE = os.getenv("ADMIN_COOKIE_SECURE", "false").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
     OWNER_ID = int(os.getenv("OWNER_ID", 0))
     LOG_CHANNEL = int(os.getenv("LOG_CHANNEL", 0))

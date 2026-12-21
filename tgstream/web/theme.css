@@ -13,61 +13,61 @@
   --radius-lg: 18px;
   --glass-blur: 16px;
 
-  /* Default Theme: AMOLED Midnight */
-  --theme-color: #000000;
-  --bg: #000000;
-  --bg-2: #050812;
-  --bg-glow-1: rgba(59, 130, 246, 0.14);
-  --bg-glow-2: rgba(96, 165, 250, 0.11);
-  --surface: rgba(10, 15, 29, 0.94);
-  --surface-solid: #0a0f1d;
-  --surface-glass: rgba(5, 8, 18, 0.88);
-  --surface-2: #111a30;
-  --surface-3: #182442;
-  --surface-subtle: #0d1426;
-  --topbar-bg: rgba(5, 8, 18, 0.88);
+  /* Default Theme: Graphite Amber */
+  --theme-color: #0E0F12;
+  --bg: #0E0F12;
+  --bg-2: #14161A;
+  --bg-glow-1: rgba(245, 158, 11, 0.08);
+  --bg-glow-2: rgba(251, 191, 36, 0.06);
+  --surface: rgba(25, 27, 32, 0.98);
+  --surface-solid: #191B20;
+  --surface-glass: rgba(25, 27, 32, 0.98);
+  --surface-2: #23262D;
+  --surface-3: #2B2F38;
+  --surface-subtle: #1E2127;
+  --topbar-bg: #0E0F12;
   --backdrop-bg: rgba(0, 0, 0, 0.8);
-  --media-bg: #050812;
+  --media-bg: #14161A;
   --overlay-bg: rgba(0, 0, 0, 0.8);
-  --overlay-text: #f5f8ff;
-  --overlay-border: #162442;
+  --overlay-text: #F7F7F8;
+  --overlay-border: #3E424D;
 
-  --border: #253a68;
-  --border-subtle: #162442;
-  --border-hi: rgba(59, 130, 246, 0.50);
-  --text: #f5f8ff;
-  --text-soft: #9db2d8;
-  --muted: #9db2d8;
-  --dim: #677ca6;
+  --border: #3E424D;
+  --border-subtle: #2B2E36;
+  --border-hi: rgba(245, 158, 11, 0.50);
+  --text: #F7F7F8;
+  --text-soft: #B5B8C2;
+  --muted: #B5B8C2;
+  --dim: #7D8291;
 
   /* Accent & Status Colors */
-  --emerald: #3b82f6;
-  --cyan: #60a5fa;
-  --amber: #fbbf24;
-  --rose: #f87171;
+  --emerald: #F59E0B;
+  --cyan: #FBBF24;
+  --amber: #FCD34D;
+  --rose: #F87171;
   --accent-1: var(--emerald);
   --accent-2: var(--cyan);
   --accent-grad: linear-gradient(135deg, var(--accent-1), var(--accent-2));
   --accent-grad-h: linear-gradient(90deg, var(--accent-1), var(--accent-2));
   --accent-grad-v: linear-gradient(180deg, var(--accent-1), var(--accent-2));
-  --on-accent: #ffffff;
-  --on-accent-dark: #ffffff;
+  --on-accent: #1A1002;
+  --on-accent-dark: #1A1002;
 
-  --accent-soft: #10244d;
-  --accent-soft-2: rgba(96, 165, 250, 0.14);
-  --accent-border: rgba(59, 130, 246, 0.44);
-  --accent-glow: rgba(59, 130, 246, 0.24);
-  --focus-ring: rgba(59, 130, 246, 0.20);
+  --accent-soft: #3A290B;
+  --accent-soft-2: rgba(251, 191, 36, 0.12);
+  --accent-border: rgba(245, 158, 11, 0.44);
+  --accent-glow: rgba(245, 158, 11, 0.12);
+  --focus-ring: rgba(245, 158, 11, 0.20);
 
-  --cyan-soft: rgba(96, 165, 250, 0.15);
-  --cyan-border: rgba(96, 165, 250, 0.42);
-  --amber-soft: #30240a;
-  --amber-border: rgba(251, 191, 36, 0.42);
-  --rose-soft: #331419;
+  --cyan-soft: rgba(251, 191, 36, 0.15);
+  --cyan-border: rgba(251, 191, 36, 0.42);
+  --amber-soft: #382C0C;
+  --amber-border: rgba(252, 211, 77, 0.42);
+  --rose-soft: #38161A;
   --rose-border: rgba(248, 113, 113, 0.42);
   --success: #34d399;
-  --success-bg: #0b2920;
-  --danger-text: #f87171;
+  --success-bg: #102C22;
+  --danger-text: #F87171;
   --success-text: #34d399;
 
   --shadow: 0 16px 38px rgba(0, 0, 0, 0.52);

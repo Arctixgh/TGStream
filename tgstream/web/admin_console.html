@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="amoled_midnight">
+<html lang="en" data-theme="graphite_amber">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -21,25 +21,6 @@
         }
       } catch (_) {}
     })();
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
-  <script>
-    if (window.tailwind) {
-      tailwind.config = {
-        corePlugins: { preflight: false },
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['"Space Grotesk"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-            },
-          },
-        },
-      };
-    }
   </script>
   <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VER__" />
   <style>
@@ -961,6 +942,7 @@
       padding-top: 10px; border-top: 1px solid var(--border);
     }
   </style>
+  <link rel="stylesheet" href="/assets/studio.css?v=__ASSET_VER__" />
 </head>
 <body>
   <header class="topbar">
@@ -991,7 +973,7 @@
   <div class="shell">
     <aside class="nav-strip">
       <div class="nav-rail-lbl">Studio Console</div>
-      <nav class="nav-tabs">
+      <nav class="nav-tabs" aria-label="Admin sections">
         <button type="button" class="tab-btn active" data-tab="channels" onclick="switchTab('channels', this)"><span>🎛</span><span class="tab-lbl">Channels</span><span class="nav-cnt" id="nav-cnt-channels">0</span></button>
         <button type="button" class="tab-btn" data-tab="playlists" onclick="switchTab('playlists', this)"><span>📋</span><span class="tab-lbl">Playlists</span></button>
         <button type="button" class="tab-btn" data-tab="workers" onclick="switchTab('workers', this)"><span>⚖️</span><span class="tab-lbl">Workers</span><span class="nav-cnt" id="nav-cnt-workers">0</span></button>
@@ -1014,6 +996,13 @@
       </section>
 
       <section id="tab-channels" class="panel-section active">
+        <div class="workspace-heading">
+          <div>
+            <div class="eyebrow">01 / CHANNEL OPERATIONS</div>
+            <h2>Broadcast control</h2>
+            <p>Monitor playback health, control streams, and manage channel sources.</p>
+          </div>
+        </div>
         <div class="bar">
           <form class="inline-form" onsubmit="addChannel(event)">
             <input id="add-cid" type="number" placeholder="Channel ID (e.g. -1001234567890)" required style="flex:1 1 200px" />
@@ -1032,6 +1021,13 @@
       </section>
 
       <section id="tab-playlists" class="panel-section">
+        <div class="workspace-heading">
+          <div>
+            <div class="eyebrow">02 / LIBRARY</div>
+            <h2>Playlist studio</h2>
+            <p>Inspect tracks, find message IDs, and manage scanner state.</p>
+          </div>
+        </div>
         <div class="pl-shell">
           <div class="bar">
             <div class="inline-form">
@@ -1086,6 +1082,13 @@
       </section>
 
       <section id="tab-workers" class="panel-section">
+        <div class="workspace-heading">
+          <div>
+            <div class="eyebrow">03 / INFRASTRUCTURE</div>
+            <h2>Workers &amp; access</h2>
+            <p>Check worker availability and channel permissions.</p>
+          </div>
+        </div>
         <div class="bar">
           <div class="ch-sub">Verify which bots &amp; workers are present inside each configured channel</div>
           <button type="button" class="btn-primary" onclick="refreshChannelAccess()">🔎 Re-check Channel Access</button>
@@ -1102,12 +1105,19 @@
       </section>
 
       <section id="tab-logs" class="panel-section">
+        <div class="workspace-heading">
+          <div>
+            <div class="eyebrow">04 / ACTIVITY</div>
+            <h2>System log</h2>
+            <p>Review recent events, warnings, and errors.</p>
+          </div>
+        </div>
         <div class="bar">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button type="button" id="log-mode-btn" onclick="toggleLogMode()">⚠️ Errors Only</button>
             <button type="button" id="log-auto-btn" onclick="toggleLogAuto()">⏱ Auto OFF</button>
             <button type="button" onclick="loadLogs()">🔄 Refresh</button>
-            <a class="btn btn-success" href="/api/admin/logs/download">📥 Download log.txt</a>
+            <a class="btn btn-success" href="/api/v1/admin/logs/download">📥 Download log.txt</a>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <span class="ch-sub" id="log-stats">—</span>
@@ -1119,6 +1129,13 @@
       </section>
 
       <section id="tab-setup" class="panel-section">
+        <div class="workspace-heading">
+          <div>
+            <div class="eyebrow">05 / CONFIGURATION</div>
+            <h2>Telegram setup</h2>
+            <p>Connect an account, choose a channel, and configure workers.</p>
+          </div>
+        </div>
         <div class="setup-shell">
           <div class="setup-stepper" id="setup-stepper">
             <div class="step-pill active" id="step-pill-1">
@@ -1488,7 +1505,7 @@
     }
 
     async function logout() {
-      await fetch("/api/admin/logout", { method: "POST", credentials: "same-origin" });
+      await fetch("/api/v1/admin/logout", { method: "POST", credentials: "same-origin" });
       location.replace("/admin");
     }
 
@@ -1505,7 +1522,7 @@
 
     async function refreshAll(showErr = false) {
       try {
-        overviewData = await api("/api/admin/overview");
+        overviewData = await api("/api/v1/admin/overview");
         renderOverview();
       } catch (e) {
         if (showErr) showToast("❌ " + e.message);
@@ -1582,7 +1599,7 @@
       const rawId = ch.stream && ch.stream.msg_id ? Number(ch.stream.msg_id) : 0;
       const msgId = Number.isFinite(rawId) && rawId > 0 ? rawId : 0;
       const msgKey = msgId > 0 ? String(msgId) : "";
-      const thumbUrl = msgId > 0 ? (ch.stream.thumb_url || `/api/admin/channel/${ch.cid}/message/${msgId}/thumb`) : "";
+      const thumbUrl = msgId > 0 ? (ch.stream.thumb_url || `/api/v1/admin/channel/${ch.cid}/message/${msgId}/thumb`) : "";
 
       if (coverBox.dataset.msgId === msgKey) {
         const trackPill = coverBox.querySelector('[data-pill="track"]');
@@ -1781,6 +1798,18 @@
         const elapSec = Number((ch.playback && ch.playback.elapsed_sec) || 0);
         const cidKey = String(ch.cid);
         const activeMsgNum = Number(ch.stream.msg_id || 0);
+        const progressTrack = card.querySelector('[data-slot="progress-track"]');
+        if (card.dataset.msgId && Number(card.dataset.msgId) !== activeMsgNum) {
+          if (activeSeekDrag && activeSeekDrag.track === progressTrack) {
+            const drag = activeSeekDrag;
+            activeSeekDrag = null;
+            progressTrack.classList.remove("dragging");
+            if (progressTrack.releasePointerCapture && drag.pointerId !== undefined) {
+              try { progressTrack.releasePointerCapture(drag.pointerId); } catch (_) {}
+            }
+          }
+          invalidateSeekPreview(progressTrack);
+        }
         card.dataset.duration = String(durSec);
         card.dataset.msgId = String(activeMsgNum);
 
@@ -1950,7 +1979,7 @@
 
     async function refreshChannelAccess() {
       try {
-        const res = await api("/api/admin/channel_access/refresh", { method: "POST" });
+        const res = await api("/api/v1/admin/channel_access/refresh", { method: "POST" });
         overviewData = res.overview;
         renderOverview();
         showToast("✅ Channel access check updated");
@@ -1960,7 +1989,7 @@
     async function allStreams(action, needConfirm = false) {
       if (needConfirm && !confirm(`Confirm ${action.replace('_', ' ')}?`)) return;
       try {
-        const res = await api(`/api/admin/streams/${action}`, { method: "POST" });
+        const res = await api(`/api/v1/admin/streams/${action}`, { method: "POST" });
         overviewData = res.overview;
         renderOverview();
         showToast("✅ Action completed: " + action);
@@ -1972,7 +2001,7 @@
       const cid = Number(document.getElementById("add-cid").value);
       if (!cid) return;
       try {
-        const res = await api("/api/admin/channels/add", {
+        const res = await api("/api/v1/admin/channels/add", {
           method: "POST",
           body: JSON.stringify({ cid, start_now: true })
         });
@@ -1986,7 +2015,7 @@
     async function removeChannel(cid) {
       if (!confirm(`Remove channel ${cid} permanently? (Stops stream and removes from saved channels)`)) return;
       try {
-        const res = await api(`/api/admin/channel/${cid}`, { method: "DELETE" });
+        const res = await api(`/api/v1/admin/channel/${cid}`, { method: "DELETE" });
         overviewData = res.overview;
         renderOverview();
         showToast("🗑 Removed channel " + cid);
@@ -1996,7 +2025,7 @@
     async function streamAction(cid, action, needConfirm = false) {
       if (needConfirm && !confirm(`Confirm ${action.toUpperCase()} for channel ${cid}?`)) return;
       try {
-        const res = await api(`/api/admin/channel/${cid}/stream/${action}`, { method: "POST" });
+        const res = await api(`/api/v1/admin/channel/${cid}/stream/${action}`, { method: "POST" });
         if (["next", "prev", "skip", "restart", "reset", "stop"].includes(action)) {
           chSeekCooldownUntil.delete(String(cid));
           chSeekOptimistic.delete(String(cid));
@@ -2093,7 +2122,7 @@
       document.getElementById("jump-modal").classList.add("open");
 
       try {
-        const probe = await api(`/api/admin/channel/${cid}/playlist/items?offset=0&limit=1`);
+        const probe = await api(`/api/v1/admin/channel/${cid}/playlist/items?offset=0&limit=1`);
         const curIdx = Number(probe.current_index || 0);
         const startOffset = Math.floor(curIdx / JM_LIMIT) * JM_LIMIT;
         await loadJumpPage(startOffset);
@@ -2138,7 +2167,7 @@
       const grid = document.getElementById("jm-grid");
       grid.innerHTML = '<div class="ch-sub" style="grid-column:1/-1;padding:12px">Loading Message IDs…</div>';
       try {
-        const data = await api(`/api/admin/channel/${jmCid}/playlist/items?offset=${jmOffset}&limit=${JM_LIMIT}&q=${encodeURIComponent(q)}`);
+        const data = await api(`/api/v1/admin/channel/${jmCid}/playlist/items?offset=${jmOffset}&limit=${JM_LIMIT}&q=${encodeURIComponent(q)}`);
         jmTotal = Number(data.total || 0);
         jmRanges = Array.isArray(data.ranges) ? data.ranges : [];
         const totalPages = Math.max(1, Math.ceil(jmTotal / JM_LIMIT));
@@ -2222,7 +2251,7 @@
       playBtn.disabled = true;
 
       try {
-        const res = await api(`/api/admin/channel/${cid}/message/${msgId}/preview`);
+        const res = await api(`/api/v1/admin/channel/${cid}/message/${msgId}/preview`);
         if (jmSelectedMsgId !== msgId) return;
 
         const posTxt = res.index ? `Track #${res.index} / ${res.total}` : "Not in playlist";
@@ -2234,25 +2263,38 @@
 
         if (res.has_thumb && res.thumb_url) {
           coverBox.innerHTML = `
-            <img src="${esc(res.thumb_url)}" alt="Cover for ${msgId}" onerror="this.remove()" />
+            <img src="${esc(res.thumb_url)}" alt="Cover for ${msgId}" />
             <span class="cover-pill tl">#${esc(msgId)}</span>
-            ${resStr !== "—" ? `<span class="cover-pill bl">${esc(resStr)}</span>` : ""}
-            ${durStr !== "—" ? `<span class="cover-pill br">⏱ ${esc(durStr)}</span>` : ""}
+            <span class="cover-pill bl" data-cover-resolution style="${resStr !== "—" ? "" : "display:none"}">${esc(resStr)}</span>
+            <span class="cover-pill br" data-cover-duration style="${durStr !== "—" ? "" : "display:none"}">⏱ ${esc(durStr)}</span>
           `;
         } else {
           coverBox.innerHTML = `
             <span class="ch-sub">🎞 No cover / thumbnail available</span>
             <span class="cover-pill tl">#${esc(msgId)}</span>
-            ${durStr !== "—" ? `<span class="cover-pill br">⏱ ${esc(durStr)}</span>` : ""}
+            <span class="cover-pill br" data-cover-duration style="${durStr !== "—" ? "" : "display:none"}">⏱ ${esc(durStr)}</span>
           `;
+        }
+        const coverImage = coverBox.querySelector("img");
+        if (coverImage) {
+          coverImage.onerror = () => {
+            coverImage.remove();
+            const unavailable = document.createElement("span");
+            unavailable.className = "ch-sub";
+            unavailable.textContent = "🎞 Cover unavailable";
+            coverBox.insertBefore(unavailable, coverBox.firstChild);
+          };
         }
 
         nameBox.textContent = res.file_name || `Message #${msgId}`;
         statsGrid.innerHTML = `
           <div class="preview-stat"><div class="preview-stat-lbl">File Size</div><div class="preview-stat-val">${esc(sizeStr)}</div></div>
-          <div class="preview-stat"><div class="preview-stat-lbl">Duration</div><div class="preview-stat-val">${esc(durStr)}</div></div>
-          <div class="preview-stat"><div class="preview-stat-lbl">Resolution</div><div class="preview-stat-val">${esc(resStr)}</div></div>
+          <div class="preview-stat"><div class="preview-stat-lbl">Duration</div><div class="preview-stat-val" data-preview-value="duration">${esc(durStr)}</div></div>
+          <div class="preview-stat"><div class="preview-stat-lbl">Resolution</div><div class="preview-stat-val" data-preview-value="resolution">${esc(resStr)}</div></div>
           <div class="preview-stat"><div class="preview-stat-lbl">MIME Type</div><div class="preview-stat-val" title="${esc(res.mime_type || "—")}">${esc(res.mime_type || "—")}</div></div>
+          ${res.metadata_pending
+            ? '<div class="ch-sub" id="jm-metadata-status" style="grid-column:1 / -1;color:var(--muted)">Detecting video details…</div>'
+            : (res.metadata_warning ? `<div class="ch-sub" style="grid-column:1 / -1;color:var(--amber)">${esc(res.metadata_warning)}</div>` : "")}
         `;
         if (res.caption) {
           capBox.style.display = "block";
@@ -2262,9 +2304,59 @@
         playBtn.disabled = !res.in_playlist;
         playBtn.innerHTML = res.in_playlist ? "▶ Play It" : "⚠️ Not in Playlist";
         seekPreviewBtn.disabled = false;
+        if (res.metadata_pending) loadJumpDocumentMetadata(cid, msgId);
       } catch (e) {
         coverBox.innerHTML = `<span class="ch-sub" style="color:var(--rose)">❌ ${esc(e.message)}</span>`;
         nameBox.textContent = "Failed loading video details";
+      }
+    }
+
+    async function loadJumpDocumentMetadata(cid, msgId) {
+      try {
+        const metadata = await api(
+          `/api/v1/admin/channel/${encodeURIComponent(cid)}/message/${encodeURIComponent(msgId)}/metadata`
+        );
+        if (
+          String(jmCid) !== String(cid) ||
+          Number(jmSelectedMsgId) !== Number(msgId)
+        ) return;
+
+        const duration = Number(metadata.duration || 0);
+        const width = Number(metadata.width || 0);
+        const height = Number(metadata.height || 0);
+        const durationText = fmtDurSec(duration);
+        const resolutionText = width && height ? `${width}×${height}` : "—";
+        const durationValue = document.querySelector('[data-preview-value="duration"]');
+        const resolutionValue = document.querySelector('[data-preview-value="resolution"]');
+        if (durationValue) durationValue.textContent = durationText;
+        if (resolutionValue) resolutionValue.textContent = resolutionText;
+        const durationPill = document.querySelector("#jm-cover-box [data-cover-duration]");
+        if (durationPill) {
+          durationPill.textContent = duration ? `⏱ ${durationText}` : "";
+          durationPill.style.display = duration ? "" : "none";
+        }
+        const resolutionPill = document.querySelector("#jm-cover-box [data-cover-resolution]");
+        if (resolutionPill) {
+          resolutionPill.textContent = resolutionText;
+          resolutionPill.style.display = resolutionText !== "—" ? "" : "none";
+        }
+        const status = document.getElementById("jm-metadata-status");
+        if (status) {
+          status.textContent = metadata.metadata_warning || "";
+          status.style.color = metadata.metadata_warning ? "var(--amber)" : "var(--muted)";
+        }
+        const playBtn = document.getElementById("jm-play-btn");
+        if (playBtn) playBtn.dataset.duration = String(duration);
+      } catch (error) {
+        if (
+          String(jmCid) !== String(cid) ||
+          Number(jmSelectedMsgId) !== Number(msgId)
+        ) return;
+        const status = document.getElementById("jm-metadata-status");
+        if (status) {
+          status.textContent = error.message || "Could not detect video details.";
+          status.style.color = "var(--amber)";
+        }
       }
     }
 
@@ -2289,7 +2381,7 @@
           r: String(requestId),
         });
         const response = await fetch(
-          `/api/admin/channel/${encodeURIComponent(jmCid)}/seek-preview?${query}`,
+          `/api/v1/admin/channel/${encodeURIComponent(jmCid)}/seek-preview?${query}`,
           { credentials: "same-origin" }
         );
         if (response.status === 401) {
@@ -2368,32 +2460,101 @@
     }
 
     let seekPreviewTimer = 0;
+    let seekPreviewTimerTrack = null;
     let seekPreviewRequest = 0;
 
-    function requestSeekPreview(track, cid, msgId, sec) {
-      if (!track || !cid || !msgId || sec < 0) return;
-      const preview = track.querySelector('[data-slot="seek-preview"]');
-      const loading = track.querySelector('[data-slot="seek-preview-loading"]');
-      const img = track.querySelector('[data-slot="seek-preview-img"]');
-      if (!preview || !loading || !img) return;
+    function clearSeekPreviewTimer(track = null) {
+      if (track && seekPreviewTimerTrack !== track) return;
+      clearTimeout(seekPreviewTimer);
+      seekPreviewTimer = 0;
+      seekPreviewTimerTrack = null;
+    }
 
+    function scheduleSeekPreview(track, cid, msgId, sec) {
+      const bucketKey = `${msgId}:${Math.floor(sec / 2)}`;
+      if (
+        track.dataset.seekPreviewBucket === bucketKey &&
+        track.classList.contains("previewing")
+      ) {
+        positionSeekPreview(track, sec);
+        const loading = track.querySelector('[data-slot="seek-preview-loading"]');
+        if (loading && loading.style.display !== "none") {
+          loading.textContent = `Loading ${fmtDurSec(sec)}…`;
+        }
+        return;
+      }
+      clearSeekPreviewTimer();
+      const requestId = prepareSeekPreview(track, sec, bucketKey);
+      if (!requestId) return;
+      seekPreviewTimerTrack = track;
+      seekPreviewTimer = setTimeout(() => {
+        clearSeekPreviewTimer(track);
+        requestSeekPreview(track, cid, msgId, sec, requestId);
+      }, 120);
+    }
+
+    function positionSeekPreview(track, sec) {
+      const preview = track.querySelector('[data-slot="seek-preview"]');
+      if (!preview) return;
       const rect = track.getBoundingClientRect();
       const durSec = Number((track.closest("article.card")?.dataset?.duration) || 0);
       const pct = durSec > 0 ? Math.max(0, Math.min(100, sec * 100 / durSec)) : 0;
       preview.style.left = `${Math.max(90, Math.min(rect.width - 90, rect.width * pct / 100))}px`;
       preview.style.transform = "translateX(-50%)";
+    }
+
+    function prepareSeekPreview(track, sec, bucketKey) {
+      if (!track) return 0;
+      const preview = track.querySelector('[data-slot="seek-preview"]');
+      const loading = track.querySelector('[data-slot="seek-preview-loading"]');
+      const img = track.querySelector('[data-slot="seek-preview-img"]');
+      if (!preview || !loading || !img) return 0;
+
+      positionSeekPreview(track, sec);
+      const requestId = ++seekPreviewRequest;
+      track.dataset.seekPreviewRequest = String(requestId);
+      track.dataset.seekPreviewBucket = bucketKey;
+      img.onload = null;
+      img.onerror = null;
+      img.style.display = "none";
+      img.removeAttribute("src");
       loading.style.display = "grid";
       loading.textContent = `Loading ${fmtDurSec(sec)}…`;
       track.classList.add("previewing");
+      return requestId;
+    }
 
-      const requestId = ++seekPreviewRequest;
+    function requestSeekPreview(track, cid, msgId, sec, requestId) {
+      if (
+        !track ||
+        !cid ||
+        !msgId ||
+        sec < 0 ||
+        track.dataset.seekPreviewRequest !== String(requestId)
+      ) return;
+      const loading = track.querySelector('[data-slot="seek-preview-loading"]');
+      const img = track.querySelector('[data-slot="seek-preview-img"]');
+      if (!loading || !img) return;
+      const card = track.closest("article.card");
+      const isCurrentRequest = () =>
+        track.isConnected &&
+        track.dataset.seekPreviewRequest === String(requestId) &&
+        Number(card?.dataset?.msgId || 0) === Number(msgId) &&
+        track.classList.contains("previewing");
+
       img.onload = () => {
-        if (requestId === seekPreviewRequest) loading.style.display = "none";
+        if (!isCurrentRequest()) return;
+        img.style.display = "block";
+        loading.style.display = "none";
       };
       img.onerror = () => {
-        if (requestId === seekPreviewRequest) loading.textContent = "Preview unavailable";
+        if (!isCurrentRequest()) return;
+        delete track.dataset.seekPreviewBucket;
+        img.style.display = "none";
+        loading.style.display = "grid";
+        loading.textContent = "Preview unavailable";
       };
-      img.src = `/api/admin/channel/${encodeURIComponent(cid)}/seek-preview?seconds=${encodeURIComponent(sec)}&msg_id=${encodeURIComponent(msgId)}&r=${requestId}`;
+      img.src = `/api/v1/admin/channel/${encodeURIComponent(cid)}/seek-preview?seconds=${encodeURIComponent(sec)}&msg_id=${encodeURIComponent(msgId)}&r=${requestId}`;
     }
 
     function previewSeekHover(ev, cid) {
@@ -2407,15 +2568,28 @@
       if (!rect || rect.width <= 0) return;
       const pct = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
       const sec = Math.round(pct * durSec);
-      clearTimeout(seekPreviewTimer);
-      seekPreviewTimer = setTimeout(() => {
-        requestSeekPreview(track, cid, msgId, sec);
-      }, 320);
+      scheduleSeekPreview(track, cid, msgId, sec);
     }
 
     function hideSeekPreview(track) {
       if (!track) return;
-      clearTimeout(seekPreviewTimer);
+      if (activeSeekDrag && activeSeekDrag.track === track) return;
+      invalidateSeekPreview(track);
+    }
+
+    function invalidateSeekPreview(track) {
+      if (!track) return;
+      clearSeekPreviewTimer(track);
+      const requestId = ++seekPreviewRequest;
+      track.dataset.seekPreviewRequest = String(requestId);
+      delete track.dataset.seekPreviewBucket;
+      const img = track.querySelector('[data-slot="seek-preview-img"]');
+      if (img) {
+        img.onload = null;
+        img.onerror = null;
+        img.style.display = "none";
+        img.removeAttribute("src");
+      }
       track.classList.remove("previewing");
     }
 
@@ -2435,10 +2609,7 @@
         drag.bubble.textContent = tsStr;
       }
       if (drag.elapEl) drag.elapEl.textContent = tsStr;
-      clearTimeout(seekPreviewTimer);
-      seekPreviewTimer = setTimeout(() => {
-        requestSeekPreview(drag.track, drag.cid, drag.msgId, drag.sec);
-      }, 320);
+      scheduleSeekPreview(drag.track, drag.cid, drag.msgId, drag.sec);
     }
 
     function startSeekDrag(ev, cid) {
@@ -2539,7 +2710,7 @@
       updateSeekCooldownUI();
 
       try {
-        const res = await api(`/api/admin/channel/${cid}/seek`, {
+        const res = await api(`/api/v1/admin/channel/${cid}/seek`, {
           method: "POST",
           body: JSON.stringify(payload)
         });
@@ -2600,7 +2771,7 @@
         if (previewDurSec > 0) payload.duration_sec = previewDurSec;
       }
       try {
-        const res = await api(`/api/admin/channel/${cid}/jump`, {
+        const res = await api(`/api/v1/admin/channel/${cid}/jump`, {
           method: "POST",
           body: JSON.stringify(payload)
         });
@@ -2620,7 +2791,7 @@
     async function playlistAction(cid, action, needConfirm = false) {
       if (needConfirm && !confirm(`Confirm playlist ${action.toUpperCase()} for ${cid}?`)) return;
       try {
-        const res = await api(`/api/admin/channel/${cid}/playlist/${action}`, { method: "POST" });
+        const res = await api(`/api/v1/admin/channel/${cid}/playlist/${action}`, { method: "POST" });
         overviewData = res.overview;
         renderOverview();
         loadPlaylistItems(0);
@@ -2666,7 +2837,7 @@
       }
       plOffset = Math.max(0, offset);
       try {
-        const data = await api(`/api/admin/channel/${cid}/playlist/items?offset=${plOffset}&limit=60&q=${encodeURIComponent(q)}`);
+        const data = await api(`/api/v1/admin/channel/${cid}/playlist/items?offset=${plOffset}&limit=60&q=${encodeURIComponent(q)}`);
         plOffset = Number(data.offset || 0);
         const total = Number(data.total || 0);
         const totalPages = Math.max(1, Math.ceil(total / 60));
@@ -2743,7 +2914,7 @@
     async function removePlaylistItem(cid, msgId) {
       if (!confirm(`Remove message ${msgId} from playlist?`)) return;
       try {
-        const res = await api(`/api/admin/channel/${cid}/playlist/${msgId}`, { method: "DELETE" });
+        const res = await api(`/api/v1/admin/channel/${cid}/playlist/${msgId}`, { method: "DELETE" });
         overviewData = res.overview;
         renderOverview();
         loadPlaylistItems(plOffset);
@@ -2753,7 +2924,7 @@
 
     async function loadLogs() {
       try {
-        const data = await api(`/api/admin/logs?mode=${logMode}&page=${logPage}&per_page=50`);
+        const data = await api(`/api/v1/admin/logs?mode=${logMode}&page=${logPage}&per_page=50`);
         const suffix = data.truncated ? " (latest 1 MB)" : "";
         document.getElementById("log-stats").textContent =
           `${fmtBytes(data.size_bytes)}${suffix} • ${data.total_lines} lines • ${data.errors} err / ${data.warnings} warn • Page ${data.page + 1}/${data.total_pages}`;
@@ -2836,7 +3007,7 @@
 
     async function loadSetupState() {
       try {
-        setupState = await api("/api/admin/channel_setup/state");
+        setupState = await api("/api/v1/admin/channel_setup/state");
         if (selectedSetupCid && !(setupState.channels || []).some(c => String(c.id) === String(selectedSetupCid))) {
           selectedSetupCid = null;
         }
@@ -3074,7 +3245,7 @@
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Verifying...';
       try {
-        const res = await api("/api/admin/user_session/resolve_bots", {
+        const res = await api("/api/v1/admin/user_session/resolve_bots", {
           method: "POST",
           body: JSON.stringify({ tokens })
         });
@@ -3242,7 +3413,7 @@
       document.getElementById("setup-qr-timer").textContent = "LOADING...";
 
       try {
-        const res = await api("/api/admin/user_session/qr/start", { method: "POST" });
+        const res = await api("/api/v1/admin/user_session/qr/start", { method: "POST" });
         activeQrId = res.qr_id;
         renderQrResponse(res);
         if (res.status === "pending") {
@@ -3263,7 +3434,7 @@
       if (!activeQrId || qrPollInFlight) return;
       qrPollInFlight = true;
       try {
-        const res = await api(`/api/admin/user_session/qr/poll?qr_id=${encodeURIComponent(activeQrId)}`);
+        const res = await api(`/api/v1/admin/user_session/qr/poll?qr_id=${encodeURIComponent(activeQrId)}`);
         if (!activeQrId || res.qr_id !== activeQrId) return;
         renderQrResponse(res);
       } catch (err) {
@@ -3284,7 +3455,7 @@
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Verifying...';
       try {
-        const res = await api("/api/admin/user_session/qr/password", {
+        const res = await api("/api/v1/admin/user_session/qr/password", {
           method: "POST",
           body: JSON.stringify({ qr_id: activeQrId, password: pw })
         });
@@ -3301,7 +3472,7 @@
     async function cancelQrLogin() {
       stopQrPoll(true);
       try {
-        await api("/api/admin/user_session/qr/cancel", { method: "POST" });
+        await api("/api/v1/admin/user_session/qr/cancel", { method: "POST" });
       } catch (_) {}
     }
 
@@ -3321,7 +3492,7 @@
       if (!useEnv && connBtn) connBtn.innerHTML = '<span class="spinner"></span> Connecting...';
 
       try {
-        const res = await api("/api/admin/user_session/connect", {
+        const res = await api("/api/v1/admin/user_session/connect", {
           method: "POST",
           body: JSON.stringify({ session_string: sessionStr, use_env: Boolean(useEnv) })
         });
@@ -3346,7 +3517,7 @@
         btn.innerHTML = '<span class="spinner"></span> Disconnecting...';
       }
       try {
-        await api("/api/admin/user_session/disconnect", { method: "POST" });
+        await api("/api/v1/admin/user_session/disconnect", { method: "POST" });
         setupState.connected = false;
         setupState.user = null;
         setupState.channels = [];
@@ -3373,7 +3544,7 @@
         btn.innerHTML = '<span class="spinner"></span> Refreshing...';
       }
       try {
-        const res = await api("/api/admin/user_session/channels");
+        const res = await api("/api/v1/admin/user_session/channels");
         setupState.channels = res.channels || [];
         renderSetupChannels();
         updateSetupStepper();
@@ -3430,7 +3601,7 @@
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Creating...';
       try {
-        const res = await api("/api/admin/user_session/create_channel", {
+        const res = await api("/api/v1/admin/user_session/create_channel", {
           method: "POST",
           body: JSON.stringify({
             title,
@@ -3474,7 +3645,7 @@
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Promoting...';
       try {
-        const res = await api("/api/admin/user_session/add_workers", {
+        const res = await api("/api/v1/admin/user_session/add_workers", {
           method: "POST",
           body: JSON.stringify({
             chat_id: selectedSetupCid,

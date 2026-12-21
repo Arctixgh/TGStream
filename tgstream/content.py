@@ -122,6 +122,7 @@ ALERT_TITLES = {
     "stream_timeout": "Stream Timeout",
     "stream_recovered": "Stream Buffer Recovered",
     "seek_preview_created": "Seek Preview Created",
+    "document_video_preview": "Document Video Preview Used",
     "playlist_built": "Playlist Built",
     "playlist_scan_completed": "Playlist Scan Completed",
     "deleted_videos_pruned": "Deleted Videos Pruned",
