@@ -144,7 +144,14 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             callbacks = [button.callback_data for row in rows for button in row]
             self.assertIn("remote_dashboard_page:1", callbacks)
             self.assertIn("remote_dashboard_refresh", callbacks)
-            self.assertIn("remote_dashboard_auto", callbacks)
+            self.assertIn("remote_dashboard_auto_on", callbacks)
+            _, active_markup = status_mod.build_dashboard(auto=True)
+            active_callbacks = [
+                button.callback_data
+                for row in active_markup.inline_keyboard
+                for button in row
+            ]
+            self.assertIn("remote_dashboard_auto_off", active_callbacks)
             labels = [button.text for row in rows for button in row]
             self.assertIn("▶️ Start All (25)", labels)
             self.assertIn("⏸ Pause All (0)", labels)
@@ -170,7 +177,10 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             status_mod.dashboard_intervals[key] = _FakeInterval()
 
             async def refresh():
-                with patch.object(status_mod, "safe_edit", new=AsyncMock()) as mock_edit:
+                with (
+                    patch.object(status_mod, "_interval_enabled", return_value=True),
+                    patch.object(status_mod, "safe_edit", new=AsyncMock()) as mock_edit,
+                ):
                     await status_mod.auto_refresh_dashboard(_FakeClient(), *key)
                     return mock_edit.await_args.kwargs["reply_markup"]
 

@@ -275,8 +275,9 @@ class SetInterval:
     """
 
     _instances: set = set()
+    _keyed_instances: dict[object, "SetInterval"] = {}
 
-    def __init__(self, interval, action, *args, **kwargs):
+    def __init__(self, interval, action, *args, _registry_key=None, **kwargs):
         """
         Initializes the SetInterval timer.
 
@@ -285,18 +286,32 @@ class SetInterval:
             action: The awaitable function to execute.
             *args: Arguments to pass to the action.
             **kwargs: Keyword arguments to pass to the action.
+            _registry_key: Optional key that allows only one active timer per resource.
         """
+        if _registry_key is not None:
+            existing = self.get(_registry_key)
+            if existing is not None:
+                existing.cancel()
+
         self.interval = interval
         self.action = action
+        self.args = args
+        self.kwargs = kwargs.copy()
+        self.registry_key = _registry_key
+        self._cancel_requested = False
         from tgstream import loop
-        SetInterval._instances.add(self)
         self.task = loop.create_task(self._set_interval(*args, **kwargs))
+        SetInterval._instances.add(self)
+        if self.registry_key is not None:
+            SetInterval._keyed_instances[self.registry_key] = self
 
     async def _set_interval(self, *args, **kwargs):
         """The internal coroutine that runs the action periodically."""
         try:
-            while True:
+            while not self._cancel_requested:
                 await asleep(self.interval)
+                if self._cancel_requested:
+                    break
                 try:
                     await self.action(*args, **kwargs)
                 except asyncio.CancelledError:
@@ -304,13 +319,52 @@ class SetInterval:
                 except Exception as exc:
                     LOGGER.debug(f"SetInterval action error: {exc}")
         finally:
-            SetInterval._instances.discard(self)
+            self._unregister()
+
+    def _unregister(self):
+        SetInterval._instances.discard(self)
+        if (
+            self.registry_key is not None
+            and SetInterval._keyed_instances.get(self.registry_key) is self
+        ):
+            SetInterval._keyed_instances.pop(self.registry_key, None)
 
     def cancel(self):
         """Cancels the scheduled execution of the action."""
-        SetInterval._instances.discard(self)
-        if self.task and not self.task.done():
+        self._cancel_requested = True
+        self._unregister()
+        try:
+            current_task = asyncio.current_task()
+        except RuntimeError:
+            current_task = None
+        if self.task and not self.task.done() and self.task is not current_task:
             self.task.cancel()
+
+    @classmethod
+    def get(cls, key):
+        """Return the active timer registered for key, if any."""
+        interval = cls._keyed_instances.get(key)
+        if interval is not None and interval.task.done():
+            if cls._keyed_instances.get(key) is interval:
+                cls._keyed_instances.pop(key, None)
+            cls._instances.discard(interval)
+            return None
+        return interval
+
+    @classmethod
+    def start_unique(cls, key, interval, action, *args, **kwargs):
+        """Start one timer for key, reusing an existing active timer."""
+        existing = cls.get(key)
+        if existing is not None:
+            return existing
+        return cls(interval, action, *args, _registry_key=key, **kwargs)
+
+    @classmethod
+    def cancel_key(cls, key):
+        """Cancel the active timer registered for key, if any."""
+        interval = cls.get(key)
+        if interval is not None:
+            interval.cancel()
 
     @classmethod
     def cancel_all(cls):
@@ -318,6 +372,7 @@ class SetInterval:
         for inst in list(cls._instances):
             inst.cancel()
         cls._instances.clear()
+        cls._keyed_instances.clear()
 
 
 def _parse_time_span(token: str) -> float:

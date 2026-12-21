@@ -6,6 +6,7 @@ import sys
 from datetime import datetime
 from logging import (
     ERROR,
+    Filter,
     Formatter,
     Logger,
     StreamHandler,
@@ -171,6 +172,12 @@ logging.setLoggerClass(TgLogger)
 _formatter = ISTFormatter(_FMT, _DATEFMT)
 _console_formatter = ConsoleAdaptiveFormatter()
 
+
+class _WarningVisibilityFilter(Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return Telegram.LOG_LEVEL != "INFO" or record.levelno != logging.WARNING
+
+
 _file_handler = RotatingFileHandler(
     "log.txt",
     mode="a",
@@ -179,9 +186,11 @@ _file_handler = RotatingFileHandler(
     encoding="utf-8",
 )
 _file_handler.setFormatter(_formatter)
+_file_handler.addFilter(_WarningVisibilityFilter())
 
 _stream_handler = StreamHandler()
 _stream_handler.setFormatter(_console_formatter)
+_stream_handler.addFilter(_WarningVisibilityFilter())
 
 basicConfig(
     handlers=[_file_handler, _stream_handler],

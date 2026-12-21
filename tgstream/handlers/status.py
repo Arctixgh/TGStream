@@ -15,7 +15,7 @@ from tgstream.helpers import web_server
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.seek_preview import extract_seek_preview
 from tgstream.helpers.tgstream_client import ClientManager
-from tgstream.logger import enrich_log_channel_ids
+from tgstream.logger import enrich_log_channel_ids, get_logger
 from tgstream.content import (
     SEEK_FORMAT_HINT,
     SEEK_FORMAT_USAGE,
@@ -100,6 +100,8 @@ from tgstream.utils.rich_styles import (
     reply_rich,
 )
 
+LOGGER = get_logger("tgstream.handlers.status")
+
 
 # ──────────────────────────────────────────
 #  Interval & lock registries (keyed by (chat_id, msg_id))
@@ -110,6 +112,12 @@ remote_intervals: dict = {}   # (chat_id, msg_id) → SetInterval  (per-channel 
 dashboard_intervals: dict = {}  # (chat_id, msg_id) → SetInterval (control dashboard)
 log_intervals: dict    = {}   # (chat_id, msg_id) → SetInterval  (live log viewer)
 log_states: dict       = {}   # (chat_id, msg_id) → (mode, page)
+_interval_registries = (
+    status_intervals,
+    remote_intervals,
+    dashboard_intervals,
+    log_intervals,
+)
 confirm_locks: set     = set()   # (chat_id, msg_id) blocked during confirm dialogs
 jump_sessions: dict    = {}   # (chat_id, msg_id) → interactive jump state
 seek_sessions: dict    = {}   # (chat_id, msg_id) → interactive seek prompt state
@@ -343,7 +351,7 @@ def build_status_buttons(auto: bool = False, page: int = 0) -> object:
     btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "status_refresh", "header", style=ButtonStyle.PRIMARY)
     btn.data_button(
         f"⏱ {UI_BUTTONS['auto_on']}" if auto else f"⏱ {UI_BUTTONS['auto']}",
-        "status_auto",
+        "status_auto_off" if auto else "status_auto_on",
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
@@ -425,7 +433,7 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
     )
     btn.data_button(
         f"⏱ {UI_BUTTONS['auto_on']}" if auto else f"⏱ {UI_BUTTONS['auto']}",
-        "remote_dashboard_auto",
+        "remote_dashboard_auto_off" if auto else "remote_dashboard_auto_on",
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
@@ -531,7 +539,10 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
 def _dashboard_for_key(key: tuple[int, int], auto: bool | None = None) -> tuple[object, object]:
     _, page, _, _ = _dashboard_page_channels(control_dashboard_pages.get(key, 0))
     control_dashboard_pages[key] = page
-    return build_dashboard(page, key in dashboard_intervals if auto is None else auto)
+    return build_dashboard(
+        page,
+        _interval_enabled(dashboard_intervals, key) if auto is None else auto,
+    )
 
 
 # ──────────────────────────────────────────
@@ -706,7 +717,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", f"remote_refresh:{cid}", "header", style=ButtonStyle.PRIMARY)
     btn.data_button(
         f"⏱ {UI_BUTTONS['auto_on']}" if auto else f"⏱ {UI_BUTTONS['auto']}",
-        f"remote_auto:{cid}",
+        f"remote_auto_off:{cid}" if auto else f"remote_auto_on:{cid}",
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
@@ -795,7 +806,7 @@ async def _bg_attach_channel_cover(
         if now_mid != target_mid:
             return
 
-        auto_now = key in remote_intervals
+        auto_now = _interval_enabled(remote_intervals, key)
         text, markup = build_channel_page(cid, auto_now, cover_ref=cover_ref or "", loading_cover=False)
         try:
             edited_msg = await safe_edit(message, text, reply_markup=markup)
@@ -982,7 +993,7 @@ async def _bg_attach_status_covers(
             return
 
         cover_map, _, photo_targets = _collect_status_cover_state(client, page)
-        auto_now = key in status_intervals
+        auto_now = _interval_enabled(status_intervals, key)
         rich = build_status_text(cover_map=cover_map, loading_cids=None, page=page)
         markup = build_status_buttons(auto_now, page=page)
         try:
@@ -1125,53 +1136,82 @@ async def auto_refresh_status(client, chat_id: int, msg_id: int):
     key = (chat_id, msg_id)
     if key in confirm_locks:
         return
+    msg = None
     try:
         msg = await client.get_messages(chat_id, msg_id)
         if not msg or msg.empty:
-            _cancel_interval(status_intervals, key)
+            _cleanup_message(chat_id, msg_id)
             return
-        auto = key in status_intervals
+        if not _interval_enabled(status_intervals, key):
+            return
+        auto = True
         await _send_or_edit_status(client, msg, auto=auto, is_reply=False)
-    except Exception:
-        _cancel_interval(status_intervals, key)
+    except Exception as exc:
+        async def refresh_off():
+            if msg and not msg.empty:
+                await _send_or_edit_status(client, msg, auto=False, is_reply=False)
+
+        await _stop_failed_auto_refresh(
+            key, "status", exc, refresh_off if msg else None
+        )
 
 
 async def auto_refresh_dashboard(client, chat_id: int, msg_id: int):
     key = (chat_id, msg_id)
-    if key not in dashboard_intervals or key in confirm_locks:
+    if not _interval_enabled(dashboard_intervals, key) or key in confirm_locks:
         return
+    msg = None
     try:
         msg = await client.get_messages(chat_id, msg_id)
         if not msg or msg.empty:
-            _cancel_interval(dashboard_intervals, key)
+            _cleanup_message(chat_id, msg_id)
             return
-        if key not in dashboard_intervals:
+        if not _interval_enabled(dashboard_intervals, key):
             return
         text, markup = _dashboard_for_key(key, auto=True)
         await safe_edit(msg, text, reply_markup=markup)
-    except Exception:
-        _cancel_interval(dashboard_intervals, key)
+    except Exception as exc:
+        async def refresh_off():
+            if msg and not msg.empty:
+                text, markup = _dashboard_for_key(key, auto=False)
+                await safe_edit(msg, text, reply_markup=markup)
+
+        await _stop_failed_auto_refresh(
+            key, "control dashboard", exc,
+            refresh_off if msg else None,
+        )
 
 
 async def auto_update_remote(client, chat_id: int, msg_id: int, cid: int):
     key = (chat_id, msg_id)
     if key in confirm_locks:
         return
+    msg = None
     try:
         msg = await client.get_messages(chat_id, msg_id)
         if not msg or msg.empty:
-            _cancel_interval(remote_intervals, key)
+            _cleanup_message(chat_id, msg_id)
             return
-        auto = key in remote_intervals
+        if not _interval_enabled(remote_intervals, key):
+            return
+        auto = True
         await _edit_channel_page(client, msg, cid, auto)
-    except Exception:
-        _cancel_interval(remote_intervals, key)
+    except Exception as exc:
+        async def refresh_off():
+            if msg and not msg.empty:
+                await _edit_channel_page(client, msg, cid, auto=False)
+
+        await _stop_failed_auto_refresh(
+            key, "channel control", exc,
+            refresh_off if msg else None,
+        )
 
 
 async def auto_refresh_log(client, chat_id: int, msg_id: int):
     key = (chat_id, msg_id)
-    if key in confirm_locks or key not in log_intervals:
+    if key in confirm_locks or not _interval_enabled(log_intervals, key):
         return
+    msg = None
     try:
         msg = await client.get_messages(chat_id, msg_id)
         if not msg or msg.empty:
@@ -1179,8 +1219,16 @@ async def auto_refresh_log(client, chat_id: int, msg_id: int):
             return
         mode, page = log_states.get(key, ("all", 0))
         await safe_edit(msg, _build_log_rich(mode=mode, page=page, auto=True), reply_markup=None)
-    except Exception:
-        _cleanup_message(chat_id, msg_id)
+    except Exception as exc:
+        async def refresh_off():
+            if msg and not msg.empty:
+                mode, page = log_states.get(key, ("all", 0))
+                await safe_edit(msg, _build_log_rich(mode=mode, page=page, auto=False), reply_markup=None)
+
+        await _stop_failed_auto_refresh(
+            key, "log viewer", exc,
+            refresh_off if msg else None,
+        )
 
 
 # ──────────────────────────────────────────
@@ -1193,56 +1241,100 @@ def _cancel_interval(registry: dict, key):
         iv.cancel()
 
 
+def _interval_enabled(registry: dict, key) -> bool:
+    interval = registry.get(key)
+    if interval is None:
+        return False
+    if SetInterval.get(key) is interval:
+        return True
+    registry.pop(key, None)
+    return False
+
+
+def _cancel_message_auto_refresh(key):
+    for registry in _interval_registries:
+        _cancel_interval(registry, key)
+    SetInterval.cancel_key(key)
+
+
+def _start_message_auto_refresh(registry: dict, key, action, *args):
+    current = SetInterval.get(key)
+    if (
+        current is not None
+        and registry.get(key) is current
+        and current.action is action
+        and current.args == args
+        and not current.kwargs
+    ):
+        return current
+
+    _cancel_message_auto_refresh(key)
+    interval = SetInterval.start_unique(key, 3, action, *args)
+    registry[key] = interval
+    return interval
+
+
+def _set_message_auto_refresh(registry: dict, key, enabled: bool, action, *args) -> bool:
+    if enabled:
+        _start_message_auto_refresh(registry, key, action, *args)
+    else:
+        _cancel_message_auto_refresh(key)
+    return enabled
+
+
+def _toggle_message_auto_refresh(registry: dict, key, action, *args) -> bool:
+    return _set_message_auto_refresh(
+        registry, key, not _interval_enabled(registry, key), action, *args
+    )
+
+
+async def _stop_failed_auto_refresh(key, panel: str, error: Exception, refresh_off=None):
+    _cancel_message_auto_refresh(key)
+    LOGGER.warning(
+        f"{panel} auto-refresh stopped for chat={key[0]} message={key[1]} "
+        f"after {type(error).__name__}: {error}"
+    )
+    if refresh_off is not None:
+        try:
+            await refresh_off()
+        except Exception as update_error:
+            LOGGER.warning(
+                f"Could not update {panel} auto-refresh button for "
+                f"chat={key[0]} message={key[1]}: {update_error}"
+            )
+
+
 def _toggle_status_auto(client, chat_id: int, msg_id: int) -> bool:
     key = (chat_id, msg_id)
-    if key in status_intervals:
-        _cancel_interval(status_intervals, key)
-        return False
-    status_intervals[key] = SetInterval(
-        3, auto_refresh_status, client, chat_id, msg_id
+    return _toggle_message_auto_refresh(
+        status_intervals, key, auto_refresh_status, client, chat_id, msg_id
     )
-    return True
 
 
 def _toggle_dashboard_auto(client, chat_id: int, msg_id: int) -> bool:
     key = (chat_id, msg_id)
-    if key in dashboard_intervals:
-        _cancel_interval(dashboard_intervals, key)
-        return False
-    dashboard_intervals[key] = SetInterval(
-        3, auto_refresh_dashboard, client, chat_id, msg_id
+    return _toggle_message_auto_refresh(
+        dashboard_intervals, key, auto_refresh_dashboard, client, chat_id, msg_id
     )
-    return True
 
 
 def _toggle_remote_auto(client, chat_id: int, msg_id: int, cid: int) -> bool:
     key = (chat_id, msg_id)
-    if key in remote_intervals:
-        _cancel_interval(remote_intervals, key)
-        return False
-    remote_intervals[key] = SetInterval(
-        3, auto_update_remote, client, chat_id, msg_id, cid
+    return _toggle_message_auto_refresh(
+        remote_intervals, key, auto_update_remote, client, chat_id, msg_id, cid
     )
-    return True
 
 
 def _toggle_log_auto(client, chat_id: int, msg_id: int) -> bool:
     key = (chat_id, msg_id)
-    if key in log_intervals:
-        _cancel_interval(log_intervals, key)
-        return False
-    log_intervals[key] = SetInterval(
-        3, auto_refresh_log, client, chat_id, msg_id
+    return _toggle_message_auto_refresh(
+        log_intervals, key, auto_refresh_log, client, chat_id, msg_id
     )
-    return True
 
 
 def _cleanup_message(chat_id: int, msg_id: int):
     key = (chat_id, msg_id)
-    _cancel_interval(status_intervals, key)
-    _cancel_interval(remote_intervals, key)
-    _cancel_interval(dashboard_intervals, key)
-    _cancel_interval(log_intervals, key)
+    _cancel_message_auto_refresh(key)
     log_states.pop(key, None)
     confirm_locks.discard(key)
     _invalidate_remote_panel(key)
@@ -1280,7 +1372,7 @@ def _control_callback_channel_id(data: str) -> int | None:
 
 
 async def _recover_stale_control_panel(key: tuple[int, int], message) -> None:
-    _cancel_interval(remote_intervals, key)
+    _cancel_message_auto_refresh(key)
     _cleanup_jump_session(key)
     _cleanup_seek_session(key)
     _invalidate_remote_panel(key)
@@ -1343,7 +1435,7 @@ async def confirm_action(client, query: CallbackQuery, action: str, cid: int) ->
 
     async def on_timeout():
         confirm_locks.discard(key)
-        auto = key in remote_intervals
+        auto = _interval_enabled(remote_intervals, key)
         try:
             await _edit_channel_page(client, query.message, cid, auto)
         except Exception:
@@ -1815,12 +1907,12 @@ async def _jump_watcher(key: tuple[int, int]) -> None:
         chat_id, msg_id = key
         async with sess["edit_lock"]:
             if was_auto and cid in controller.playlist_managers:
-                remote_intervals[key] = SetInterval(
-                    3, auto_update_remote,
+                _start_message_auto_refresh(
+                    remote_intervals, key, auto_update_remote,
                     sess["client"], chat_id, msg_id, cid,
                 )
             if cid in controller.playlist_managers:
-                auto = key in remote_intervals
+                auto = _interval_enabled(remote_intervals, key)
                 await _edit_channel_page(sess["client"], sess["message"], cid, auto)
             else:
                 text, markup = _dashboard_for_key(key)
@@ -1837,9 +1929,9 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
     key      = (chat_id, msg_id)
     _invalidate_remote_panel(key)
     prev     = _cleanup_jump_session(key)
-    was_auto = prev["was_auto"] if prev else (key in remote_intervals)
+    was_auto = prev["was_auto"] if prev else _interval_enabled(remote_intervals, key)
 
-    if key in remote_intervals:
+    if _interval_enabled(remote_intervals, key):
         _cancel_interval(remote_intervals, key)
 
     pl_player = controller.playlist_players.get(cid)
@@ -2110,7 +2202,7 @@ async def _execute_jump_play(client, message, key: tuple[int, int], cid: int, ta
     sess = _cleanup_jump_session(key)
     if sess:
         sess["version"] += 1
-    was_auto = sess["was_auto"] if sess else (key in remote_intervals)
+    was_auto = sess["was_auto"] if sess else _interval_enabled(remote_intervals, key)
 
     ok = (
         controller.play_now(cid, target_id, start_at=start_at)
@@ -2132,12 +2224,12 @@ async def _execute_jump_play(client, message, key: tuple[int, int], cid: int, ta
             return
 
         if was_auto:
-            remote_intervals[key] = SetInterval(
-                3, auto_update_remote,
+            _start_message_auto_refresh(
+                remote_intervals, key, auto_update_remote,
                 client, chat_id, msg_id, cid,
             )
 
-        auto = key in remote_intervals
+        auto = _interval_enabled(remote_intervals, key)
         await _edit_channel_page(client, message, cid, auto)
 
 
@@ -2153,17 +2245,17 @@ async def handle_jump_cancel(client, query: CallbackQuery, cid: int):
     sess = _cleanup_jump_session(key)
     if sess:
         sess["version"] += 1
-    was_auto = sess["was_auto"] if sess else (key in remote_intervals)
+    was_auto = sess["was_auto"] if sess else _interval_enabled(remote_intervals, key)
 
     lock = sess["edit_lock"] if sess else asyncio.Lock()
     async with lock:
         if was_auto:
-            remote_intervals[key] = SetInterval(
-                3, auto_update_remote,
+            _start_message_auto_refresh(
+                remote_intervals, key, auto_update_remote,
                 client, chat_id, msg_id, cid,
             )
 
-        auto = key in remote_intervals
+        auto = _interval_enabled(remote_intervals, key)
         await _edit_channel_page(client, query.message, cid, auto)
 
 
@@ -3000,9 +3092,22 @@ async def _seek_watcher(key: tuple[int, int]) -> None:
         chat_id, msg_id = key
         async with expired["edit_lock"]:
             if expired.get("was_auto") and cid in controller.playlist_managers:
-                remote_intervals[key] = SetInterval(3, auto_update_remote, expired["client"], chat_id, msg_id, cid)
+                _start_message_auto_refresh(
+                    remote_intervals,
+                    key,
+                    auto_update_remote,
+                    expired["client"],
+                    chat_id,
+                    msg_id,
+                    cid,
+                )
             if cid in controller.playlist_managers:
-                await _edit_channel_page(expired["client"], expired["message"], cid, key in remote_intervals)
+                await _edit_channel_page(
+                    expired["client"],
+                    expired["message"],
+                    cid,
+                    _interval_enabled(remote_intervals, key),
+                )
     except asyncio.CancelledError:
         return
     except Exception:
@@ -3016,8 +3121,8 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
     _invalidate_remote_panel(key)
     _cleanup_jump_session(key)
     prev = _cleanup_seek_session(key)
-    was_auto = prev["was_auto"] if prev else (key in remote_intervals)
-    if key in remote_intervals:
+    was_auto = prev["was_auto"] if prev else _interval_enabled(remote_intervals, key)
+    if _interval_enabled(remote_intervals, key):
         _cancel_interval(remote_intervals, key)
 
     user_id = query.from_user.id if (query.from_user and not query.from_user.is_bot) else None
@@ -3058,8 +3163,10 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
         await delete_message(msg)
         async with active["edit_lock"]:
             if active.get("was_auto") and cid in controller.playlist_managers:
-                remote_intervals[key] = SetInterval(3, auto_update_remote, c, chat_id, msg_id, cid)
-            auto = key in remote_intervals
+                _start_message_auto_refresh(
+                    remote_intervals, key, auto_update_remote, c, chat_id, msg_id, cid
+                )
+            auto = _interval_enabled(remote_intervals, key)
             await _edit_channel_page(c, active["message"], cid, auto)
         msg.stop_propagation()
 
@@ -3267,9 +3374,13 @@ async def handle_seek_preview_prompt(
     was_auto = (
         prev["was_auto"]
         if prev
-        else (cleaned_jump["was_auto"] if cleaned_jump else (key in remote_intervals))
+        else (
+            cleaned_jump["was_auto"]
+            if cleaned_jump
+            else _interval_enabled(remote_intervals, key)
+        )
     )
-    if key in remote_intervals:
+    if _interval_enabled(remote_intervals, key):
         _cancel_interval(remote_intervals, key)
 
     user_id = query.from_user.id if (query.from_user and not query.from_user.is_bot) else None
@@ -3451,7 +3562,7 @@ def _build_log_rich(mode: str = "all", page: int = 0, auto: bool = False):
     auto_btn = RICH_BUTTON(
         "⏱ Auto ✅" if auto else "⏱ Auto",
         style=RichButtonStyle.SUCCESS if auto else RichButtonStyle.DEFAULT,
-        callback_data=f"log_cb:auto:{mode}:{page}",
+        callback_data=f"log_cb:{'auto_off' if auto else 'auto_on'}:{mode}:{page}",
     )
 
     if not os.path.isfile(log_path) or os.path.getsize(log_path) == 0:
@@ -3598,7 +3709,7 @@ async def log_callback(client, query: CallbackQuery):
         return await query.message.reply_document(log_path, caption="📄 TG Stream runtime log")
 
     parts = data.split(":")
-    if len(parts) == 4 and parts[1] in ("view", "auto"):
+    if len(parts) == 4 and parts[1] in ("view", "auto", "auto_on", "auto_off"):
         mode = parts[2] if parts[2] in ("all", "err") else "all"
         try:
             page = max(0, int(parts[3]))
@@ -3606,11 +3717,22 @@ async def log_callback(client, query: CallbackQuery):
             page = 0
 
         log_states[key] = (mode, page)
-        if parts[1] == "auto":
-            auto = _toggle_log_auto(client, chat_id, msg_id)
+        if parts[1] in ("auto", "auto_on", "auto_off"):
+            if parts[1] == "auto":
+                auto = _toggle_log_auto(client, chat_id, msg_id)
+            else:
+                auto = _set_message_auto_refresh(
+                    log_intervals,
+                    key,
+                    parts[1] == "auto_on",
+                    auto_refresh_log,
+                    client,
+                    chat_id,
+                    msg_id,
+                )
             await query.answer("⏱ Live log refresh ON (3s)" if auto else "⏱ Live log refresh OFF")
         else:
-            auto = key in log_intervals
+            auto = _interval_enabled(log_intervals, key)
             await query.answer()
 
         await safe_edit(query.message, _build_log_rich(mode=mode, page=page, auto=auto), reply_markup=None)
@@ -3638,11 +3760,22 @@ async def status_callback(client, query: CallbackQuery):
         return
 
     if data == "status_refresh":
-        auto = key in status_intervals
+        auto = _interval_enabled(status_intervals, key)
         return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
 
-    if data == "status_auto":
-        auto = _toggle_status_auto(client, chat_id, msg_id)
+    if data in ("status_auto", "status_auto_on", "status_auto_off"):
+        if data == "status_auto":
+            auto = _toggle_status_auto(client, chat_id, msg_id)
+        else:
+            auto = _set_message_auto_refresh(
+                status_intervals,
+                key,
+                data == "status_auto_on",
+                auto_refresh_status,
+                client,
+                chat_id,
+                msg_id,
+            )
         return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False)
 
     if data == "status_page_info":
@@ -3653,7 +3786,7 @@ async def status_callback(client, query: CallbackQuery):
             page = int(data.split(":", 1)[1])
         except ValueError:
             return
-        auto = key in status_intervals
+        auto = _interval_enabled(status_intervals, key)
         return await _send_or_edit_status(
             client,
             query.message,
@@ -3707,8 +3840,7 @@ async def control_callback(client, query: CallbackQuery):
 
     # ── dashboard ──────────────────────────
     if data == "remote_dashboard":
-        _cancel_interval(remote_intervals, key)
-        _cancel_interval(status_intervals, key)
+        _cancel_message_auto_refresh(key)
         _cleanup_seek_session(key)
         _invalidate_remote_panel(key)
         text, markup = _dashboard_for_key(key)
@@ -3718,8 +3850,23 @@ async def control_callback(client, query: CallbackQuery):
         text, markup = _dashboard_for_key(key)
         return await safe_edit(query.message, text, reply_markup=markup)
 
-    if data == "remote_dashboard_auto":
-        auto = _toggle_dashboard_auto(client, chat_id, msg_id)
+    if data in (
+        "remote_dashboard_auto",
+        "remote_dashboard_auto_on",
+        "remote_dashboard_auto_off",
+    ):
+        if data == "remote_dashboard_auto":
+            auto = _toggle_dashboard_auto(client, chat_id, msg_id)
+        else:
+            auto = _set_message_auto_refresh(
+                dashboard_intervals,
+                key,
+                data == "remote_dashboard_auto_on",
+                auto_refresh_dashboard,
+                client,
+                chat_id,
+                msg_id,
+            )
         text, markup = _dashboard_for_key(key, auto=auto)
         return await safe_edit(query.message, text, reply_markup=markup)
 
@@ -3733,11 +3880,10 @@ async def control_callback(client, query: CallbackQuery):
 
     # ── switch to status panel ──────────────
     if data == "remote_status":
-        _cancel_interval(remote_intervals, key)
-        _cancel_interval(dashboard_intervals, key)
+        _cancel_message_auto_refresh(key)
         _cleanup_seek_session(key)
         _invalidate_remote_panel(key)
-        auto = key in status_intervals
+        auto = _interval_enabled(status_intervals, key)
         return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False, page=0)
 
     # ── centralized controls ───────────────
@@ -3771,29 +3917,41 @@ async def control_callback(client, query: CallbackQuery):
 
     # ── open channel page ───────────────────
     if data.startswith("remote_open:"):
-        _cancel_interval(status_intervals, key)
-        _cancel_interval(dashboard_intervals, key)
+        _cancel_message_auto_refresh(key)
         cid  = int(data.split(":")[1])
-        auto = key in remote_intervals
+        auto = _interval_enabled(remote_intervals, key)
         return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── manual refresh ──────────────────────
     if data.startswith("remote_refresh:"):
         cid  = int(data.split(":")[1])
-        auto = key in remote_intervals
+        auto = _interval_enabled(remote_intervals, key)
         return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── toggle auto-refresh ─────────────────
-    if data.startswith("remote_auto:"):
-        cid  = int(data.split(":")[1])
-        auto = _toggle_remote_auto(client, chat_id, msg_id, cid)
+    if data.startswith(("remote_auto:", "remote_auto_on:", "remote_auto_off:")):
+        action, raw_cid = data.split(":", 1)
+        cid = int(raw_cid)
+        if action == "remote_auto":
+            auto = _toggle_remote_auto(client, chat_id, msg_id, cid)
+        else:
+            auto = _set_message_auto_refresh(
+                remote_intervals,
+                key,
+                action == "remote_auto_on",
+                auto_update_remote,
+                client,
+                chat_id,
+                msg_id,
+                cid,
+            )
         return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── confirm-cancel (back to channel) ────
     if data.startswith("confirm_cancel:"):
         cid = int(data.split(":")[1])
         confirm_locks.discard(key)
-        auto = key in remote_intervals
+        auto = _interval_enabled(remote_intervals, key)
         return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── playback controls ───────────────────
@@ -3818,7 +3976,9 @@ async def control_callback(client, query: CallbackQuery):
         cid = int(raw_cid)
         sess = _cleanup_seek_session(key)
         if sess and sess.get("was_auto") and cid in controller.playlist_managers:
-            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
+            _start_message_auto_refresh(
+                remote_intervals, key, auto_update_remote, client, chat_id, msg_id, cid
+            )
         controller.seek(cid, delta=float(raw_delta))
 
     elif data.startswith("remote_seek_abs:"):
@@ -3826,7 +3986,9 @@ async def control_callback(client, query: CallbackQuery):
         cid = int(raw_cid)
         sess = _cleanup_seek_session(key)
         if sess and sess.get("was_auto") and cid in controller.playlist_managers:
-            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
+            _start_message_auto_refresh(
+                remote_intervals, key, auto_update_remote, client, chat_id, msg_id, cid
+            )
         controller.seek(cid, seconds=float(raw_sec))
 
     elif data.startswith("remote_seek_prompt:"):
@@ -3837,8 +3999,10 @@ async def control_callback(client, query: CallbackQuery):
         cid = int(data.split(":")[1])
         sess = _cleanup_seek_session(key)
         if sess and sess.get("was_auto") and cid in controller.playlist_managers:
-            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
-        auto = key in remote_intervals
+            _start_message_auto_refresh(
+                remote_intervals, key, auto_update_remote, client, chat_id, msg_id, cid
+            )
+        auto = _interval_enabled(remote_intervals, key)
         return await _edit_channel_page(client, query.message, cid, auto)
 
     elif data.startswith("remote_seek_preview:"):
@@ -3860,8 +4024,10 @@ async def control_callback(client, query: CallbackQuery):
         cid = int(data.split(":")[1])
         sess = _cleanup_seek_session(key)
         if sess and sess.get("was_auto") and cid in controller.playlist_managers:
-            remote_intervals[key] = SetInterval(3, auto_update_remote, client, chat_id, msg_id, cid)
-        auto = key in remote_intervals
+            _start_message_auto_refresh(
+                remote_intervals, key, auto_update_remote, client, chat_id, msg_id, cid
+            )
+        auto = _interval_enabled(remote_intervals, key)
         return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── destructive actions (confirm first) ─
@@ -3875,7 +4041,7 @@ async def control_callback(client, query: CallbackQuery):
         confirmed = await confirm_action(client, query, action, cid)
 
         if not confirmed:
-            auto = key in remote_intervals
+            auto = _interval_enabled(remote_intervals, key)
             return await _edit_channel_page(client, query.message, cid, auto)
 
         await safe_edit(
@@ -3938,7 +4104,7 @@ async def control_callback(client, query: CallbackQuery):
         return
 
     # ── default: refresh channel page ───────
-    auto = key in remote_intervals
+    auto = _interval_enabled(remote_intervals, key)
     await _edit_channel_page(client, query.message, cid, auto)
 
 

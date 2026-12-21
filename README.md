@@ -129,11 +129,23 @@ On startup, TG Stream truncates `log.txt` for a clean run, binds the web server 
 | `WORKERS` | No | `6` | Pyrogram worker count per client |
 | `SLEEP_THRESHOLD` | No | `30` | Automatic FloodWait sleep threshold (seconds) |
 | `MAX_CONCURRENT_TRANSMISSIONS` | No | `10` | Max concurrent transmissions per client |
-| `LOG_LEVEL` | No | `INFO` | Logging level (`INFO`, `DEBUG`, `WARNING`, etc.) |
+| `LOG_LEVEL` | No | `INFO` | Minimum log level. At `INFO`, warnings are hidden; see logging levels below. |
 | `USER_SESSION` | No | `""` | Optional Pyrogram user session string (also obtainable via Admin QR Login) |
 | `ADMIN_USERNAME` | No | `admin` | Web `/admin` console username |
 | `ADMIN_PASSWORD` | No | `admin` | Web `/admin` console password |
 | `ADMIN_SESSION_SECRET` | No | Random hex | Secret key for signing `/admin` session cookies |
+
+### Logging Levels
+
+`LOG_LEVEL` applies to both the console and `log.txt`. Change it in `.env` and restart the application for the new level to take effect.
+
+| Value | Logs shown |
+|---|---|
+| `DEBUG` | Debug, info, warning, error, and critical |
+| `INFO` *(default)* | Info and errors; warning logs are hidden |
+| `WARNING` | Warning, error, and critical |
+| `ERROR` | Error and critical |
+| `CRITICAL` | Critical only |
 
 ### 🎥 `HLS_VIDEO_MODE` Options
 
