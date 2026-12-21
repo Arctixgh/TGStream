@@ -228,6 +228,44 @@
     .channel-bulk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .channel-bulk-actions[hidden] { display: none; }
     .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 260px; min-width: 0; }
+    .channel-picker { position: relative; flex: 0 1 270px; min-width: 190px; z-index: 20; }
+    .channel-picker.is-open { z-index: 70; }
+    .channel-picker-trigger {
+      display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 42px;
+      padding: 5px 10px; text-align: left; color: var(--text); background: var(--surface-2);
+      border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: none;
+    }
+    .channel-picker-trigger:hover { transform: none; background: var(--surface); border-color: var(--border-hi); }
+    .channel-picker-trigger:focus-visible, .channel-picker-option:focus-visible {
+      outline: 2px solid var(--cyan); outline-offset: 2px;
+    }
+    .channel-picker-trigger:disabled { opacity: 0.65; cursor: default; }
+    .channel-picker-avatar {
+      width: 30px; height: 30px; flex: 0 0 30px; position: relative; overflow: hidden;
+      display: grid; place-items: center; border-radius: 9px; color: var(--emerald);
+      background: linear-gradient(135deg, var(--accent-soft), var(--accent-soft-2));
+      border: 1px solid var(--border-hi); font-size: 0.78rem; font-weight: 800;
+    }
+    .channel-picker-avatar img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit;
+    }
+    .channel-picker-text { display: grid; min-width: 0; flex: 1 1 auto; }
+    .channel-picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; font-weight: 700; }
+    .channel-picker-id { overflow: hidden; color: var(--muted); font: 0.68rem var(--font-mono); text-overflow: ellipsis; }
+    .channel-picker-caret { color: var(--muted); }
+    .channel-picker-menu {
+      position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 70;
+      max-height: min(320px, 60vh); overflow: auto; padding: 5px;
+      background: var(--surface-solid, var(--surface)); border: 1px solid var(--border-hi);
+      border-radius: 12px; box-shadow: var(--shadow);
+    }
+    .channel-picker-menu[hidden] { display: none; }
+    .channel-picker-option {
+      display: flex; align-items: center; gap: 9px; width: 100%; min-height: 46px; padding: 6px 8px;
+      color: var(--text); background: transparent; border: 0; border-radius: 8px; cursor: pointer; text-align: left;
+    }
+    .channel-picker-option:hover, .channel-picker-option:focus-visible { background: var(--surface-2); }
+    .channel-picker-option[aria-selected="true"] { background: var(--accent-soft); }
     .bar input, .bar select, .card input, .card select, .modal-card input {
       padding: 9px 11px; font-size: 0.84rem;
     }
@@ -1049,7 +1087,18 @@
         <div id="pl-shell" class="pl-shell" hidden>
           <div class="bar">
             <div class="inline-form">
-              <select id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)"></select>
+              <div class="channel-picker" id="pl-channel-picker">
+                <button type="button" class="channel-picker-trigger" id="pl-channel-trigger" aria-haspopup="listbox" aria-controls="pl-channel-menu" aria-expanded="false" onclick="togglePlaylistChannelPicker()" onkeydown="handlePlaylistPickerTriggerKeydown(event)">
+                  <span class="channel-picker-avatar" id="pl-channel-selected-avatar" aria-hidden="true">📺</span>
+                  <span class="channel-picker-text">
+                    <span class="channel-picker-name" id="pl-channel-selected-name">Select a channel</span>
+                    <span class="channel-picker-id" id="pl-channel-selected-id"></span>
+                  </span>
+                  <span class="channel-picker-caret" aria-hidden="true">▾</span>
+                </button>
+                <div class="channel-picker-menu" id="pl-channel-menu" role="listbox" aria-labelledby="pl-channel-trigger" onkeydown="handlePlaylistPickerMenuKeydown(event)" hidden></div>
+                <select id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)" hidden aria-hidden="true" tabindex="-1"></select>
+              </div>
               <input id="pl-search" type="search" placeholder="Filter Msg ID or #track..." oninput="loadPlaylistItems(0)" style="flex:1 1 160px" />
             </div>
             <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
@@ -1884,6 +1933,147 @@
       updateSeekCooldownUI();
     }
 
+    function setPlaylistChannelPickerOpen(open, focusSelected = false) {
+      const picker = document.getElementById("pl-channel-picker");
+      const trigger = document.getElementById("pl-channel-trigger");
+      const menu = document.getElementById("pl-channel-menu");
+      if (!picker || !trigger || !menu) return;
+      picker.classList.toggle("is-open", open);
+      trigger.setAttribute("aria-expanded", String(open));
+      menu.hidden = !open;
+      if (open && focusSelected) {
+        const selected = Array.from(menu.children).find(option => option.getAttribute("aria-selected") === "true");
+        (selected || menu.firstElementChild || trigger).focus();
+      }
+    }
+
+    function togglePlaylistChannelPicker() {
+      const menu = document.getElementById("pl-channel-menu");
+      setPlaylistChannelPickerOpen(Boolean(menu && menu.hidden), true);
+    }
+
+    function focusPlaylistPickerOption(step, current) {
+      const menu = document.getElementById("pl-channel-menu");
+      const options = menu ? Array.from(menu.children) : [];
+      if (!options.length) return;
+      const currentIndex = options.indexOf(current);
+      const nextIndex = currentIndex < 0
+        ? (step < 0 ? options.length - 1 : 0)
+        : (currentIndex + step + options.length) % options.length;
+      options[nextIndex].focus();
+    }
+
+    function handlePlaylistPickerTriggerKeydown(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPlaylistChannelPickerOpen(false);
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) return;
+      event.preventDefault();
+      const menu = document.getElementById("pl-channel-menu");
+      if (menu && menu.hidden) {
+        setPlaylistChannelPickerOpen(true);
+        const step = event.key === "ArrowUp" ? -1 : 1;
+        focusPlaylistPickerOption(step);
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        focusPlaylistPickerOption(event.key === "ArrowUp" ? -1 : 1, event.target);
+      }
+    }
+
+    function handlePlaylistPickerMenuKeydown(event) {
+      const option = event.target.closest("[role='option']");
+      if (!option) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        focusPlaylistPickerOption(event.key === "ArrowUp" ? -1 : 1, option);
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        const menu = document.getElementById("pl-channel-menu");
+        const options = menu ? Array.from(menu.children) : [];
+        (event.key === "Home" ? options[0] : options[options.length - 1])?.focus();
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        option.click();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        setPlaylistChannelPickerOpen(false);
+        document.getElementById("pl-channel-trigger")?.focus();
+      } else if (event.key === "Tab") {
+        setPlaylistChannelPickerOpen(false);
+      }
+    }
+
+    function selectPlaylistChannel(cid) {
+      const sel = document.getElementById("pl-cid");
+      const nextCid = String(cid);
+      const changed = sel.value !== nextCid;
+      sel.value = nextCid;
+      plRangesOpen = false;
+      setPlaylistChannelPickerOpen(false);
+      document.getElementById("pl-channel-trigger")?.focus();
+      if (changed) sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    function renderPlaylistChannelPicker(channels, selectedCid) {
+      const trigger = document.getElementById("pl-channel-trigger");
+      const menu = document.getElementById("pl-channel-menu");
+      const avatar = document.getElementById("pl-channel-selected-avatar");
+      const name = document.getElementById("pl-channel-selected-name");
+      const id = document.getElementById("pl-channel-selected-id");
+      if (!trigger || !menu || !avatar || !name || !id) return;
+
+      const selected = channels.find(ch => String(ch.cid) === String(selectedCid));
+      trigger.disabled = !channels.length;
+      if (selected) {
+        name.textContent = selected.channel_name || `Channel ${selected.cid}`;
+        id.textContent = selected.cid;
+        syncChannelAvatar(avatar, selected.cid, selected.channel_name, selected.logo_url);
+      } else {
+        name.textContent = channels.length ? "Select a channel" : "No channels";
+        id.textContent = "";
+        avatar.dataset.avatarState = "";
+        avatar.textContent = "📺";
+        setPlaylistChannelPickerOpen(false);
+      }
+
+      const signature = JSON.stringify(channels.map(ch => [
+        String(ch.cid), String(ch.channel_name || ""), String(ch.logo_url || "")
+      ]));
+      if (menu.dataset.signature !== signature) {
+        const focusedCid = menu.contains(document.activeElement)
+          ? document.activeElement.dataset.channelId
+          : null;
+        menu.innerHTML = channels.map(ch => `
+          <div class="channel-picker-option" role="option" tabindex="-1" data-channel-id="${esc(ch.cid)}"
+            onclick="selectPlaylistChannel(this.dataset.channelId)">
+            <span class="channel-picker-avatar" data-channel-avatar aria-hidden="true"></span>
+            <span class="channel-picker-text">
+              <span class="channel-picker-name">${esc(ch.channel_name || `Channel ${ch.cid}`)}</span>
+              <span class="channel-picker-id">${esc(ch.cid)}</span>
+            </span>
+          </div>
+        `).join("");
+        menu.dataset.signature = signature;
+        channels.forEach((ch, index) => {
+          const optionAvatar = menu.children[index]?.querySelector("[data-channel-avatar]");
+          syncChannelAvatar(optionAvatar, ch.cid, ch.channel_name, ch.logo_url);
+        });
+        if (focusedCid && !menu.hidden) {
+          Array.from(menu.children).find(option => option.dataset.channelId === focusedCid)?.focus();
+        }
+      }
+
+      Array.from(menu.children).forEach(option => {
+        option.setAttribute("aria-selected", String(option.dataset.channelId === String(selectedCid)));
+      });
+    }
+
+    document.addEventListener("click", event => {
+      const picker = document.getElementById("pl-channel-picker");
+      if (picker && !picker.contains(event.target)) setPlaylistChannelPickerOpen(false);
+    });
+
     function renderPlaylistSelector(channels) {
       const sel = document.getElementById("pl-cid");
       const prev = sel.value;
@@ -1892,6 +2082,7 @@
       document.getElementById("pl-shell").hidden = !hasChannels;
       sel.innerHTML = channels.map(ch => `<option value="${ch.cid}">${esc(ch.channel_name)} (${ch.cid})</option>`).join("");
       if (prev && channels.some(c => String(c.cid) === String(prev))) sel.value = prev;
+      renderPlaylistChannelPicker(channels, sel.value);
 
       const cid = sel.value;
       const ch = channels.find(c => String(c.cid) === String(cid));

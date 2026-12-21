@@ -111,6 +111,18 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertIn("bulkActions.hidden = chList.length === 0", html)
         self.assertIn('document.getElementById("pl-no-channels").hidden = hasChannels', html)
 
+    def test_admin_console_playlist_channel_picker(self):
+        html = admin_web._render_html("admin_console.html")
+
+        self.assertIn('id="pl-channel-picker"', html)
+        self.assertIn('aria-haspopup="listbox"', html)
+        self.assertIn('id="pl-channel-menu" role="listbox"', html)
+        self.assertIn('id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)" hidden', html)
+        self.assertIn('role="option"', html)
+        self.assertIn("syncChannelAvatar(optionAvatar", html)
+        self.assertIn("handlePlaylistPickerMenuKeydown", html)
+        self.assertIn("selectPlaylistChannel(this.dataset.channelId)", html)
+
     def test_owner_links_show_first_name_and_target_username(self):
         class _Owner:
             username = "owner_handle"
