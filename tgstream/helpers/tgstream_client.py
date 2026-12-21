@@ -136,6 +136,8 @@ class ClientManager:
     BNAME: Optional[str] = None
     ID: Optional[int] = None
     HNAME: Optional[str] = None
+    OWNER_USERNAME: Optional[str] = None
+    OWNER_FIRST_NAME: Optional[str] = None
 
     _lock: asyncio.Lock = asyncio.Lock()
 
@@ -265,11 +267,49 @@ class ClientManager:
                 username=cls.HNAME,
             )
 
+            await cls._resolve_owner_profile()
+
+    @classmethod
+    async def _resolve_owner_profile(cls) -> None:
+        cls.OWNER_USERNAME = None
+        cls.OWNER_FIRST_NAME = None
+        if not Telegram.OWNER_ID or not cls.bot:
+            return
+
+        try:
+            owner = await asyncio.wait_for(
+                cls.bot.get_users(Telegram.OWNER_ID),
+                timeout=3,
+            )
+        except Exception as exc:
+            LOGGER.warning(
+                f"Could not resolve Telegram owner username for OWNER_ID={Telegram.OWNER_ID}: {exc}"
+            )
+            return
+
+        username = getattr(owner, "username", None)
+        first_name = getattr(owner, "first_name", None)
+        cls.OWNER_FIRST_NAME = first_name or None
+        if username:
+            cls.OWNER_USERNAME = username
+        else:
+            LOGGER.warning(
+                f"Telegram owner OWNER_ID={Telegram.OWNER_ID} has no public username; "
+                "web links will use the ID-based Telegram URL"
+            )
+
     @classmethod
     def get_admin_link(cls) -> tuple[str, str]:
-        """Return (display_label, ID-based tg:// URL) for the bot admin/owner."""
+        """Return the owner's first name and a username-based Telegram link when available."""
         if Telegram.OWNER_ID:
-            return str(Telegram.OWNER_ID), f"tg://openmessage?user_id={Telegram.OWNER_ID}"
+            username = cls.OWNER_USERNAME
+            label = cls.OWNER_FIRST_NAME or "Owner"
+            url = (
+                f"https://t.me/{username.lstrip('@')}"
+                if username
+                else f"tg://openmessage?user_id={Telegram.OWNER_ID}"
+            )
+            return label, url
         return "Admin", "tg://resolve"
 
     @classmethod

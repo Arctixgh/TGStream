@@ -1,14 +1,15 @@
-![TGStream wordmark](./tgstream/web/tgstream-wordmark.png)
-
-**Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player & Interactive Admin Console**
-
-[![Version](https://img.shields.io/badge/version-v3.3.5-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&logo=fastapi&logoColor=white)](requirements.txt)
-[![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](tgstream/__init__.py)
-[![GitHub](https://img.shields.io/badge/GitHub-Arctixgh%2FTGStream-181717?style=for-the-badge&logo=github)](https://github.com/Arctixgh/TGStream)
-
-*Stream Telegram channel video playlists continuously as live HLS feeds with zero gap between tracks, multi-worker round-robin downloading, dual Telegram bot management, remote alerting, interactive QR/session channel setup, and an authenticated Web Admin Console.*
+<div align="center">
+  <p><img src="./tgstream/web/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
+  <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
+  <p>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v3.3.6-0ea5e9?style=for-the-badge" alt="Version v3.3.6" /></a>
+    <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
+    <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
+    <a href="https://github.com/Arctixgh/TGStream"><img src="https://img.shields.io/badge/GitHub-Arctixgh%2FTGStream-181717?style=for-the-badge&amp;logo=github" alt="GitHub Arctixgh/TGStream" /></a>
+  </p>
+  <p><em>Stream Telegram channel video playlists continuously as live HLS feeds with zero gap between tracks, multi-worker round-robin downloading, dual Telegram bot management, remote alerting, interactive QR/session channel setup, and an authenticated Web Admin Console.</em></p>
+</div>
 
 ---
 
@@ -21,7 +22,7 @@
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (non-blocking background fetch with `file_id` caching), action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
 - **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 54-theme picker (**17 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **Graphite Amber**), automatic LAN URL banner, and mobile-safe clipboard fallback.
-- **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels**, **Playlists**, **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion).
+- **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels** (comma-separated channel add and channel-aware bulk controls), **Playlists** (contextual empty state when no channels are configured), **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion); owner shortcuts display the owner's first name and link to their Telegram username.
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, displays channel names with CID fallbacks and truncates long names in runtime logs, and truncates `log.txt` cleanly on every app startup.
 
 ---
@@ -222,7 +223,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 - `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies and login rate limiting (`5` attempts in `300s`, followed by a `300s` lockout). Sessions expire after 8 hours, use `SameSite=Lax`, and are marked `Secure` when `ADMIN_COOKIE_SECURE=true` behind HTTPS. The web server refuses to start with the default `admin/admin` credential pair or a password shorter than 12 characters.
 - Every `/api/v1/admin/*` route except login and logout requires a valid admin session (`401 Unauthorized` otherwise). The diagnostic `/status` compatibility route is also protected:
   - **Session & Overview**: `POST /api/v1/admin/login`, `POST /api/v1/admin/logout`, `GET /api/v1/admin/overview`, and `GET /api/v1/admin/status`.
-  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/v1/admin/channels/add`), channel logo avatars, collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview including generated covers and probed metadata for document videos, and optional **Start At** timestamp).
+  - **Channels & Playback**: Start/Stop All, add & start one or more comma-separated channel IDs in the web console (`/api/v1/admin/channels/add`), channel logo avatars, collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview including generated covers and probed metadata for document videos, and optional **Start At** timestamp).
   - **Playlists**: Start, Stop, Pause, Resume, Scan Now, Restart, Clear, channel logo header, manual Refresh + 3s Auto-Refresh toggle, browse/search track IDs, jump-to-play, or delete single track IDs.
   - **Workers & Access Matrix**: Live worker load/DC table, including active preview transfers, and per-channel bot membership check (`/api/v1/admin/channels/check_access`).
   - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/v1/admin/logs/download`).
@@ -240,7 +241,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 104 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks and preview-transfer load accounting, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, document-video metadata and generated-cover previews, idle preview-streamer cleanup, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 108 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks and preview-transfer load accounting, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, document-video metadata and generated-cover previews, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -252,7 +253,7 @@ Includes 104 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v3.3.5), loop & controller init
+│   ├── __init__.py                 # Version metadata (v3.3.6), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
 │   ├── content.py                  # Central UI labels, titles, footers, alerts & reusable text

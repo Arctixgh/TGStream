@@ -101,6 +101,134 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertIn("Web server startup skipped", logs.output[0])
         self.assertIn("Admin web credentials are unsafe", logs.output[0])
 
+    def test_admin_console_empty_channel_states(self):
+        html = admin_web._render_html("admin_console.html")
+
+        self.assertIn('id="channel-bulk-actions" class="channel-bulk-actions" hidden', html)
+        self.assertIn('id="pl-no-channels" class="card pl-no-channels"', html)
+        self.assertIn("No channels configured yet", html)
+        self.assertIn('id="pl-shell" class="pl-shell" hidden', html)
+        self.assertIn("bulkActions.hidden = chList.length === 0", html)
+        self.assertIn('document.getElementById("pl-no-channels").hidden = hasChannels', html)
+
+    def test_owner_links_show_first_name_and_target_username(self):
+        class _Owner:
+            username = "owner_handle"
+            first_name = "Alice"
+
+        class _Bot:
+            async def get_users(self, user_id):
+                self.user_id = user_id
+                return _Owner()
+
+        bot = _Bot()
+        with (
+            patch.object(Telegram, "OWNER_ID", 123456),
+            patch.object(ClientManager, "bot", bot),
+            patch.object(ClientManager, "OWNER_USERNAME", None),
+            patch.object(ClientManager, "OWNER_FIRST_NAME", None),
+        ):
+            asyncio.run(ClientManager._resolve_owner_profile())
+            self.assertEqual(bot.user_id, 123456)
+            self.assertEqual(ClientManager.OWNER_USERNAME, "owner_handle")
+            self.assertEqual(ClientManager.OWNER_FIRST_NAME, "Alice")
+            label, url = ClientManager.get_admin_link()
+            self.assertEqual(label, "Alice")
+            self.assertEqual(url, "https://t.me/owner_handle")
+
+            login_html = admin_web._render_html("admin_login.html")
+            self.assertIn("Admin (Alice)", login_html)
+            self.assertIn('href="https://t.me/owner_handle"', login_html)
+            self.assertNotIn("Admin ID (123456)", login_html)
+            console_html = admin_web._render_html("admin_console.html")
+            self.assertIn("Admin (Alice)", console_html)
+            self.assertIn('href="https://t.me/owner_handle"', console_html)
+
+    def test_owner_link_falls_back_to_id_when_username_is_missing(self):
+        class _Owner:
+            username = None
+            first_name = "Alice"
+
+        class _Bot:
+            async def get_users(self, _user_id):
+                return _Owner()
+
+        with (
+            patch.object(Telegram, "OWNER_ID", 123456),
+            patch.object(ClientManager, "bot", _Bot()),
+            patch.object(ClientManager, "OWNER_USERNAME", None),
+            patch.object(ClientManager, "OWNER_FIRST_NAME", None),
+            self.assertLogs("tgstream.client", level="WARNING"),
+        ):
+            asyncio.run(ClientManager._resolve_owner_profile())
+            label, url = ClientManager.get_admin_link()
+
+        self.assertEqual(label, "Alice")
+        self.assertEqual(url, "tg://openmessage?user_id=123456")
+
+    def test_admin_console_parses_comma_separated_channel_ids(self):
+        html = admin_web._render_html("admin_console.html")
+        self.assertIn('placeholder="Channel IDs, comma-separated"', html)
+        parser = re.search(r"function parseChannelIds\(value\) \{[\s\S]*?\n    \}", html)
+        add_handler = re.search(r"async function addChannel\(e\) \{[\s\S]*?\n    \}", html)
+        self.assertIsNotNone(parser)
+        self.assertIsNotNone(add_handler)
+
+        node = shutil.which("node") or r"C:\Program Files\nodejs\node.EXE"
+        if not os.path.exists(node):
+            self.skipTest("node executable not available for JavaScript check")
+        script = (
+            parser.group(0)
+            + "\n"
+            + add_handler.group(0)
+            + r"""
+const assert = require("assert");
+let overviewData = null;
+let rendered = 0;
+let toast = "";
+let toastDuration = 0;
+const requested = [];
+const input = { value: "-1001, -1002, -1001, -1003", disabled: false };
+const submitButton = { textContent: "➕ Add & Start", disabled: false };
+const form = { querySelector: () => submitButton };
+const document = { getElementById: () => input };
+async function api(_url, options) {
+  const cid = JSON.parse(options.body).cid;
+  requested.push(cid);
+  if (cid === -1002) throw new Error("already registered");
+  return { overview: { requested: [...requested] } };
+}
+function renderOverview() { rendered++; }
+function showToast(message, duration) { toast = message; toastDuration = duration; }
+
+(async () => {
+  assert.deepStrictEqual(parseChannelIds("-1001, -1002, -1001"), [-1001, -1002]);
+  for (const value of ["", "-1001,", "abc, -1002", "0", "9007199254740992"]) {
+    assert.throws(() => parseChannelIds(value));
+  }
+  await addChannel({
+    preventDefault() {},
+    currentTarget: form
+  });
+  assert.deepStrictEqual(requested, [-1001, -1002, -1003]);
+  assert.strictEqual(input.value, "-1002");
+  assert.strictEqual(input.disabled, false);
+  assert.strictEqual(submitButton.disabled, false);
+  assert.strictEqual(submitButton.textContent, "➕ Add & Start");
+  assert.strictEqual(rendered, 1);
+  assert.deepStrictEqual(overviewData.requested, requested);
+  assert.match(toast, /2 added; 1 failed/);
+  assert.match(toast, /already registered/);
+  assert.strictEqual(toastDuration, 7000);
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+        )
+        result = subprocess.run([node, "-e", script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_templates_assets_and_js_syntax(self):
         node = shutil.which("node") or r"C:\Program Files\nodejs\node.EXE"
         if not os.path.exists(node):

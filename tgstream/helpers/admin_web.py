@@ -1294,7 +1294,7 @@ def _render_html(template_name: str) -> str:
         safe_url = html_lib.escape(admin_url)
         safe_lbl = html_lib.escape(admin_lbl)
         owner_login_link = (
-            f' &nbsp;•&nbsp; <a href="{safe_url}">👤 Admin ID ({safe_lbl})</a>'
+            f' &nbsp;•&nbsp; <a href="{safe_url}">👤 Admin ({safe_lbl})</a>'
         )
         owner_console_btn = (
             f'<a class="btn" href="{safe_url}">👤 Admin ({safe_lbl})</a>'

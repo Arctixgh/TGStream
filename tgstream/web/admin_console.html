@@ -225,6 +225,8 @@
       background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
       padding: 12px 14px; margin-bottom: 14px; min-width: 0;
     }
+    .channel-bulk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .channel-bulk-actions[hidden] { display: none; }
     .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 260px; min-width: 0; }
     .bar input, .bar select, .card input, .card select, .modal-card input {
       padding: 9px 11px; font-size: 0.84rem;
@@ -460,6 +462,18 @@
     }
 
     .pl-shell { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .pl-shell[hidden] { display: none; }
+    .pl-no-channels {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; min-height: 250px; padding: 28px 20px; text-align: center;
+    }
+    .pl-no-channels[hidden] { display: none; }
+    .pl-no-channels-icon {
+      display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px;
+      background: var(--accent-soft); border: 1px solid var(--accent-border); font-size: 1.5rem;
+    }
+    .pl-no-channels h3 { margin: 0; font-size: 1rem; }
+    .pl-no-channels p { max-width: 44ch; margin: 0; color: var(--muted); font-size: 0.84rem; line-height: 1.5; }
     .pl-hero-head {
       display: flex; align-items: center; justify-content: space-between;
       gap: 12px; flex-wrap: wrap; min-width: 0;
@@ -1001,16 +1015,18 @@
         </div>
         <div class="bar">
           <form class="inline-form" onsubmit="addChannel(event)">
-            <input id="add-cid" type="number" placeholder="Channel ID (e.g. -1001234567890)" required style="flex:1 1 200px" />
+            <input id="add-cid" type="text" placeholder="Channel IDs, comma-separated" aria-label="Channel IDs, comma-separated" title="Enter one or more numeric channel IDs separated by commas" required style="flex:1 1 200px" />
             <button type="submit" class="btn-primary">➕ Add &amp; Start</button>
           </form>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags">🛡 Seek Confirm: ON</button>
-            <button type="button" class="btn-success" onclick="allStreams('start_all')">▶ Start All</button>
-            <button type="button" class="btn-warn" onclick="allStreams('pause_all')">⏸ Pause All</button>
-            <button type="button" class="btn-success" onclick="allStreams('resume_all')">▶ Resume All</button>
-            <button type="button" onclick="allStreams('restart_all', true)">🔁 Restart All</button>
-            <button type="button" class="btn-danger" onclick="allStreams('stop_all', true)">🛑 Stop All</button>
+            <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
+              <button type="button" class="btn-success" onclick="allStreams('start_all')">▶ Start All</button>
+              <button type="button" class="btn-warn" onclick="allStreams('pause_all')">⏸ Pause All</button>
+              <button type="button" class="btn-success" onclick="allStreams('resume_all')">▶ Resume All</button>
+              <button type="button" onclick="allStreams('restart_all', true)">🔁 Restart All</button>
+              <button type="button" class="btn-danger" onclick="allStreams('stop_all', true)">🛑 Stop All</button>
+            </div>
           </div>
         </div>
         <div id="channels-grid" class="grid"></div>
@@ -1024,7 +1040,13 @@
             <p>Inspect tracks, find message IDs, and manage scanner state.</p>
           </div>
         </div>
-        <div class="pl-shell">
+        <div id="pl-no-channels" class="card pl-no-channels" role="status" aria-labelledby="pl-no-channels-title">
+          <div class="pl-no-channels-icon" aria-hidden="true">📋</div>
+          <h3 id="pl-no-channels-title">No channels configured yet</h3>
+          <p>Add a channel first, then its playlist, scanner controls, and track queue will appear here.</p>
+          <button type="button" class="btn-primary" onclick="openAddChannelForm()">➕ Add a channel</button>
+        </div>
+        <div id="pl-shell" class="pl-shell" hidden>
           <div class="bar">
             <div class="inline-form">
               <select id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)"></select>
@@ -1516,6 +1538,11 @@
       if (tab === "setup") loadSetupState();
     }
 
+    function openAddChannelForm() {
+      switchTab("channels", document.querySelector('.tab-btn[data-tab="channels"]'));
+      document.getElementById("add-cid").focus();
+    }
+
     async function refreshAll(showErr = false) {
       try {
         overviewData = await api("/api/v1/admin/overview");
@@ -1536,6 +1563,8 @@
 
       const cntCh = document.getElementById("nav-cnt-channels");
       if (cntCh) cntCh.textContent = String(chList.length);
+      const bulkActions = document.getElementById("channel-bulk-actions");
+      if (bulkActions) bulkActions.hidden = chList.length === 0;
       const cntWk = document.getElementById("nav-cnt-workers");
       if (cntWk) cntWk.textContent = String(sys.worker_count ?? 0);
       const railLoad = document.getElementById("rail-load");
@@ -1858,6 +1887,9 @@
     function renderPlaylistSelector(channels) {
       const sel = document.getElementById("pl-cid");
       const prev = sel.value;
+      const hasChannels = channels.length > 0;
+      document.getElementById("pl-no-channels").hidden = hasChannels;
+      document.getElementById("pl-shell").hidden = !hasChannels;
       sel.innerHTML = channels.map(ch => `<option value="${ch.cid}">${esc(ch.channel_name)} (${ch.cid})</option>`).join("");
       if (prev && channels.some(c => String(c.cid) === String(prev))) sel.value = prev;
 
@@ -1874,10 +1906,23 @@
       }
       if (!ch) {
         box.innerHTML = "";
+        document.getElementById("pl-items").innerHTML = "";
+        const ranges = document.getElementById("pl-ranges-panel");
+        ranges.innerHTML = "";
+        ranges.classList.remove("open");
+        plLastRanges = [];
+        plRangesOpen = false;
+        document.getElementById("pl-title").textContent = "Playlist Studio";
+        document.getElementById("pl-meta").textContent = "Add a channel to manage its playlist";
+        document.getElementById("pl-search").value = "";
         if (badge) {
           badge.className = "badge idle";
           badge.textContent = "IDLE";
         }
+        document.getElementById("pl-stat-total").textContent = "—";
+        document.getElementById("pl-stat-playing").textContent = "—";
+        document.getElementById("pl-stat-scan").textContent = "—";
+        document.getElementById("pl-stat-latest").textContent = "—";
         return;
       }
 
@@ -1992,20 +2037,74 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
+    function parseChannelIds(value) {
+      const tokens = value.split(",").map(token => token.trim());
+      if (!tokens.length || tokens.some(token => !/^-?\d+$/.test(token))) {
+        throw new Error("Enter channel IDs as comma-separated whole numbers.");
+      }
+      const ids = tokens.map(Number);
+      if (ids.some(cid => !Number.isSafeInteger(cid) || cid === 0)) {
+        throw new Error("Each channel ID must be a non-zero safe integer.");
+      }
+      return [...new Set(ids)];
+    }
+
     async function addChannel(e) {
       e.preventDefault();
-      const cid = Number(document.getElementById("add-cid").value);
-      if (!cid) return;
+      const form = e.currentTarget;
+      const input = document.getElementById("add-cid");
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const originalLabel = submitBtn.textContent;
+      let cids;
       try {
-        const res = await api("/api/v1/admin/channels/add", {
-          method: "POST",
-          body: JSON.stringify({ cid, start_now: true })
-        });
-        overviewData = res.overview;
-        renderOverview();
-        document.getElementById("add-cid").value = "";
-        showToast("✅ Channel added & started: " + cid);
-      } catch (e) { showToast("❌ " + e.message); }
+        cids = parseChannelIds(input.value);
+      } catch (error) {
+        showToast("❌ " + error.message);
+        input.focus();
+        return;
+      }
+
+      const duplicateCount = input.value.split(",").length - cids.length;
+      const added = [];
+      const failed = [];
+      let latestOverview = null;
+      submitBtn.disabled = true;
+      input.disabled = true;
+      try {
+        for (let index = 0; index < cids.length; index++) {
+          const cid = cids[index];
+          submitBtn.textContent = `Adding ${index + 1}/${cids.length}…`;
+          try {
+            const res = await api("/api/v1/admin/channels/add", {
+              method: "POST",
+              body: JSON.stringify({ cid, start_now: true })
+            });
+            latestOverview = res.overview;
+            added.push(cid);
+          } catch (error) {
+            failed.push({ cid, message: error.message });
+          }
+        }
+
+        if (latestOverview) {
+          overviewData = latestOverview;
+          renderOverview();
+        }
+        input.value = failed.map(item => item.cid).join(", ");
+        const duplicateNote = duplicateCount
+          ? ` (${duplicateCount} duplicate ID${duplicateCount === 1 ? "" : "s"} ignored)`
+          : "";
+        if (failed.length) {
+          const details = failed.map(item => `${item.cid}: ${item.message}`).join("; ");
+          showToast(`${added.length} added; ${failed.length} failed: ${details}${duplicateNote}`, 7000);
+        } else {
+          showToast(`✅ Added & started ${added.length} channel${added.length === 1 ? "" : "s"}${duplicateNote}`);
+        }
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalLabel;
+        input.disabled = false;
+      }
     }
 
     async function removeChannel(cid) {
