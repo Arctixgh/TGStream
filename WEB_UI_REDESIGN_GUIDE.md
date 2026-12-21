@@ -12,7 +12,7 @@ All frontend files live in `tgstream/web/` and are loaded by FastAPI via `tgstre
 |---|---|---|
 | `tgstream/web/theme.css` | `GET /assets/theme.css` | Shared theme tokens, base controls, status badges, progress bars, modal, toast, and theme-picker styles |
 | `tgstream/web/studio.css` | `GET /assets/studio.css` | Responsive broadcast-console presentation shared by the player, login, and admin pages |
-| `tgstream/web/common.js` | `GET /assets/common.js` | All 54 theme definitions (`THEMES`), instant boot-flash prevention (`tgstream_theme_boot`), theme picker popover, formatting helpers (`fmtBytes`, `fmtDuration`, `fmtEndsText`), toast, and HTTP-safe clipboard copy (`window.TgUI`) |
+| `tgstream/web/common.js` | `GET /assets/common.js` | All 55 theme definitions (`THEMES`), instant boot-flash prevention (`tgstream_theme_boot`), theme picker popover, formatting helpers (`fmtBytes`, `fmtDuration`, `fmtEndsText`), toast, and HTTP-safe clipboard copy (`window.TgUI`) |
 | `tgstream/web/hls.html` | `GET /`, `GET /hls` | Public **Live HLS Studio Player** (`hls.js` video player, LAN banner, search/state filters, channel broadcast cards) |
 | `tgstream/web/admin_login.html` | `GET /admin` *(unauthenticated)* | Admin login screen (`/api/v1/admin/login`) |
 | `tgstream/web/admin_console.html` | `GET /admin` *(authenticated)* | 5-tab **Admin Console** (`Channels`, `Playlists`, `Workers`, `Logs`, `Setup`), Jump Browser modal, Seek controls, and Setup wizard |
@@ -42,15 +42,15 @@ The Python backend injects these exact placeholders via `.replace(...)` before s
 
 ---
 
-## 3. Visual System & 54-Theme Support
+## 3. Visual System & 55-Theme Support
 
-The interface uses a restrained graphite-and-amber broadcast-control-room direction, native system fonts, and no runtime Tailwind or web-font CDN dependency. `graphite_amber` is the default; all other theme presets remain selectable.
+The interface uses the TGStream logo palette of graphite, amber, and cyan, native system fonts, and no runtime Tailwind or web-font CDN dependency. `tgstream_brand` is the default; all other theme presets remain selectable.
 
 ### Zero-Flash Boot Script
 Keep the tiny inline `<script>` in `<head>` (reading `localStorage.getItem("tgstream_theme_boot")`) before stylesheets load so switching pages never flashes the wrong theme.
 
 ### Required CSS Custom Properties (`theme.css` + `common.js`)
-`common.js` dynamically writes theme colors onto `document.documentElement.style` for all **54 themes** (17 Dark/AMOLED, 22 Deep/Soft Dark, 15 Light/Soft Light; default `graphite_amber`). Your CSS **must** consume these variables instead of hardcoded colors:
+`common.js` dynamically writes theme colors onto `document.documentElement.style` for all **55 themes** (18 Dark/AMOLED, 22 Deep/Soft Dark, 15 Light/Soft Light; default `tgstream_brand`). Your CSS **must** consume these variables instead of hardcoded colors:
 - **Backgrounds & Surfaces**: `--bg`, `--bg-2`, `--surface`, `--surface-solid`, `--surface-glass`, `--surface-2`, `--surface-3`, `--surface-subtle`, `--topbar-bg`, `--backdrop-bg`, `--media-bg`
 - **Text**: `--text`, `--text-soft`, `--muted`, `--dim`, `--on-accent`
 - **Accents & Status**: `--emerald` (primary accent), `--cyan` (secondary accent), `--amber` (warning/paused), `--rose` (danger/error), `--accent-grad`, `--accent-grad-h`, `--accent-grad-v`, `--accent-soft`, `--accent-soft-2`, `--accent-border`, `--accent-glow`, `--focus-ring`, `--success`, `--success-bg`, `--success-text`, `--danger-text`
@@ -58,7 +58,7 @@ Keep the tiny inline `<script>` in `<head>` (reading `localStorage.getItem("tgst
 
 ### `window.TgUI` API (`common.js`)
 Exposed globally on `window.TgUI`:
-- `THEMES` — Map of all 54 theme objects (`classic_dark`, `amoled_midnight`, `minimal_white`, etc.)
+- `THEMES` — Map of all 55 theme objects (`tgstream_brand`, `classic_dark`, `amoled_midnight`, `minimal_white`, etc.)
 - `initTheme(btnId)`, `toggleTheme(btnId)`, `selectTheme(id)`, `applyTheme(id)`, `filterThemes(query)`
 - `esc(str)`, `fmtBytes(bytes)`, `fmtDuration(sec)`, `fmtEndsText(playback, isPaused, isRunning)`
 - `showToast(message)` (expects `<div id="toast" class="toast"></div>`)
@@ -133,7 +133,7 @@ Any redesign **must preserve** these behaviors and identifiers checked by `tests
 
 1. **Valid Inline JavaScript**: Every `<script>` block in `hls.html`, `admin_login.html`, and `admin_console.html` is extracted and syntax-checked with `node --check`.
 2. **Required Markers in `hls.html`**: Must include `"Live HLS Studio Player"` and `chLogoCache`.
-3. **Required Markers in `common.js`**: Must keep all 54 theme keys in `THEMES`.
+3. **Required Markers in `common.js`**: Must keep all 55 theme keys in `THEMES`.
 4. **Required Markers in `admin_console.html`**:
    - `"Admin Console"`, `channels-grid`, `ch-breakdown`, `syncChannelCover`, `syncChannelAvatar`
    - `pl-avatar`, `pl-auto-btn`, `pl-stats-grid`, `pl-track-card`, `pl-ranges-panel`, `jumpToCurrentPlaylistPage`
@@ -165,6 +165,6 @@ Copy and paste this prompt when asking another AI to redesign your Web UI:
 >
 > **Strict rules:**
 > 1. Read `WEB_UI_REDESIGN_GUIDE.md` first and follow every API route, placeholder (`__APP_TITLE__`, `__APP_VERSION__`, `__ASSET_VER__`, etc.), CSS variable, `window.TgUI` helper, and test marker listed there.
-> 2. Keep all 54 themes in `tgstream/web/common.js` working via CSS variables (no hardcoded hex backgrounds/text that break light or dark themes).
+> 2. Keep all 55 themes in `tgstream/web/common.js` working via CSS variables (no hardcoded hex backgrounds/text that break light or dark themes).
 > 3. Preserve all features: `hls.js` player + audio track switcher + LAN banner, Admin login + 2FA QR setup wizard, Jump Browser with 10k+ range drill-down + cover preview + Start-At input, smooth draggable seek bar with `15s` cooldown + Seek Confirm toggle, Playlists Studio with range drawer + 3s auto-refresh, Workers matrix, and Live Logs.
 > 4. Run `.\myenv\Scripts\python.exe -m unittest discover -s tests -v` after editing and ensure the full suite (including `node --check`) passes.

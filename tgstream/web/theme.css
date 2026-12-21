@@ -13,37 +13,37 @@
   --radius-lg: 18px;
   --glass-blur: 16px;
 
-  /* Default Theme: Graphite Amber */
-  --theme-color: #0E0F12;
-  --bg: #0E0F12;
-  --bg-2: #14161A;
-  --bg-glow-1: rgba(245, 158, 11, 0.08);
-  --bg-glow-2: rgba(251, 191, 36, 0.06);
-  --surface: rgba(25, 27, 32, 0.98);
-  --surface-solid: #191B20;
-  --surface-glass: rgba(25, 27, 32, 0.98);
-  --surface-2: #23262D;
-  --surface-3: #2B2F38;
-  --surface-subtle: #1E2127;
-  --topbar-bg: #0E0F12;
+  /* Default Theme: TGStream Brand */
+  --theme-color: #10141B;
+  --bg: #10141B;
+  --bg-2: #161C26;
+  --bg-glow-1: rgba(255, 172, 2, 0.08);
+  --bg-glow-2: rgba(0, 187, 244, 0.06);
+  --surface: rgba(27, 34, 45, 0.94);
+  --surface-solid: #1B222D;
+  --surface-glass: rgba(22, 28, 38, 0.88);
+  --surface-2: #252E3A;
+  --surface-3: #303A48;
+  --surface-subtle: #1F2732;
+  --topbar-bg: rgba(22, 28, 38, 0.88);
   --backdrop-bg: rgba(0, 0, 0, 0.8);
-  --media-bg: #14161A;
+  --media-bg: #161C26;
   --overlay-bg: rgba(0, 0, 0, 0.8);
   --overlay-text: #F7F7F8;
-  --overlay-border: #3E424D;
+  --overlay-border: #2A333F;
 
-  --border: #3E424D;
-  --border-subtle: #2B2E36;
-  --border-hi: rgba(245, 158, 11, 0.50);
+  --border: #3B4654;
+  --border-subtle: #2A333F;
+  --border-hi: rgba(255, 172, 2, 0.50);
   --text: #F7F7F8;
   --text-soft: #B5B8C2;
   --muted: #B5B8C2;
   --dim: #7D8291;
 
   /* Accent & Status Colors */
-  --emerald: #F59E0B;
-  --cyan: #FBBF24;
-  --amber: #FCD34D;
+  --emerald: #FFAC02;
+  --cyan: #00BBF4;
+  --amber: #FFD166;
   --rose: #F87171;
   --accent-1: var(--emerald);
   --accent-2: var(--cyan);
@@ -53,16 +53,16 @@
   --on-accent: #1A1002;
   --on-accent-dark: #1A1002;
 
-  --accent-soft: #3A290B;
-  --accent-soft-2: rgba(251, 191, 36, 0.12);
-  --accent-border: rgba(245, 158, 11, 0.44);
-  --accent-glow: rgba(245, 158, 11, 0.12);
-  --focus-ring: rgba(245, 158, 11, 0.20);
+  --accent-soft: #3D2D0A;
+  --accent-soft-2: rgba(0, 187, 244, 0.14);
+  --accent-border: rgba(255, 172, 2, 0.44);
+  --accent-glow: rgba(255, 172, 2, 0.24);
+  --focus-ring: rgba(255, 172, 2, 0.20);
 
-  --cyan-soft: rgba(251, 191, 36, 0.15);
-  --cyan-border: rgba(251, 191, 36, 0.42);
-  --amber-soft: #382C0C;
-  --amber-border: rgba(252, 211, 77, 0.42);
+  --cyan-soft: rgba(0, 187, 244, 0.15);
+  --cyan-border: rgba(0, 187, 244, 0.42);
+  --amber-soft: #3A2D12;
+  --amber-border: rgba(255, 209, 102, 0.42);
   --rose-soft: #38161A;
   --rose-border: rgba(248, 113, 113, 0.42);
   --success: #34d399;

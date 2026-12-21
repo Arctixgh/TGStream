@@ -261,7 +261,7 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                     self.assertIn("chLogoCache", body)
                 if url == "/assets/common.js":
                     for k in (
-                        "classic_dark", "graphite_amber", "amoled_midnight", "obsidian_emerald",
+                        "classic_dark", "tgstream_brand", "graphite_amber", "amoled_midnight", "obsidian_emerald",
                         "royal_violet", "slate_ocean", "tiffany_noir", "carbon_crimson",
                         "phantom_blue", "onyx_copper", "midnight_plum", "high_contrast",
                         "amber_terminal", "synthwave", "solarized_dark", "ocean_deep", "forest_pine",
@@ -276,6 +276,8 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                         "dawn", "sand_dune", "sky_breeze",
                     ):
                         self.assertIn(k, body)
+                    self.assertIn('const DEFAULT_THEME = "tgstream_brand"', body)
+                    self.assertIn("Filter ${Object.keys(THEMES).length} themes...", body)
                 if url in ("/", "/hls", "/admin"):
                     for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", body):
                         if not js.strip():

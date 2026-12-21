@@ -51,13 +51,14 @@
     return { pos, ends, full: `${pos} • ${ends}` };
   }
 
-  // Exact 54 themes: [id, name, group("dark_amoled"|"deep_dark"|"light"), isDark,
+  // Exact 55 themes: [id, name, group("dark_amoled"|"deep_dark"|"light"), isDark,
   //   bg, bg2, surface, elevated, container, subtle,
   //   accent, accent2, accentSoft, onAccent, border, borderSubtle, scrim,
   //   text, secondary, muted, success, successBg, warning, warningBg, danger, dangerBg]
   const THEME_SPECS = [
-    // ── 1. Dark / AMOLED (17 Themes) ──────────────────────────────────
+    // ── 1. Dark / AMOLED (18 Themes) ──────────────────────────────────
     ["classic_dark", "Classic Dark", "dark_amoled", true, "#121212", "#161616", "#1C1C1E", "#242426", "#2C2C2E", "#19191B", "#3B82F6", "#60A5FA", "#1A2B4C", "#FFFFFF", "#323236", "#26262A", "#BF000000", "#F3F4F6", "#A1A1AA", "#71717A", "#22C55E", "#122B1D", "#F59E0B", "#2F230E", "#EF4444", "#331618"],
+    ["tgstream_brand", "TGStream Brand", "dark_amoled", true, "#10141B", "#161C26", "#1B222D", "#252E3A", "#303A48", "#1F2732", "#FFAC02", "#00BBF4", "#3D2D0A", "#1A1002", "#3B4654", "#2A333F", "#C2090F16", "#F7F7F8", "#B5B8C2", "#7D8291", "#34D399", "#102C22", "#FFD166", "#3A2D12", "#F87171", "#38161A"],
     ["graphite_amber", "Graphite Amber", "dark_amoled", true, "#0E0F12", "#14161A", "#191B20", "#23262D", "#2B2F38", "#1E2127", "#F59E0B", "#FBBF24", "#3A290B", "#1A1002", "#3E424D", "#2B2E36", "#C2050608", "#F7F7F8", "#B5B8C2", "#7D8291", "#34D399", "#102C22", "#FCD34D", "#382C0C", "#F87171", "#38161A"],
     ["amoled_midnight", "AMOLED Midnight", "dark_amoled", true, "#000000", "#050812", "#0A0F1D", "#111A30", "#182442", "#0D1426", "#3B82F6", "#60A5FA", "#10244D", "#FFFFFF", "#253A68", "#162442", "#CC000000", "#F5F8FF", "#9DB2D8", "#677CA6", "#34D399", "#0B2920", "#FBBF24", "#30240A", "#F87171", "#331419"],
     ["obsidian_emerald", "Obsidian Emerald", "dark_amoled", true, "#030B08", "#06130E", "#0A1B14", "#11291F", "#17362A", "#0D2119", "#10B981", "#34D399", "#0A3828", "#021A11", "#21523E", "#15382A", "#C7010604", "#ECFDF5", "#97C6B3", "#60937F", "#4ADE80", "#0D3321", "#FBBF24", "#32270C", "#FB7185", "#36141D"],
@@ -153,7 +154,7 @@
       },
     ])
   );
-  const DEFAULT_THEME = "graphite_amber";
+  const DEFAULT_THEME = "tgstream_brand";
   const LEGACY_THEME_MAP = {
     dark: "classic_dark",
     light: "minimal_white",
@@ -389,7 +390,7 @@
       <div class="theme-menu-head">
         <span>🎨 Themes (${Object.keys(THEMES).length})</span>
       </div>
-      <input type="search" id="tg-theme-search" class="theme-search" placeholder="Filter 54 themes..." oninput="TgUI.filterThemes(this.value)" />
+      <input type="search" id="tg-theme-search" class="theme-search" placeholder="Filter ${Object.keys(THEMES).length} themes..." oninput="TgUI.filterThemes(this.value)" />
       <div id="tg-theme-list" class="theme-list">${renderThemeMenuGroups("")}</div>
     `;
     document.body.appendChild(menu);
