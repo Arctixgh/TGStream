@@ -112,13 +112,14 @@ class TestInteractiveJumpPicker(unittest.TestCase):
 
     def test_control_dashboard_caps_keyboard_at_ten_rows(self):
         cids = [-100000 - index for index in range(25)]
+        states = {cid: {"running": False, "paused": False} for cid in cids}
 
         class _FakeCtrl:
             last_client = {}
 
             def status(self, cid):
                 return {
-                    "controller": {"running": False, "paused": False},
+                    "controller": states[cid],
                     "stream": {"running": False},
                     "player": {"current_index": 0, "playlist_size": 0},
                     "playlist": {"channel_name": f"Long Channel Name {cid}"},
@@ -126,6 +127,7 @@ class TestInteractiveJumpPicker(unittest.TestCase):
 
         fake_ctrl = _FakeCtrl()
         fake_ctrl.playlist_managers = {cid: SimpleNamespace() for cid in cids}
+        fake_ctrl.states = states
         with patch.object(status_mod, "controller", fake_ctrl):
             _, markup = status_mod.build_dashboard()
             rows = markup.inline_keyboard
@@ -145,10 +147,44 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             self.assertIn("remote_dashboard_auto", callbacks)
             labels = [button.text for row in rows for button in row]
             self.assertIn("▶️ Start All (25)", labels)
-            self.assertIn("🛑 Stop All (25)", labels)
+            self.assertIn("⏸ Pause All (0)", labels)
+            self.assertIn("▶️ Resume All (0)", labels)
+            self.assertIn("🔁 Restart All (25)", labels)
+            self.assertIn("🛑 Stop All (0)", labels)
             self.assertTrue(any("Long Channel Name -100000" in label for label in labels))
             self.assertTrue(any("[1/0]" in label for label in labels))
 
+            states[cids[0]] = {"running": True, "paused": False}
+            states[cids[1]] = {"running": True, "paused": True}
+            states[cids[2]] = {"running": True, "paused": False}
+
+            class _FakeInterval:
+                def cancel(self):
+                    pass
+
+            class _FakeClient:
+                async def get_messages(self, _chat_id, _msg_id):
+                    return SimpleNamespace(empty=False)
+
+            key = (9001, 79)
+            status_mod.dashboard_intervals[key] = _FakeInterval()
+
+            async def refresh():
+                with patch.object(status_mod, "safe_edit", new=AsyncMock()) as mock_edit:
+                    await status_mod.auto_refresh_dashboard(_FakeClient(), *key)
+                    return mock_edit.await_args.kwargs["reply_markup"]
+
+            live_markup = asyncio.run(refresh())
+            live_labels = [
+                button.text
+                for row in live_markup.inline_keyboard
+                for button in row
+            ]
+            self.assertIn("▶️ Start All (22)", live_labels)
+            self.assertIn("⏸ Pause All (2)", live_labels)
+            self.assertIn("▶️ Resume All (1)", live_labels)
+            self.assertIn("🔁 Restart All (25)", live_labels)
+            self.assertIn("🛑 Stop All (3)", live_labels)
     def test_control_callback_recovers_when_channel_was_removed(self):
         key = (9001, 77)
         message = SimpleNamespace(chat=SimpleNamespace(id=key[0]), id=key[1])
@@ -186,6 +222,139 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             "remote_jump_play:-100999:42:0",
         ):
             self.assertEqual(status_mod._control_callback_channel_id(callback_data), -100999)
+
+    def test_expired_jump_page_callbacks_cancel_after_releasing_edit_lock(self):
+        async def run():
+            cases = (
+                (status_mod.handle_jump_page, (0,)),
+                (status_mod.handle_jump_ranges, (0, 100)),
+            )
+            for index, (callback, args) in enumerate(cases):
+                key = (9001, 82 + index)
+                message = SimpleNamespace(
+                    chat=SimpleNamespace(id=key[0]),
+                    id=key[1],
+                )
+                query = SimpleNamespace(message=message)
+                sess = {
+                    "version": 0,
+                    "loading": False,
+                    "preview_meta": None,
+                    "preview_has_photo": False,
+                    "selected_id": None,
+                    "page": 0,
+                    "view": "picker",
+                    "range_bounds": (0, 100),
+                    "last_tick": 0.0,
+                    "edit_lock": asyncio.Lock(),
+                }
+                status_mod.jump_sessions[key] = sess
+
+                async def cancel_after_unlock(*_args):
+                    self.assertFalse(sess["edit_lock"].locked())
+
+                with (
+                    patch.object(status_mod, "_jump_remaining", side_effect=[1, 0]),
+                    patch.object(
+                        status_mod,
+                        "handle_jump_cancel",
+                        new=AsyncMock(side_effect=cancel_after_unlock),
+                    ) as mock_cancel,
+                ):
+                    await callback(SimpleNamespace(), query, -100999, *args)
+                mock_cancel.assert_awaited_once()
+                status_mod.jump_sessions.pop(key, None)
+
+        asyncio.run(run())
+
+    def test_start_all_reports_when_every_channel_is_already_running(self):
+        key = (9001, 80)
+        message = SimpleNamespace(chat=SimpleNamespace(id=key[0]), id=key[1])
+        query = SimpleNamespace(
+            data="remote_start_all",
+            message=message,
+            answer=AsyncMock(),
+        )
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={-100999: SimpleNamespace()},
+            states={-100999: {"running": True, "paused": False}},
+            start=AsyncMock(),
+        )
+
+        async def run():
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "_dashboard_for_key", return_value=(object(), object())),
+                patch.object(status_mod, "safe_edit", new=AsyncMock()),
+            ):
+                await status_mod.control_callback.__wrapped__(SimpleNamespace(), query)
+
+            query.answer.assert_awaited_once_with(
+                status_mod.UI_MESSAGES["no_channels_to_start"],
+                show_alert=True,
+            )
+            fake_ctrl.start.assert_not_awaited()
+
+        asyncio.run(run())
+
+    def test_bulk_controls_alert_when_no_channel_is_eligible(self):
+        cid = -100999
+        scenarios = (
+            (
+                "remote_pause_all",
+                {cid: SimpleNamespace()},
+                {cid: {"running": False, "paused": False}},
+                "no_channels_to_pause",
+            ),
+            (
+                "remote_resume_all",
+                {cid: SimpleNamespace()},
+                {cid: {"running": True, "paused": False}},
+                "no_channels_to_resume",
+            ),
+            (
+                "remote_stop_all",
+                {cid: SimpleNamespace()},
+                {cid: {"running": False, "paused": False}},
+                "no_channels_to_stop",
+            ),
+            ("remote_restart_all", {}, {}, "no_channels_available"),
+        )
+
+        async def run():
+            for index, (callback_data, managers, states, message_key) in enumerate(scenarios):
+                query = SimpleNamespace(
+                    data=callback_data,
+                    message=SimpleNamespace(
+                        chat=SimpleNamespace(id=9001),
+                        id=81 + index,
+                    ),
+                    answer=AsyncMock(),
+                )
+                fake_ctrl = SimpleNamespace(
+                    playlist_managers=managers,
+                    states=states,
+                    start=AsyncMock(),
+                    stop=AsyncMock(),
+                    pause=AsyncMock(),
+                    resume=AsyncMock(),
+                    restart=AsyncMock(),
+                )
+                with (
+                    patch.object(status_mod, "controller", fake_ctrl),
+                    patch.object(status_mod, "_dashboard_for_key", return_value=(object(), object())),
+                    patch.object(status_mod, "safe_edit", new=AsyncMock()),
+                ):
+                    await status_mod.control_callback.__wrapped__(SimpleNamespace(), query)
+
+                query.answer.assert_awaited_once_with(
+                    status_mod.UI_MESSAGES[message_key],
+                    show_alert=True,
+                )
+                for action in (fake_ctrl.start, fake_ctrl.stop, fake_ctrl.pause, fake_ctrl.resume, fake_ctrl.restart):
+                    action.assert_not_awaited()
+
+        asyncio.run(run())
 
     def test_playlist_callback_refreshes_list_when_channel_was_removed(self):
         from tgstream.handlers import playlist as playlist_mod

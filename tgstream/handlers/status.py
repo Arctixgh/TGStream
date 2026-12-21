@@ -385,8 +385,37 @@ def _dashboard_page_channels(page: int = 0) -> tuple[list[int], int, int, int]:
     return channels[start : start + CONTROL_CHANNELS_PER_PAGE], page, total_pages, len(channels)
 
 
+def _dashboard_bulk_targets() -> dict[str, list[int]]:
+    channels = list(controller.playlist_managers)
+    targets = {
+        "start": [],
+        "pause": [],
+        "resume": [],
+        "restart": channels,
+        "stop": [],
+    }
+
+    for cid in channels:
+        ctrl = controller.states.get(cid)
+        if ctrl is None:
+            continue
+        running = bool(ctrl.get("running"))
+        paused = bool(ctrl.get("paused"))
+        if not running:
+            targets["start"].append(cid)
+        if running and not paused:
+            targets["pause"].append(cid)
+        if running and paused:
+            targets["resume"].append(cid)
+        if running:
+            targets["stop"].append(cid)
+
+    return targets
+
+
 def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
     channels, page, total_pages, total_channels = _dashboard_page_channels(page)
+    bulk_targets = _dashboard_bulk_targets()
     btn = ButtonBuilder()
     btn.data_button(
         f"🔄 {UI_BUTTONS['refresh']}",
@@ -461,29 +490,29 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
         )
 
     btn.data_button(
-        f"▶️ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['start_all'], count=total_channels)}",
+        f"▶️ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['start_all'], count=len(bulk_targets['start']))}",
         "remote_start_all",
         style=ButtonStyle.SUCCESS,
     )
     btn.data_button(
-        f"⏸ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['pause_all'], count=total_channels)}",
+        f"⏸ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['pause_all'], count=len(bulk_targets['pause']))}",
         "remote_pause_all",
         style=ButtonStyle.PRIMARY,
     )
     btn.new_row()
     btn.data_button(
-        f"▶️ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['resume_all'], count=total_channels)}",
+        f"▶️ {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['resume_all'], count=len(bulk_targets['resume']))}",
         "remote_resume_all",
         style=ButtonStyle.SUCCESS,
     )
     btn.data_button(
-        f"🔁 {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['restart_all'], count=total_channels)}",
+        f"🔁 {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['restart_all'], count=len(bulk_targets['restart']))}",
         "remote_restart_all",
         style=ButtonStyle.PRIMARY,
     )
     btn.new_row()
     btn.data_button(
-        f"🛑 {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['stop_all'], count=total_channels)}",
+        f"🛑 {UI_BUTTONS['bulk_command_count'].format(label=UI_BUTTONS['stop_all'], count=len(bulk_targets['stop']))}",
         "remote_stop_all",
         style=ButtonStyle.DANGER,
     )
@@ -2008,15 +2037,20 @@ async def handle_jump_page(client, query: CallbackQuery, cid: int, page: int):
     sess["page"] = max(0, page)
     sess["last_tick"] = monotonic()
 
+    expired = False
     async with sess["edit_lock"]:
         if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
             return
         rem_now = _jump_remaining(sess)
         if rem_now <= 0:
-            return await handle_jump_cancel(client, query, cid)
-        rich, markup = _build_jump_picker(cid, sess["page"], rem_now)
-        await safe_edit(query.message, rich, reply_markup=markup)
-        sess["last_tick"] = monotonic()
+            expired = True
+        else:
+            rich, markup = _build_jump_picker(cid, sess["page"], rem_now)
+            await safe_edit(query.message, rich, reply_markup=markup)
+            sess["last_tick"] = monotonic()
+
+    if expired:
+        return await handle_jump_cancel(client, query, cid)
 
 
 async def handle_jump_ranges(client, query: CallbackQuery, cid: int, lo: int, hi: int):
@@ -2042,15 +2076,20 @@ async def handle_jump_ranges(client, query: CallbackQuery, cid: int, lo: int, hi
     sess["range_bounds"] = (max(0, lo), hi)
     sess["last_tick"] = monotonic()
 
+    expired = False
     async with sess["edit_lock"]:
         if jump_sessions.get(key) is not sess or sess["version"] != my_ver:
             return
         rem_now = _jump_remaining(sess)
         if rem_now <= 0:
-            return await handle_jump_cancel(client, query, cid)
-        rich, markup = _build_jump_ranges(cid, lo, hi, rem_now, sess["page"])
-        await safe_edit(query.message, rich, reply_markup=markup)
-        sess["last_tick"] = monotonic()
+            expired = True
+        else:
+            rich, markup = _build_jump_ranges(cid, lo, hi, rem_now, sess["page"])
+            await safe_edit(query.message, rich, reply_markup=markup)
+            sess["last_tick"] = monotonic()
+
+    if expired:
+        return await handle_jump_cancel(client, query, cid)
 
 
 async def handle_jump_select(client, query: CallbackQuery, cid: int, target_id: int, page: int):
@@ -3640,6 +3679,24 @@ async def control_callback(client, query: CallbackQuery):
         await query.answer(UI_MESSAGES["channel_control_stale"], show_alert=True)
         return await _recover_stale_control_panel(key, query.message)
 
+    bulk_action = {
+        "remote_start_all": ("start", "no_channels_to_start"),
+        "remote_pause_all": ("pause", "no_channels_to_pause"),
+        "remote_resume_all": ("resume", "no_channels_to_resume"),
+        "remote_restart_all": ("restart", None),
+        "remote_stop_all": ("stop", "no_channels_to_stop"),
+    }.get(data)
+    if bulk_action:
+        target_type, no_target_message = bulk_action
+        if not _dashboard_bulk_targets()[target_type]:
+            if not controller.playlist_managers or no_target_message is None:
+                message = UI_MESSAGES["no_channels_available"]
+            else:
+                message = UI_MESSAGES[no_target_message]
+            await query.answer(message, show_alert=True)
+            text, markup = _dashboard_for_key(key)
+            return await safe_edit(query.message, text, reply_markup=markup)
+
     await query.answer()
 
     # ── close ──────────────────────────────
@@ -3695,13 +3752,13 @@ async def control_callback(client, query: CallbackQuery):
         return await safe_edit(query.message, text, reply_markup=markup)
 
     if data == "remote_pause_all":
-        for cid in list(controller.playlist_managers):
+        for cid in _dashboard_bulk_targets()["pause"]:
             controller.pause(cid)
         text, markup = _dashboard_for_key(key)
         return await safe_edit(query.message, text, reply_markup=markup)
 
     if data == "remote_resume_all":
-        for cid in list(controller.playlist_managers):
+        for cid in _dashboard_bulk_targets()["resume"]:
             controller.resume(cid)
         text, markup = _dashboard_for_key(key)
         return await safe_edit(query.message, text, reply_markup=markup)

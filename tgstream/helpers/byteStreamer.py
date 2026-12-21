@@ -166,7 +166,7 @@ class ByteStreamer:
 
     async def _prewarm_sessions(self):
         common_dcs = [1, 2, 4, 5]
-        LOGGER.debug("Pre-warming media sessions for common DCs...")
+        LOGGER.debug(f"ByteStreamer[{self.client_index}] pre-warming media sessions for common DCs")
 
         for dc in common_dcs:
             if not self._running:
@@ -208,12 +208,18 @@ class ByteStreamer:
                         except OSError:
                             await asyncio.sleep(1)
                         except Exception as e:
-                            LOGGER.debug(f"Error during pre-warm for DC {dc}: {e}")
+                            LOGGER.debug(
+                                f"ByteStreamer[{self.client_index}] error during pre-warm "
+                                f"for DC {dc}: {e}"
+                            )
                             break
 
                     if imported:
                         self.client.media_sessions[dc] = session
-                        LOGGER.debug(f"Pre-warmed media session for DC {dc}")
+                        LOGGER.debug(
+                            f"ByteStreamer[{self.client_index}] pre-warmed media session "
+                            f"for DC {dc}"
+                        )
                     else:
                         try:
                             await session.stop()
@@ -221,20 +227,25 @@ class ByteStreamer:
                             pass
 
             except Exception as e:
-                LOGGER.debug(f"Could not pre-warm DC {dc}: {e}")
+                LOGGER.debug(
+                    f"ByteStreamer[{self.client_index}] could not pre-warm "
+                    f"DC {dc}: {e}"
+                )
                 continue
 
     async def _clean_cache(self) -> None:
         while self._running:
             await asyncio.sleep(self.CLEAN_INTERVAL)
             self._file_id_cache.clear()
-            LOGGER.debug("ByteStreamer: cleared file_id cache")
+            LOGGER.debug(f"ByteStreamer[{self.client_index}] cleared file_id cache")
 
     async def get_file_properties(self, chat_id: int, message_id: int) -> FileId:
         if message_id not in self._file_id_cache:
             file_id = await get_file_ids(self.client, int(chat_id), int(message_id))
             if not file_id:
-                LOGGER.warning("Message %s not found", message_id)
+                LOGGER.warning(
+                    f"ByteStreamer[{self.client_index}] message {message_id} not found"
+                )
                 raise FIleNotFound
             self._file_id_cache[message_id] = file_id
         return self._file_id_cache[message_id]
@@ -327,10 +338,16 @@ class ByteStreamer:
                         imported = True
                         break
                     except AuthBytesInvalid:
-                        LOGGER.debug("AuthBytesInvalid during media session import; retrying...")
+                        LOGGER.debug(
+                            f"ByteStreamer[{self.client_index}] AuthBytesInvalid during "
+                            "media session import; retrying..."
+                        )
                         await asyncio.sleep(0.5)
                     except (OSError, asyncio.TimeoutError, TimeoutError):
-                        LOGGER.debug("Transient error during media session import; retrying...")
+                        LOGGER.debug(
+                            f"ByteStreamer[{self.client_index}] transient error during "
+                            "media session import; retrying..."
+                        )
                         await asyncio.sleep(1)
 
                 if not imported:
@@ -341,7 +358,9 @@ class ByteStreamer:
                     raise RuntimeError(f"Failed to import authorization for DC {dc}")
 
             self.client.media_sessions[dc] = session
-            LOGGER.debug("Created media session for DC %s", dc)
+            LOGGER.debug(
+                f"ByteStreamer[{self.client_index}] created media session for DC {dc}"
+            )
             return session
 
     async def stream_range(
@@ -429,7 +448,10 @@ class ByteStreamer:
 
                 except FloodWait as e:
                     tries += 1
-                    LOGGER.warning(f"FloodWait ({e.value}s) fetching offset={off}")
+                    LOGGER.warning(
+                        f"ByteStreamer[{self.client_index}] FloodWait ({e.value}s) "
+                        f"fetching offset={off}"
+                    )
                     USER_FLOOD_LOCKS[flood_key].set_lock(e.value + 1)
                     if e.value >= 10:
                         schedule_log_alert(
@@ -447,14 +469,20 @@ class ByteStreamer:
                     await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
                 except FileReferenceExpired:
                     tries += 1
-                    LOGGER.warning(f"FileReferenceExpired at seq={seq_idx} offset={off}; refreshing file_id")
+                    LOGGER.warning(
+                        f"ByteStreamer[{self.client_index}] FileReferenceExpired "
+                        f"at seq={seq_idx} offset={off}; refreshing file_id"
+                    )
                     if self._last_ref:
                         try:
                             new_fid, _ = await self.get_media_info(*self._last_ref)
                             nonlocal_file["file_id"] = new_fid
                             nonlocal_file["location"] = await self._get_location(new_fid)
                         except Exception as ref_err:
-                            LOGGER.warning(f"Failed refreshing file reference: {ref_err}")
+                            LOGGER.warning(
+                                f"ByteStreamer[{self.client_index}] failed refreshing "
+                                f"file reference: {ref_err}"
+                            )
                             schedule_log_alert(
                                 ALERT_TITLES["file_reference_refresh_failed"],
                                 [
@@ -476,16 +504,21 @@ class ByteStreamer:
                         await self._reset_media_session(nonlocal_file["file_id"].dc_id, current_session)
                     if _is_tg_conn_error(e):
                         LOGGER.warning(
-                            f"Telegram connection error seq={seq_idx} offset={off}: "
+                            f"ByteStreamer[{self.client_index}] Telegram connection error "
+                            f"seq={seq_idx} offset={off}: "
                             f"{type(e).__name__}: {e}"
                         )
                     delay = min(0.5 * (2 ** min(tries - 1, 4)), 6.0)
                     if tries >= 3:
                         LOGGER.warning(
-                            f"Chunk retry {tries}/8 seq={seq_idx} offset={off}: {type(e).__name__}: {e}"
+                            f"ByteStreamer[{self.client_index}] chunk retry "
+                            f"{tries}/8 seq={seq_idx} offset={off}: {type(e).__name__}: {e}"
                         )
                     else:
-                        LOGGER.debug(f"Fetch error seq={seq_idx} off={off} try={tries}: {e}")
+                        LOGGER.debug(
+                            f"ByteStreamer[{self.client_index}] fetch error "
+                            f"seq={seq_idx} offset={off} try={tries}: {e}"
+                        )
                     await asyncio.sleep(delay)
 
             return seq_idx, None

@@ -4,7 +4,7 @@
 
 **Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player & Interactive Admin Console**
 
-[![Version](https://img.shields.io/badge/version-v3.3.3-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
+[![Version](https://img.shields.io/badge/version-v3.3.4-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&logo=fastapi&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](tgstream/__init__.py)
@@ -19,10 +19,10 @@
 ## ✨ Highlights
 
 - **🎬 Gapless Live HLS Streaming** — Pre-buffers the next track in the background while the current track streams, seamlessly inserting `#EXT-X-DISCONTINUITY` and maintaining continuous MPEG-TS PTS continuity across tracks (`list_size = 10`, `2s` `.ts` segments).
-- **⚡ In-Memory Chunk Streaming & Bounded Disk Buffer** — `ByteStreamer` pulls `1 MB` chunks straight from Telegram into FFmpeg via `/_internal/media/{job_id}` without saving full videos to disk, keeping only the sliding live window + bounded staging queue (`max_buffered_segments = 8`).
+- **⚡ In-Memory Chunk Streaming & Bounded Disk Buffer** — `ByteStreamer` pulls `1 MB` chunks straight from Telegram into FFmpeg via `/_internal/media/{job_id}` without saving full videos to disk, keeping only the sliding live window + bounded staging queue (`max_buffered_segments = 8`); worker-indexed retry and connection logs identify the affected client.
 - **🤖 Multi-Worker Client Pool** — Balances downloads across `MULTI_TOKEN1`–`MULTI_TOKEN15` using round-robin load balancing and pre-warmed DC media sessions, skipping expired/invalid worker tokens automatically on startup.
 - **⏱ Progress Seek & Start-At Playback** — Seek live tracks with timestamps (`05:30`, `1:10:00`, `1:2:3`), durations (`90`, `90s`, `2m`, `1.5h`), relative offsets (`+30s`, `-30s`, `+2m`), or percentages (`50%`) via `/seek`, `/control` quick buttons, or `/admin` (clickable progress bar + seek input), and jump directly to tracks at a chosen start time using FFmpeg HTTP `Range` input seeking (`-ss` before `-i`) with seek-aligned `Size`, `Parts`, `Progress`, and `Ends` metrics.
-- **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (non-blocking background fetch with `file_id` caching), channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
+- **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (non-blocking background fetch with `file_id` caching), action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
 - **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 54-theme picker (**17 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **AMOLED Midnight**), automatic LAN URL banner, and mobile-safe clipboard fallback.
 - **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels**, **Playlists**, **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion).
@@ -160,7 +160,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/help` | — | Private | Role-aware command reference |
 | `/panel` | `/p` | Authorized | Playlist Manager panel (Start, Stop, Pause, Resume, Scan, Restart, Clear) |
 | `/status` | `/s` | Authorized | Live stream monitor with 3s auto-refresh & ETA |
-| `/control` | `/c` | Authorized | Remote playback dashboard, quick seek (`-30s` / `+30s` / `Seek…`), & interactive Jump To picker (cover preview, start-at presets, range drill-down, `#track` / `p <page>`) |
+| `/control` | `/c` | Authorized | Remote playback dashboard with live eligible counts and no-op feedback for bulk actions, quick seek (`-30s` / `+30s` / `Seek…`), & interactive Jump To picker (cover preview, start-at presets, range drill-down, `#track` / `p <page>`) |
 | `/streams` | `/hls` | Authorized | Local & LAN HLS `.m3u8` URLs and `/` Web UI links |
 | `/pause` | — | Authorized | Pause stream (`/pause [channel_id]`) |
 | `/resume` | — | Authorized | Resume stream (`/resume [channel_id]`) |
@@ -226,7 +226,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 52 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, Jump picker ranges (10k+ IDs), `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 87 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -238,7 +238,7 @@ Includes 52 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v3.3.3), loop & controller init
+│   ├── __init__.py                 # Version metadata (v3.3.4), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
 │   ├── content.py                  # Central UI labels, titles, footers, alerts & reusable text
