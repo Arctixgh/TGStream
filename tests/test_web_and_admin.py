@@ -501,13 +501,15 @@ class TestWebAndAdmin(unittest.TestCase):
             video=None,
         )
         alert_calls = []
+        worker_index = 7
 
         async def fetch_message(_cid, _msg_id):
             return message, client
 
-        async def probe_metadata(probe_client, probe_cid, probe_msg_id):
+        async def probe_metadata(probe_client, probe_cid, probe_msg_id, client_index=-1):
             self.assertIs(probe_client, client)
             self.assertEqual((probe_cid, probe_msg_id), (cid, msg_id))
+            self.assertEqual(client_index, worker_index)
             return {"duration": 120.5, "width": 1280, "height": 720}
 
         def capture_alert(*args, **kwargs):
@@ -519,6 +521,7 @@ class TestWebAndAdmin(unittest.TestCase):
                 patch.object(admin_web, "_fetch_admin_channel_message", fetch_message),
                 patch.object(admin_web, "probe_video_metadata", probe_metadata),
                 patch.object(admin_web, "schedule_log_alert", capture_alert),
+                patch.object(ClientManager, "multi_clients", {worker_index: client}),
             ):
                 response = await admin_web.admin_channel_message_metadata(
                     cid, msg_id, "admin"
@@ -549,6 +552,7 @@ class TestWebAndAdmin(unittest.TestCase):
             photo=None,
         )
         extracted = []
+        worker_index = 9
 
         async def fetch_message(_cid, _msg_id):
             return message, client
@@ -562,6 +566,7 @@ class TestWebAndAdmin(unittest.TestCase):
                 patch.object(admin_web, "_get_pm", lambda _cid: SimpleNamespace()),
                 patch.object(admin_web, "_fetch_admin_channel_message", fetch_message),
                 patch.object(admin_web, "extract_seek_preview", extract_preview),
+                patch.object(ClientManager, "multi_clients", {worker_index: client}),
             ):
                 return await admin_web.admin_channel_message_thumb(cid, msg_id, "admin")
 
@@ -570,6 +575,7 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertEqual(response.media_type, "image/jpeg")
         self.assertEqual(extracted[0]["client"], client)
         self.assertEqual(extracted[0]["seek_seconds"], 0)
+        self.assertEqual(extracted[0]["client_index"], worker_index)
 
     def test_admin_document_metadata_failure_alert_includes_reason(self):
         cid = -100556
@@ -589,7 +595,7 @@ class TestWebAndAdmin(unittest.TestCase):
         async def fetch_message(_cid, _msg_id):
             return message, object()
 
-        async def probe_metadata(*_args):
+        async def probe_metadata(*_args, **_kwargs):
             raise RuntimeError("ffprobe could not parse stream")
 
         def capture_alert(*args, **kwargs):

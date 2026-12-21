@@ -751,6 +751,13 @@ async def _fetch_admin_channel_message(cid: int, msg_id: int):
     return None, None
 
 
+def _client_worker_index(client) -> int:
+    return next(
+        (index for index, worker in ClientManager.multi_clients.items() if worker is client),
+        -1,
+    )
+
+
 @admin_router.get("/channel/{cid}/message/{msg_id}/preview")
 async def admin_channel_message_preview(
     cid: int,
@@ -841,7 +848,12 @@ async def admin_channel_message_metadata(
     probe_error = None
     if not all(details.values()):
         try:
-            probed = await probe_video_metadata(dl_client, cid, msg_id)
+            probed = await probe_video_metadata(
+                dl_client,
+                cid,
+                msg_id,
+                client_index=_client_worker_index(dl_client),
+            )
         except Exception as exc:
             probe_error = exc
             LOGGER.warning(
@@ -925,7 +937,7 @@ async def admin_channel_message_thumb(
                 cid=cid,
                 msg_id=msg_id,
                 seek_seconds=0,
-                client_index=-1,
+                client_index=_client_worker_index(dl_client),
             )
         except Exception as exc:
             LOGGER.warning(

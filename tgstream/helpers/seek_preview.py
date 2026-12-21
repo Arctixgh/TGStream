@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 _PREVIEW_CACHE_DIR = Path("hls") / "_seek_previews"
 _PREVIEW_CACHE_TTL_SEC = 30 * 60
 _PREVIEW_SEEK_BUCKET_SEC = 2
+_PREVIEW_STREAMER_IDLE_TIMEOUT_SEC = 120.0
 _PREVIEW_MAX_CONCURRENT_FFMPEG = max(2, (os.cpu_count() or 2))
 
 _PREVIEW_LOCKS: Dict[tuple, asyncio.Lock] = {}
@@ -28,6 +29,8 @@ _PREVIEW_FFMPEG_SEM = asyncio.Semaphore(_PREVIEW_MAX_CONCURRENT_FFMPEG)
 
 _PREVIEW_STREAMERS: Dict[int, ByteStreamer] = {}
 _PREVIEW_OWNED_STREAMERS: set[int] = set()
+_PREVIEW_STREAMER_ACTIVE: Dict[int, int] = {}
+_PREVIEW_STREAMER_IDLE_TASKS: Dict[int, asyncio.Task] = {}
 _PREVIEW_STREAMER_LOCK = asyncio.Lock()
 _PREVIEW_CLEANER_TASK: Optional[asyncio.Task] = None
 
@@ -105,6 +108,10 @@ async def clear_seek_preview_cache() -> None:
         _PREVIEW_LOCKS.clear()
         _PREVIEW_LOCK_REFS.clear()
         async with _PREVIEW_STREAMER_LOCK:
+            idle_tasks = list(_PREVIEW_STREAMER_IDLE_TASKS.values())
+            _PREVIEW_STREAMER_IDLE_TASKS.clear()
+            for task in idle_tasks:
+                task.cancel()
             streamers = [
                 streamer
                 for streamer in _PREVIEW_STREAMERS.values()
@@ -112,7 +119,11 @@ async def clear_seek_preview_cache() -> None:
             ]
             _PREVIEW_STREAMERS.clear()
             _PREVIEW_OWNED_STREAMERS.clear()
+            _PREVIEW_STREAMER_ACTIVE.clear()
 
+        for task in idle_tasks:
+            with suppress(asyncio.CancelledError):
+                await task
         results = await asyncio.gather(
             *(streamer.stop() for streamer in streamers), return_exceptions=True
         )
@@ -126,11 +137,20 @@ async def clear_seek_preview_cache() -> None:
 async def _get_preview_streamer(client: Client, client_index: int) -> ByteStreamer:
     pool_key = client_index if client_index >= 0 else id(client)
 
-    pooled = _PREVIEW_STREAMERS.get(pool_key)
-    if pooled is not None and getattr(pooled, "_running", False):
-        return pooled
-
     async with _PREVIEW_STREAMER_LOCK:
+        pooled = _PREVIEW_STREAMERS.get(pool_key)
+        if pooled is not None and getattr(pooled, "_running", False):
+            idle_task = _PREVIEW_STREAMER_IDLE_TASKS.pop(pool_key, None)
+            if idle_task is not None:
+                idle_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await idle_task
+            if id(pooled) in _PREVIEW_OWNED_STREAMERS:
+                _PREVIEW_STREAMER_ACTIVE[pool_key] = (
+                    _PREVIEW_STREAMER_ACTIVE.get(pool_key, 0) + 1
+                )
+            return pooled
+
         if client_index >= 0:
             existing = ByteStreamer._instances.get(client_index)
             if existing is not None and getattr(existing, "_running", False):
@@ -138,16 +158,70 @@ async def _get_preview_streamer(client: Client, client_index: int) -> ByteStream
                 _PREVIEW_OWNED_STREAMERS.discard(id(existing))
                 return existing
 
-        pooled = _PREVIEW_STREAMERS.get(pool_key)
-        if pooled is not None and getattr(pooled, "_running", False):
-            return pooled
         if pooled is not None:
+            idle_task = _PREVIEW_STREAMER_IDLE_TASKS.pop(pool_key, None)
+            if idle_task is not None:
+                idle_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await idle_task
             _PREVIEW_OWNED_STREAMERS.discard(id(pooled))
+        _PREVIEW_STREAMER_ACTIVE.pop(pool_key, None)
 
         streamer = ByteStreamer(client, client_index=client_index, prewarm=False)
         _PREVIEW_STREAMERS[pool_key] = streamer
         _PREVIEW_OWNED_STREAMERS.add(id(streamer))
+        _PREVIEW_STREAMER_ACTIVE[pool_key] = 1
         return streamer
+
+
+async def _stop_preview_streamer_after_idle(
+    pool_key: int,
+    streamer: ByteStreamer,
+) -> None:
+    current_task = asyncio.current_task()
+    try:
+        await asyncio.sleep(_PREVIEW_STREAMER_IDLE_TIMEOUT_SEC)
+    except asyncio.CancelledError:
+        return
+
+    async with _PREVIEW_STREAMER_LOCK:
+        if _PREVIEW_STREAMER_IDLE_TASKS.get(pool_key) is current_task:
+            _PREVIEW_STREAMER_IDLE_TASKS.pop(pool_key, None)
+        if (
+            _PREVIEW_STREAMERS.get(pool_key) is not streamer
+            or _PREVIEW_STREAMER_ACTIVE.get(pool_key, 0) > 0
+            or id(streamer) not in _PREVIEW_OWNED_STREAMERS
+        ):
+            return
+        _PREVIEW_STREAMERS.pop(pool_key, None)
+        _PREVIEW_STREAMER_ACTIVE.pop(pool_key, None)
+        _PREVIEW_OWNED_STREAMERS.discard(id(streamer))
+
+    await streamer.stop()
+
+
+async def _release_preview_streamer(
+    streamer: ByteStreamer,
+    client_index: int,
+    client: Client,
+) -> None:
+    pool_key = client_index if client_index >= 0 else id(client)
+    async with _PREVIEW_STREAMER_LOCK:
+        if (
+            _PREVIEW_STREAMERS.get(pool_key) is not streamer
+            or id(streamer) not in _PREVIEW_OWNED_STREAMERS
+        ):
+            return
+        active = max(0, _PREVIEW_STREAMER_ACTIVE.get(pool_key, 1) - 1)
+        _PREVIEW_STREAMER_ACTIVE[pool_key] = active
+        if active == 0:
+            previous = _PREVIEW_STREAMER_IDLE_TASKS.pop(pool_key, None)
+            if previous is not None:
+                previous.cancel()
+            _PREVIEW_STREAMER_IDLE_TASKS[pool_key] = asyncio.create_task(
+                _stop_preview_streamer_after_idle(pool_key, streamer),
+                name=f"seek-preview-streamer-idle-{pool_key}",
+            )
 
 
 async def _get_media_info(streamer: ByteStreamer, cid: int, msg_id: int):
@@ -289,10 +363,13 @@ async def extract_seek_preview(
                 os.replace(tmp_path, output_path)
                 return output_path
             finally:
-                web_server.unregister_media_source(job_id)
-                with suppress(OSError):
-                    if "tmp_path" in locals():
-                        tmp_path.unlink(missing_ok=True)
+                try:
+                    web_server.unregister_media_source(job_id)
+                finally:
+                    with suppress(OSError):
+                        if "tmp_path" in locals():
+                            tmp_path.unlink(missing_ok=True)
+                    await _release_preview_streamer(streamer, client_index, client)
     finally:
         await _release_preview_lock(lock_key)
 
@@ -302,6 +379,7 @@ async def probe_video_metadata(
     cid: int,
     msg_id: int,
     timeout: float = 8.0,
+    client_index: int = -1,
 ) -> dict:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
@@ -312,33 +390,35 @@ async def probe_video_metadata(
     if not web_server.web_server_ready.is_set():
         await asyncio.wait_for(web_server.web_server_ready.wait(), timeout=5.0)
 
-    streamer = await _get_preview_streamer(client, -1)
-    file_id, metadata = await _get_media_info(streamer, cid, msg_id)
-    file_size = int(getattr(file_id, "file_size", 0) or metadata.get("file_size", 0) or 0)
-    if file_size <= 0:
-        raise RuntimeError("Telegram returned an empty or unknown file size")
-
+    streamer = await _get_preview_streamer(client, client_index)
     job_id = f"metadata_{cid}_{msg_id}_{uuid.uuid4().hex}"
-    source = PreviewMediaSource(
-        streamer=streamer,
-        file_id=file_id,
-        file_size=file_size,
-        mime_type=metadata.get("mime_type") or "application/octet-stream",
-    )
-    web_server.register_media_source(job_id, source)
-    input_url = f"http://127.0.0.1:{web_server.ACTIVE_PORT}/_internal/media/{job_id}"
-    command = [
-        ffprobe,
-        "-v", "error",
-        "-analyzeduration", "2000000",
-        "-probesize", "2000000",
-        "-select_streams", "v:0",
-        "-show_entries", "format=duration:stream=width,height,duration",
-        "-of", "json",
-        input_url,
-    ]
     process = None
+    source_registered = False
     try:
+        file_id, metadata = await _get_media_info(streamer, cid, msg_id)
+        file_size = int(getattr(file_id, "file_size", 0) or metadata.get("file_size", 0) or 0)
+        if file_size <= 0:
+            raise RuntimeError("Telegram returned an empty or unknown file size")
+
+        source = PreviewMediaSource(
+            streamer=streamer,
+            file_id=file_id,
+            file_size=file_size,
+            mime_type=metadata.get("mime_type") or "application/octet-stream",
+        )
+        web_server.register_media_source(job_id, source)
+        source_registered = True
+        input_url = f"http://127.0.0.1:{web_server.ACTIVE_PORT}/_internal/media/{job_id}"
+        command = [
+            ffprobe,
+            "-v", "error",
+            "-analyzeduration", "2000000",
+            "-probesize", "2000000",
+            "-select_streams", "v:0",
+            "-show_entries", "format=duration:stream=width,height,duration",
+            "-of", "json",
+            input_url,
+        ]
         process = await asyncio.create_subprocess_exec(
             *command,
             stdin=asyncio.subprocess.DEVNULL,
@@ -384,4 +464,6 @@ async def probe_video_metadata(
             with suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
-        web_server.unregister_media_source(job_id)
+        if source_registered:
+            web_server.unregister_media_source(job_id)
+        await _release_preview_streamer(streamer, client_index, client)

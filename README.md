@@ -4,7 +4,7 @@
 
 **Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player & Interactive Admin Console**
 
-[![Version](https://img.shields.io/badge/version-v3.3.4-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
+[![Version](https://img.shields.io/badge/version-v3.3.5-0ea5e9?style=for-the-badge)](tgstream/__init__.py)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&logo=fastapi&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](tgstream/__init__.py)
@@ -226,9 +226,9 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 - `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies and login rate limiting (`5` attempts in `300s`, followed by a `300s` lockout). Sessions expire after 8 hours, use `SameSite=Lax`, and are marked `Secure` when `ADMIN_COOKIE_SECURE=true` behind HTTPS. The web server refuses to start with the default `admin/admin` credential pair or a password shorter than 12 characters.
 - Every `/api/v1/admin/*` route except login and logout requires a valid admin session (`401 Unauthorized` otherwise). The diagnostic `/status` compatibility route is also protected:
   - **Session & Overview**: `POST /api/v1/admin/login`, `POST /api/v1/admin/logout`, `GET /api/v1/admin/overview`, and `GET /api/v1/admin/status`.
-  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/v1/admin/channels/add`), channel logo avatars, collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview, and optional **Start At** timestamp).
+  - **Channels & Playback**: Start/Stop All, Add & Start channel (`/api/v1/admin/channels/add`), channel logo avatars, collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview including generated covers and probed metadata for document videos, and optional **Start At** timestamp).
   - **Playlists**: Start, Stop, Pause, Resume, Scan Now, Restart, Clear, channel logo header, manual Refresh + 3s Auto-Refresh toggle, browse/search track IDs, jump-to-play, or delete single track IDs.
-  - **Workers & Access Matrix**: Live worker load/DC table and per-channel bot membership check (`/api/v1/admin/channels/check_access`).
+  - **Workers & Access Matrix**: Live worker load/DC table, including active preview transfers, and per-channel bot membership check (`/api/v1/admin/channels/check_access`).
   - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/v1/admin/logs/download`).
   - **Interactive Channel & Worker Setup (`🛠 Setup`)**:
     - **On-Demand Shared User Session**: Never connects automatically on page open; connects only when triggered and shares a single Pyrogram user client across all open admin tabs.
@@ -244,7 +244,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 87 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 104 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks and preview-transfer load accounting, `/check` & `/addchannel` commands, role-based `/start`/`/help` views, `/panel` & Web channel logos, background `/control` & `/status` cover previews, document-video metadata and generated-cover previews, idle preview-streamer cleanup, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -256,7 +256,7 @@ Includes 87 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v3.3.4), loop & controller init
+│   ├── __init__.py                 # Version metadata (v3.3.5), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
 │   ├── content.py                  # Central UI labels, titles, footers, alerts & reusable text
