@@ -36,6 +36,7 @@ class Telegram:
     DB_NAME = os.getenv("DB_NAME", "tgstream")
 
     PORT = int(os.getenv("PORT", 8080))
+    BASE_URL = os.getenv("BASE_URL", "").strip().rstrip("/")
     WORKERS = int(os.getenv("WORKERS", 6))
     SLEEP_THRESHOLD = int(os.getenv("SLEEP_THRESHOLD", 30))
     MAX_CONCURRENT_TRANSMISSIONS = int(os.getenv("MAX_CONCURRENT_TRANSMISSIONS", 10))

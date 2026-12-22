@@ -47,6 +47,12 @@ class TestWebAndAdmin(unittest.TestCase):
         admin_web._login_failures.clear()
         admin_web._login_locked_until.clear()
 
+    def test_base_url_config_override(self):
+        with patch.object(Telegram, "BASE_URL", "https://streams.example.com"):
+            local_base, network_base = web_server.get_base_urls()
+        self.assertEqual(local_base, f"http://127.0.0.1:{web_server.ACTIVE_PORT}")
+        self.assertEqual(network_base, "https://streams.example.com")
+
     def test_config_and_logger_hardening(self):
         self.assertGreaterEqual(len(Telegram.ADMIN_SESSION_SECRET), 32)
         self.assertNotEqual(Telegram.ADMIN_SESSION_SECRET, "tgstream-admin-secret-WU9gRRrh42caUoO1")

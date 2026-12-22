@@ -82,9 +82,8 @@ def get_lan_ip() -> str | None:
 def get_base_urls() -> tuple[str, str | None]:
     """Return (local_base_url, network_base_url) without trailing slash."""
     local_base = f"http://127.0.0.1:{ACTIVE_PORT}"
-    env_base = os.getenv("BASE_URL", "").strip().rstrip("/")
-    if env_base:
-        return local_base, env_base
+    if Telegram.BASE_URL:
+        return local_base, Telegram.BASE_URL
     lan_ip = get_lan_ip()
     network_base = f"http://{lan_ip}:{ACTIVE_PORT}" if lan_ip else None
     return local_base, network_base

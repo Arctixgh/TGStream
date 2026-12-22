@@ -2,7 +2,7 @@
   <p><img src="./tgstream/web/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v3.3.8-0ea5e9?style=for-the-badge" alt="Version v3.3.8" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v3.3.9-0ea5e9?style=for-the-badge" alt="Version v3.3.9" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -21,7 +21,7 @@
 - **⏱ Progress Seek & Start-At Playback** — Seek live tracks with timestamps (`05:30`, `1:10:00`, `1:2:3`), durations (`90`, `90s`, `2m`, `1.5h`), relative offsets (`+30s`, `-30s`, `+2m`), or percentages (`50%`) via `/seek`, `/control` quick buttons, or `/admin` (clickable progress bar + seek input), and jump directly to tracks at a chosen start time using FFmpeg HTTP `Range` input seeking (`-ss` before `-i`) with seek-aligned `Size`, `Parts`, `Progress`, and `Ends` metrics.
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (Telegram thumbnails first, generated 5-second frames when missing), playback duration probing for document videos, action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
-- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 55-theme picker (**18 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **TGStream Brand** in graphite, amber, and cyan), automatic LAN URL banner, and mobile-safe clipboard fallback.
+- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 55-theme picker (**18 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **TGStream Brand** in graphite, amber, and cyan), automatic LAN or configured `BASE_URL` banner, and mobile-safe clipboard fallback.
 - **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels** (comma-separated channel add and channel-aware bulk controls), **Playlists** (contextual empty state when no channels are configured), **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion); owner shortcuts display the owner's first name and link to their Telegram username.
 - **📐 Consistent Channel Cards** — Channel cards keep aligned desktop rows while mobile rows grow to fit their content, avoiding large gaps when breakdowns are collapsed; long filenames use a middle ellipsis to preserve their beginning and ending.
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, displays channel names with CID fallbacks and truncates long names in runtime logs, and truncates `log.txt` cleanly on every app startup.
@@ -100,7 +100,7 @@ cp .env.example .env
 python -m tgstream
 ```
 
-On startup, TG Stream truncates `log.txt` for a clean run, binds the web server to `PORT` (falling back through `8000`, `8081`, `8082`, `8888` if busy) on `0.0.0.0`, logs local & LAN root URLs (`http://127.0.0.1:<PORT>/` and `http://<LAN_IP>:<PORT>/`), checks bot channel access, registers Telegram bot command menus, and sends a Rich bootup summary to `LOG_CHANNEL` (when configured).
+On startup, TG Stream truncates `log.txt` for a clean run, binds the web server to `PORT` (falling back through `8000`, `8081`, `8082`, `8888` if busy) on `0.0.0.0`, logs the local root URL (`http://127.0.0.1:<PORT>/`) plus the network URL (`BASE_URL` when configured, otherwise `http://<LAN_IP>:<PORT>/`), checks bot channel access, registers Telegram bot command menus, and sends a Rich bootup summary to `LOG_CHANNEL` (when configured).
 
 ---
 
@@ -123,7 +123,7 @@ On startup, TG Stream truncates `log.txt` for a clean run, binds the web server 
 | `PORT` | No | `8080` | Preferred web server port (`0.0.0.0`) |
 | `HLS_VIDEO_MODE` | No | `auto` | Video codec mode: `auto`, `copy`, or `h264` |
 | `COMMAND_REACTIONS_ENABLED` | No | `true` | React randomly to registered bot commands |
-| `BASE_URL` | No | Auto LAN IP | Optional custom base URL (overrides auto-detected LAN IP) |
+| `BASE_URL` | No | Auto LAN IP | Optional public/custom base URL (overrides auto-detected LAN IP), for example `https://streams.example.com` |
 | `WORKERS` | No | `6` | Pyrogram worker count per client |
 | `SLEEP_THRESHOLD` | No | `30` | Automatic FloodWait sleep threshold (seconds) |
 | `MAX_CONCURRENT_TRANSMISSIONS` | No | `10` | Max concurrent transmissions per client |
@@ -155,7 +155,7 @@ On startup, TG Stream truncates `log.txt` for a clean run, binds the web server 
 | `h264` | Always transcodes every video to H.264 `yuv420p` (`libx264 veryfast`) | Medium–High | ✅ Full | ✅ Full |
 
 > [!TIP]
-> Same-network devices (phones, smart TVs, VLC, IPTV players) can open `http://<LAN_IP>:<PORT>/` in a browser or play `http://<LAN_IP>:<PORT>/hls/<channel_id>/index.m3u8` directly when `0.0.0.0` is reachable through your local firewall.
+> Same-network devices (phones, smart TVs, VLC, IPTV players) can open `http://<LAN_IP>:<PORT>/` in a browser or play `http://<LAN_IP>:<PORT>/hls/<channel_id>/index.m3u8` directly when `0.0.0.0` is reachable through your local firewall. Set `BASE_URL` to a reachable HTTPS/domain URL when sharing public or reverse-proxy URLs; it overrides the auto-detected LAN URL. Do not include a trailing `/`.
 
 ---
 
@@ -254,7 +254,7 @@ Includes 122 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v3.3.8), loop & controller init
+│   ├── __init__.py                 # Version metadata (v3.3.9), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
 │   ├── content.py                  # Central UI labels, titles, footers, alerts & reusable text
@@ -280,7 +280,7 @@ TgStream3.0Code/
 │   │   ├── playlist_player.py      # Always-loop track cursor & navigation
 │   │   ├── stream_controller.py    # Pre-buffering, job lifecycle, ETA & channel controls
 │   │   ├── tgstream_client.py      # Main, Helper, worker pool & channel membership checker
-│   │   └── web_server.py           # FastAPI server, root `/` & `/hls` UI, LAN URLs & segments
+│   │   └── web_server.py           # FastAPI server, root `/` & `/hls` UI, LAN/public URLs & segments
 │   ├── utils/
 │   │   ├── button.py               # Smart ButtonStyle inference wrapper
 │   │   ├── button_build.py         # ButtonBuilder (url_button, user_button, data_button)
