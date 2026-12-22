@@ -35,6 +35,9 @@ _PREVIEW_STREAMER_IDLE_TASKS: Dict[int, asyncio.Task] = {}
 _PREVIEW_STREAMER_LOCK = asyncio.Lock()
 _PREVIEW_CLEANER_TASK: Optional[asyncio.Task] = None
 
+# Metadata cache: file_unique_id -> {duration, width, height}
+_METADATA_CACHE: dict[str, dict] = {}
+
 
 class PreviewMediaSource:
     def __init__(self, streamer: ByteStreamer, file_id, file_size: int, mime_type: str):
@@ -108,6 +111,7 @@ async def clear_seek_preview_cache() -> None:
             shutil.rmtree(_PREVIEW_CACHE_DIR, ignore_errors=True)
         _PREVIEW_LOCKS.clear()
         _PREVIEW_LOCK_REFS.clear()
+        _METADATA_CACHE.clear()
         async with _PREVIEW_STREAMER_LOCK:
             idle_tasks = list(_PREVIEW_STREAMER_IDLE_TASKS.values())
             _PREVIEW_STREAMER_IDLE_TASKS.clear()
@@ -386,8 +390,19 @@ async def probe_video_metadata(
     timeout: float = 8.0,
     client_index: int = -1,
 ) -> dict:
+    # First, fetch the media info to get the file_unique_id for cache lookup
+    streamer = await _get_preview_streamer(client, client_index)
+    file_id, metadata = await _get_media_info(streamer, cid, msg_id)
+    cache_key = getattr(file_id, "unique_id", None)
+
+    # Return cached metadata if available
+    if cache_key and cache_key in _METADATA_CACHE:
+        await _release_preview_streamer(streamer, client_index, client)
+        return _METADATA_CACHE[cache_key]
+
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
+        await _release_preview_streamer(streamer, client_index, client)
         raise RuntimeError("FFprobe is not installed or is not available in PATH")
 
     from tgstream.helpers import web_server
@@ -395,12 +410,10 @@ async def probe_video_metadata(
     if not web_server.web_server_ready.is_set():
         await asyncio.wait_for(web_server.web_server_ready.wait(), timeout=5.0)
 
-    streamer = await _get_preview_streamer(client, client_index)
     job_id = f"metadata_{cid}_{msg_id}_{uuid.uuid4().hex}"
     process = None
     source_registered = False
     try:
-        file_id, metadata = await _get_media_info(streamer, cid, msg_id)
         file_size = int(getattr(file_id, "file_size", 0) or metadata.get("file_size", 0) or 0)
         if file_size <= 0:
             raise RuntimeError("Telegram returned an empty or unknown file size")
@@ -459,11 +472,15 @@ async def probe_video_metadata(
             height = int(video.get("height") or 0)
         except (TypeError, ValueError):
             height = 0
-        return {
+
+        result = {
             "duration": duration,
             "width": width,
             "height": height,
         }
+        if cache_key:
+            _METADATA_CACHE[cache_key] = result
+        return result
     finally:
         if process is not None and process.returncode is None:
             with suppress(ProcessLookupError):
