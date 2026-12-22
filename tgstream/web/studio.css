@@ -279,6 +279,23 @@ a {
   gap: 12px;
 }
 
+#channels-grid {
+  grid-auto-rows: 1fr;
+}
+
+@media (max-width: 640px) {
+  #channels-grid {
+    grid-auto-rows: auto;
+  }
+}
+
+#channels-grid .kv-stack > .kv-val.filename-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .card {
   gap: 12px;
   padding: clamp(14px, 1.7vw, 19px);

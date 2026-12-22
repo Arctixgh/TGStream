@@ -1628,6 +1628,52 @@
     const chBreakdownOpen = new Map();
     const chCoverCache = new Map();
     const chLogoCache = new Map();
+    const channelFilenameMeasureContext = document.createElement("canvas").getContext("2d");
+
+    function fitChannelFilenames() {
+      if (!channelFilenameMeasureContext) return;
+
+      for (const filename of document.querySelectorAll("#channels-grid .filename-value")) {
+        const fullName = filename.dataset.fullFilename || "";
+        const availableWidth = filename.clientWidth;
+        if (!availableWidth) continue;
+
+        const style = getComputedStyle(filename);
+        channelFilenameMeasureContext.font = `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const characters = Array.from(fullName);
+        if (channelFilenameMeasureContext.measureText(fullName).width <= availableWidth) {
+          filename.textContent = fullName;
+          continue;
+        }
+
+        let minKept = 0;
+        let maxKept = Math.max(0, characters.length - 1);
+        while (minKept < maxKept) {
+          const kept = Math.ceil((minKept + maxKept) / 2);
+          const prefixLength = Math.ceil(kept / 2);
+          const suffixLength = Math.floor(kept / 2);
+          const candidate = characters.slice(0, prefixLength).join("")
+            + "…"
+            + (suffixLength ? characters.slice(-suffixLength).join("") : "");
+          if (channelFilenameMeasureContext.measureText(candidate).width <= availableWidth) {
+            minKept = kept;
+          } else {
+            maxKept = kept - 1;
+          }
+        }
+
+        const prefixLength = Math.ceil(minKept / 2);
+        const suffixLength = Math.floor(minKept / 2);
+        filename.textContent = characters.slice(0, prefixLength).join("")
+          + "…"
+          + (suffixLength ? characters.slice(-suffixLength).join("") : "");
+      }
+    }
+
+    window.addEventListener("resize", fitChannelFilenames);
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(fitChannelFilenames).observe(document.getElementById("channels-grid"));
+    }
 
     function syncChannelAvatar(avatarEl, cid, name, logoUrl) {
       if (!avatarEl) return;
@@ -1853,7 +1899,7 @@
         if (kvEl) {
           kvEl.innerHTML = `
             <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
-            <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val" title="${esc(ch.stream.file_name)}">${esc(ch.stream.file_name)}</span></div>
+            <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(ch.stream.file_name)}" title="${esc(ch.stream.file_name)}">${esc(ch.stream.file_name)}</span></div>
             <div class="kv"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
             <div class="kv"><span class="kv-key">Size / Speed</span><span class="kv-val">${esc(sizeStr)} &bull; ${esc(speedStr)}</span></div>
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
@@ -1930,6 +1976,7 @@
           `;
         }
       }
+      fitChannelFilenames();
       updateSeekCooldownUI();
     }
 
