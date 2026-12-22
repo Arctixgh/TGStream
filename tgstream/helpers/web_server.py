@@ -167,6 +167,24 @@ async def web_asset(file_name: str):
     )
 
 
+@app.get("/manifest.json", include_in_schema=False)
+async def web_manifest():
+    path = WEB_DIR / "manifest.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    data = await asyncio.to_thread(path.read_bytes)
+    return Response(content=data, media_type="application/manifest+json")
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def web_sw():
+    path = WEB_DIR / "sw.js"
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    data = await asyncio.to_thread(path.read_bytes)
+    return Response(content=data, media_type="application/javascript")
+
+
 @app.get("/_internal/media/{job_id}")
 @app.head("/_internal/media/{job_id}")
 async def internal_media_stream(job_id: str, request: Request):
