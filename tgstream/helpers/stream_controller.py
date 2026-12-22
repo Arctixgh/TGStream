@@ -204,16 +204,24 @@ class StreamController:
         if not worker_ids:
             raise RuntimeError("No worker clients available")
 
-        least_load = min(ClientManager.work_loads.get(worker_id, 0) for worker_id in worker_ids)
-        least_loaded = [
-            worker_id
-            for worker_id in worker_ids
-            if ClientManager.work_loads.get(worker_id, 0) == least_load
-        ]
+        # If ready workers are all busy but other workers are idle, expand pool
+        if worker_ids != all_workers:
+            ready_min_load = min(ClientManager.work_loads.get(w, 0) for w in worker_ids)
+            global_min_load = min(ClientManager.work_loads.get(w, 0) for w in all_workers)
+            if ready_min_load > global_min_load:
+                # There are idle workers outside ready set - use all workers
+                worker_ids = all_workers
+
+        # Stable sticky assignment: if previous client is valid and has zero load or min load, keep it
         previous = self.last_client.get(cid)
-        if previous in least_loaded and len(least_loaded) > 1:
-            least_loaded.remove(previous)
-        chosen, client = ClientManager.get_least_loaded(least_loaded)
+        if previous in worker_ids:
+            prev_load = ClientManager.work_loads.get(previous, 0)
+            least_load = min(ClientManager.work_loads.get(w, 0) for w in worker_ids)
+            if prev_load == 0 or prev_load == least_load:
+                self.last_client[cid] = previous
+                return previous, ClientManager.multi_clients[previous]
+
+        chosen, client = ClientManager.get_least_loaded(worker_ids)
         self.last_client[cid] = chosen
         return chosen, client
 

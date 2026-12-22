@@ -667,10 +667,13 @@ class ClientManager:
             if not candidates:
                 raise RuntimeError("No tgStream multi-clients available")
 
-            min_load = min(cls.work_loads.get(worker_id, 0) for worker_id in candidates)
+            zero_load = [w for w in candidates if cls.work_loads.get(w, 0) == 0]
+            pool = zero_load if zero_load else candidates
+
+            min_load = min(cls.work_loads.get(worker_id, 0) for worker_id in pool)
             least_loaded = [
                 worker_id
-                for worker_id in candidates
+                for worker_id in pool
                 if cls.work_loads.get(worker_id, 0) == min_load
             ]
             index = cls._least_loaded_cursor % len(least_loaded)

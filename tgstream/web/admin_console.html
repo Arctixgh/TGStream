@@ -345,7 +345,12 @@
       white-space: normal; overflow-wrap: anywhere; word-break: break-word;
       text-align: right; color: var(--text);
     }
-    .kv.kv-stack { flex-direction: column; align-items: stretch; gap: 4px; }
+    .kv.kv-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+    }
     .kv.kv-stack .kv-val { text-align: left; color: var(--text-soft); }
     .kv-ends {
       grid-template-columns: minmax(38px, max-content) minmax(0, 1fr);

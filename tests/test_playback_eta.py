@@ -174,8 +174,10 @@ class TestPlaybackETA(unittest.TestCase):
         ):
             worker_id, client = ctrl._get_next_client(cid)
 
-        self.assertEqual(worker_id, 3)
-        self.assertIs(client, workers[3])
+        # Ready workers [2,3] both have load 2, but worker 1 (not ready) has load 0.
+        # The improved logic expands to all workers and picks the idle worker 1.
+        self.assertEqual(worker_id, 1)
+        self.assertIs(client, workers[1])
 
     def test_playback_uses_video_stream_duration_when_format_duration_missing(self):
         class _FakeProbe:
