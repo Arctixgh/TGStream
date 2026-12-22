@@ -279,21 +279,19 @@
     }
     #channels-grid {
       --channel-grid-gap: clamp(10px, 1.8vw, 16px);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-start;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
       gap: var(--channel-grid-gap);
+      min-width: 0;
+      align-items: start;
     }
     #channels-grid > .card[data-cid] {
-      flex: 0 1 calc((100% - var(--channel-grid-gap)) / 2);
-      max-width: calc((100% - var(--channel-grid-gap)) / 2);
-    }
-    #channels-grid > .card:not([data-cid]) {
-      flex: 1 0 100%;
+      flex: 1 1 auto;
       max-width: 100%;
     }
-    @media (max-width: 700px) {
-      #channels-grid > .card[data-cid] { flex-basis: 100%; max-width: 100%; }
+    #channels-grid > .card:not([data-cid]) {
+      grid-column: 1 / -1;
+      max-width: 100%;
     }
     .card {
       background: var(--surface);
@@ -309,7 +307,14 @@
       align-self: start;
       overflow: hidden;
       box-shadow: var(--shadow);
+      border-left: 4px solid transparent;
+      transition: border-left-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
     }
+    .card[data-state="live"] { border-left-color: var(--emerald); }
+    .card[data-state="buffering"] { border-left-color: var(--cyan); }
+    .card[data-state="paused"] { border-left-color: var(--amber); }
+    .card[data-state="idle"] { border-left-color: var(--dim); }
+    .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
     .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
     .ch-ident { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 0%; }
     .ch-avatar {
@@ -1062,10 +1067,41 @@
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       padding-top: 10px; border-top: 1px solid var(--border);
     }
+    /* Toast notifications */
+    #toast-container {
+      position: fixed; bottom: 24px; right: 24px; z-index: 9999;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto; display: flex; align-items: center; gap: 10px;
+      padding: 12px 16px; border-radius: 12px;
+      background: var(--surface); border: 1px solid var(--border);
+      box-shadow: var(--shadow-lg); font-size: 0.86rem; font-weight: 500;
+      min-width: 220px; max-width: 360px;
+      animation: toast-in 0.25s ease-out;
+      overflow: hidden;
+    }
+    .toast::before { content: ''; width: 4px; height: 100%; border-radius: 12px 0 0 12px; flex-shrink: 0; }
+    .toast.success { border-left-color: var(--emerald); } .toast.success::before { background: var(--emerald); }
+    .toast.error   { border-left-color: var(--danger); }   .toast.error::before   { background: var(--danger); }
+    .toast.info    { border-left-color: var(--cyan); }     .toast.info::before    { background: var(--cyan); }
+    .toast.warning { border-left-color: var(--amber); }    .toast.warning::before { background: var(--amber); }
+    .toast-icon { font-size: 1rem; flex-shrink: 0; }
+    .toast.success .toast-icon { color: var(--emerald); }
+    .toast.error .toast-icon   { color: var(--danger); }
+    .toast.info .toast-icon    { color: var(--cyan); }
+    .toast.warning .toast-icon { color: var(--amber); }
+    .toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .toast-close { flex-shrink: 0; color: var(--muted); background: none; border: none; padding: 4px; cursor: pointer; }
+    .toast.hiding { animation: toast-out 0.2s ease-in forwards; }
+    @keyframes toast-in { from { opacity: 0; transform: translateX(100%); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes toast-out { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(100%); } }
+    @media (max-width: 480px) { #toast-container { left: 12px; right: 12px; bottom: 12px; } .toast { min-width: 0; } }
   </style>
   <link rel="stylesheet" href="/assets/studio.css?v=__ASSET_VER__" />
 </head>
 <body>
+  <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -1619,6 +1655,18 @@
 
     TgUI.initTheme("theme-btn");
 
+    // Keyboard shortcuts
+    document.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
+      const key = e.key.toLowerCase();
+      if (key === "r") { e.preventDefault(); refreshAll(true); }
+      else if (key === "s") { e.preventDefault(); switchTab("playlists", document.querySelector('[data-tab="playlists"]')); }
+      else if (key === "w") { e.preventDefault(); switchTab("workers", document.querySelector('[data-tab="workers"]')); }
+      else if (key === "l") { e.preventDefault(); switchTab("logs", document.querySelector('[data-tab="logs"]')); }
+      else if (key === "c") { e.preventDefault(); switchTab("channels", document.querySelector('[data-tab="channels"]')); }
+      else if (key === "escape") { const modal = document.querySelector(".modal-backdrop.open, #jump-modal, .theme-menu.open"); if (modal) modal.classList.remove("open"); }
+    });
+
     function copyText(text, label = "URL") {
       TgUI.copyText(text, { label });
     }
@@ -1863,8 +1911,11 @@
       if (curKey !== wantKey) {
         grid.innerHTML = channels.map(ch => {
           const isOpen = chBreakdownOpen.get(String(ch.cid)) !== false;
+          const cardState = (ch.controller && ch.controller.running && !ch.controller.paused) ? "live" :
+                            (ch.controller && ch.controller.paused) ? "paused" :
+                            (ch.stream && ch.stream.running) ? "buffering" : "idle";
           return `
-            <article class="card" data-cid="${ch.cid}">
+            <article class="card" data-cid="${ch.cid}" data-state="${cardState}">
               <div class="card-head">
                 <div class="ch-ident">
                   <div class="ch-avatar" data-slot="avatar"></div>
@@ -1954,6 +2005,12 @@
           badgeEl.className = `badge ${ch.stream_state || "idle"}`;
           badgeEl.textContent = ch.stream_state;
         }
+
+        // Update status border color
+        const cardState = (ch.controller && ch.controller.running && !ch.controller.paused) ? "live" :
+                          (ch.controller && ch.controller.paused) ? "paused" :
+                          (ch.stream && ch.stream.running) ? "buffering" : "idle";
+        card.dataset.state = cardState;
 
         const sumTag = card.querySelector('[data-slot="sum-tag"]');
         if (sumTag) {
