@@ -463,12 +463,14 @@ async def health():
 
 
 def _collect_status_payload() -> dict:
-    from tgstream import controller
+    from tgstream import controller, StartTime
+    from time import time
 
     return {
         "clients": len(ClientManager.multi_clients),
         "dc_map": ClientManager.client_dc_map,
         "playlist_managers": list(controller.playlist_managers.keys()),
+        "uptime_sec": int(max(0, time() - StartTime)),
     }
 
 

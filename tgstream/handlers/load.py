@@ -6,11 +6,13 @@ from pyrogram.types import (
 )
 from pyrogram.errors import MessageNotModified
 
+from time import time
+from tgstream import StartTime
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.content import UI_MESSAGES, UI_TITLES, UI_BUTTONS, UI_TOASTS, UI_LABELS
 from tgstream.content import FOOTER_WORKER_LOAD_MONITOR
 from tgstream.utils.button_build import ButtonBuilder
-from tgstream.utils.pro import delete_message, new_task, SetInterval
+from tgstream.utils.pro import delete_message, new_task, SetInterval, fmt_uptime
 from tgstream.utils.rich_styles import (
     B,
     CELL,
@@ -51,6 +53,7 @@ def build_dashboard_text():
     summary_rows = [
         KV_ROW("Total Clients", CODE(len(ClientManager.multi_clients))),
         KV_ROW("Total Load", CODE(total_load)),
+        KV_ROW("Uptime", CODE(fmt_uptime(time() - StartTime))),
     ]
 
     worker_rows = [

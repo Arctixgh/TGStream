@@ -9,7 +9,9 @@ from pyrogram.enums import ButtonStyle
 from pyrogram.handlers import MessageHandler
 from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
-from tgstream import controller, handler_dict, timezone
+from tgstream import StartTime, controller, handler_dict, timezone
+from tgstream.utils.pro import fmt_uptime
+from time import time
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.alerts import schedule_log_alert
@@ -253,7 +255,11 @@ def build_status_text(
     title = f"📡 {UI_STREAM_MONITOR}"
     if total_pages > 1:
         title += f" • {UI_BUTTONS['page_indicator'].format(page=page + 1, pages=total_pages)}"
-    blocks = [H(title, size=2)]
+    uptime_str = fmt_uptime(time() - StartTime)
+    blocks = [
+        H(title, size=2),
+        P(CONCAT("⏱ Runtime: ", CODE(uptime_str), "  ·  🤖 Workers: ", CODE(len(ClientManager.multi_clients)))),
+    ]
 
     for cid in channels:
         data   = controller.status(cid)

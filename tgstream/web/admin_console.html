@@ -1144,6 +1144,7 @@
         <div class="stat-card"><div class="stat-label">Helper Bot</div><div class="stat-val" id="st-helper">—</div></div>
         <div class="stat-card"><div class="stat-label">Workers / Load</div><div class="stat-val" id="st-workers">—</div></div>
         <div class="stat-card"><div class="stat-label">Network URL (tap copy)</div><div class="stat-val clickable" id="st-net" onclick="copyText(this.textContent, 'Network HLS URL')">—</div></div>
+        <div class="stat-card"><div class="stat-label">Uptime</div><div class="stat-val" id="st-uptime">—</div></div>
       </section>
 
       <section id="tab-channels" class="panel-section active">
@@ -1619,7 +1620,7 @@
 
   <script src="/assets/common.js?v=__ASSET_VER__"></script>
   <script>
-    const { esc, fmtBytes, fmtEndsText, showToast } = window.TgUI;
+    const { esc, fmtBytes, fmtEndsText, fmtDuration, showToast } = window.TgUI;
     let overviewData = null;
     let activeTab = "channels";
     let plOffset = 0;
@@ -1724,6 +1725,7 @@
       document.getElementById("st-helper").textContent = "@" + sys.helper_bot;
       document.getElementById("st-workers").textContent = `${sys.worker_count} workers / ${sys.total_load} active`;
       document.getElementById("st-net").textContent = (sys.network_base || sys.local_base) + "/";
+      document.getElementById("st-uptime").textContent = fmtDuration(sys.uptime_sec);
 
       const cntCh = document.getElementById("nav-cnt-channels");
       if (cntCh) cntCh.textContent = String(chList.length);

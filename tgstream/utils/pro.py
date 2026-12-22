@@ -64,6 +64,23 @@ def message_has_thumb(message) -> bool:
     return bool(getattr(media, "thumbs", None))
 
 
+def fmt_uptime(seconds: float | int) -> str:
+    secs = int(max(0, seconds))
+    days, secs = divmod(secs, 86400)
+    hours, secs = divmod(secs, 3600)
+    minutes, secs = divmod(secs, 60)
+    parts = []
+    if days > 0:
+        parts.append(f"{days}d")
+    if hours > 0 or days > 0:
+        parts.append(f"{hours}h")
+    if minutes > 0 or hours > 0 or days > 0:
+        parts.append(f"{minutes}m")
+    parts.append(f"{secs}s")
+    return " ".join(parts)
+
+
+
 def get_thumb_download_target(message):
     cover = get_video_cover(message)
     if cover is not None:
