@@ -10,6 +10,7 @@ from tgstream.helpers.hls_cleaner import VideoSegmentJob
 from tgstream.helpers.hls_session import HLSStreamSession
 from tgstream.helpers import stream_controller as sc_mod
 from tgstream.helpers.stream_controller import StreamController
+from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import enrich_log_channel_ids, format_channel_label
 from tgstream.utils.pro import format_seek_ts, parse_seek_spec
 from tests.test_hls_pts import (
@@ -102,6 +103,123 @@ class TestPlaybackETA(unittest.TestCase):
         _, ends_paused, compact_paused = fmt_playback_end(st_paused["controller"], st_paused["playback"])
         self.assertIn("Paused", ends_paused)
         self.assertEqual(compact_paused, "Paused")
+
+    def test_stream_worker_selection_uses_least_loaded_channel_ready_workers(self):
+        cid = -100555
+        ctrl = StreamController(loop=None, channels_file="unused.json")
+        ctrl.last_client[cid] = 2
+        workers = {
+            1: SimpleNamespace(name="not-ready"),
+            2: SimpleNamespace(name="previous"),
+            3: SimpleNamespace(name="least-loaded"),
+        }
+        with (
+            patch.object(ClientManager, "multi_clients", workers),
+            patch.object(ClientManager, "work_loads", {1: 0, 2: 2, 3: 2}),
+            patch.object(
+                ClientManager,
+                "channel_membership",
+                {cid: {"ready_workers": [2, 3]}},
+            ),
+            patch.object(ClientManager, "_least_loaded_cursor", 0),
+        ):
+            worker_id, client = ctrl._get_next_client(cid)
+
+        self.assertEqual(worker_id, 3)
+        self.assertIs(client, workers[3])
+
+    def test_playback_uses_video_stream_duration_when_format_duration_missing(self):
+        class _FakeProbe:
+            returncode = 0
+
+            async def communicate(self):
+                return (
+                    b'{"streams":[{"codec_name":"h264","pix_fmt":"yuv420p","duration":"123.5"}]}',
+                    b"",
+                )
+
+        async def run():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                job = VideoSegmentJob(
+                    cid=-100555,
+                    msg_id=44,
+                    client=SimpleNamespace(),
+                    client_index=0,
+                    output_root=tmpdir,
+                )
+                job.streamer._status = {"duration": 0.0}
+                with (
+                    patch(
+                        "tgstream.helpers.hls_cleaner.Telegram.HLS_VIDEO_MODE",
+                        "auto",
+                    ),
+                    patch(
+                        "asyncio.create_subprocess_exec",
+                        new=AsyncMock(return_value=_FakeProbe()),
+                    ) as mock_exec,
+                    patch(
+                        "tgstream.helpers.hls_cleaner.probe_video_metadata",
+                        new=AsyncMock(),
+                    ) as mock_metadata_fallback,
+                ):
+                    transcode = await job._needs_video_transcode(
+                        "http://127.0.0.1/internal"
+                    )
+
+                probe_args = mock_exec.await_args.args
+                entries = probe_args[probe_args.index("-show_entries") + 1]
+                self.assertEqual(entries, "format=duration:stream=codec_name,pix_fmt,duration")
+                mock_metadata_fallback.assert_not_awaited()
+                return transcode, job.duration, job.streamer._status["duration"]
+
+        transcode, job_duration, status_duration = asyncio.run(run())
+        self.assertFalse(transcode)
+        self.assertEqual(job_duration, 123.5)
+        self.assertEqual(status_duration, 123.5)
+
+    def test_playback_falls_back_to_jump_metadata_probe_when_duration_is_missing(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                client = SimpleNamespace()
+                job = VideoSegmentJob(
+                    cid=-100555,
+                    msg_id=44,
+                    client=client,
+                    client_index=3,
+                    output_root=tmpdir,
+                )
+                job.streamer._status = {"duration": 0.0}
+                with (
+                    patch(
+                        "tgstream.helpers.hls_cleaner.Telegram.HLS_VIDEO_MODE",
+                        "auto",
+                    ),
+                    patch.object(
+                        job,
+                        "_probe_media",
+                        new=AsyncMock(return_value=("h264", "yuv420p", 0.0)),
+                    ),
+                    patch(
+                        "tgstream.helpers.hls_cleaner.probe_video_metadata",
+                        new=AsyncMock(return_value={"duration": 123.5}),
+                    ) as mock_metadata,
+                ):
+                    transcode = await job._needs_video_transcode(
+                        "http://127.0.0.1/internal"
+                    )
+
+                mock_metadata.assert_awaited_once_with(
+                    client,
+                    -100555,
+                    44,
+                    client_index=3,
+                )
+                return transcode, job.duration, job.streamer._status["duration"]
+
+        transcode, job_duration, status_duration = asyncio.run(run())
+        self.assertFalse(transcode)
+        self.assertEqual(job_duration, 123.5)
+        self.assertEqual(status_duration, 123.5)
 
     def test_parse_seek_spec_variants(self):
         self.assertEqual(parse_seek_spec("90", 10.0, 200.0), 90.0)

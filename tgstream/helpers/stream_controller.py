@@ -44,7 +44,6 @@ class StreamController:
 
         # client rotation
         self.last_client: Dict[int, int] = {}
-        self._rr_index = -1
 
         # control flags
         self.skip_flags: Dict[int, bool] = {}
@@ -205,16 +204,18 @@ class StreamController:
         if not worker_ids:
             raise RuntimeError("No worker clients available")
 
-        self._rr_index = (self._rr_index + 1) % len(worker_ids)
-        chosen = worker_ids[self._rr_index]
-
-        if cid in self.last_client and len(worker_ids) > 1:
-            if chosen == self.last_client[cid]:
-                self._rr_index = (self._rr_index + 1) % len(worker_ids)
-                chosen = worker_ids[self._rr_index]
-
+        least_load = min(ClientManager.work_loads.get(worker_id, 0) for worker_id in worker_ids)
+        least_loaded = [
+            worker_id
+            for worker_id in worker_ids
+            if ClientManager.work_loads.get(worker_id, 0) == least_load
+        ]
+        previous = self.last_client.get(cid)
+        if previous in least_loaded and len(least_loaded) > 1:
+            least_loaded.remove(previous)
+        chosen, client = ClientManager.get_least_loaded(least_loaded)
         self.last_client[cid] = chosen
-        return (chosen, ClientManager.multi_clients[chosen])
+        return chosen, client
 
     async def init_hls(self, cid: int):
         if cid not in self.hls_sessions:

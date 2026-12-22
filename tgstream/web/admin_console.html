@@ -1249,7 +1249,7 @@
                 <button type="button" class="btn-success" id="setup-env-btn" style="display:none" onclick="connectUserSession(null, true)">⚡ Connect .env Session</button>
                 <button type="button" class="btn-primary" id="setup-qr-btn" onclick="startQrLogin()">📱 Login via QR</button>
                 <button type="button" id="setup-alt-toggle" onclick="toggleAltSessionBox()">🔑 Custom String</button>
-                <button type="button" id="setup-refresh-ch-btn" style="display:none" onclick="refreshSetupChannels()">🔄 Refresh Channels</button>
+                <button type="button" id="setup-refresh-ch-btn" style="display:none" title="Scan the next batch of Telegram dialogs" onclick="refreshSetupChannels()">🔄 Scan More Channels</button>
                 <button type="button" class="btn-danger" id="setup-disconnect-btn" style="display:none" onclick="disconnectUserSession()">🔌 Disconnect</button>
               </div>
             </div>
@@ -3237,11 +3237,16 @@
       loadLogs();
     }
 
-    let setupState = { connected: false, user: null, has_env_session: false, channels: [], configured_bots: [], privilege_defs: [] };
+    let setupState = {
+      connected: false, user: null, has_env_session: false, channels: [],
+      configured_bots: [], privilege_defs: [], has_more_channels: false,
+      channel_scan_pages: 0, channel_scan_max_pages: 50
+    };
     let selectedSetupCid = null;
     let showAltSession = false;
     let setupChannelMode = "select";
     let isConnectingSession = false;
+    let isScanningChannels = false;
 
     function toggleAltSessionBox() {
       showAltSession = !showAltSession;
@@ -3313,6 +3318,13 @@
       envBtn.style.display = (setupState.has_env_session && !setupState.connected) ? "inline-flex" : "none";
       if (qrBtn) qrBtn.style.display = setupState.connected ? "none" : "inline-flex";
       refBtn.style.display = setupState.connected ? "inline-flex" : "none";
+      const hasMoreChannels = setupState.has_more_channels !== false;
+      refBtn.disabled = isConnectingSession || isScanningChannels || !hasMoreChannels;
+      refBtn.innerHTML = isScanningChannels
+        ? '<span class="spinner"></span> Scanning...'
+        : hasMoreChannels
+          ? `🔄 Scan More (${setupState.channel_scan_pages || 0}/${setupState.channel_scan_max_pages || 50})`
+          : "✅ Scan Complete";
       discBtn.style.display = setupState.connected ? "inline-flex" : "none";
 
       const shouldShowForm = showAltSession && !setupState.connected;
@@ -3641,6 +3653,9 @@
       setupState.connected = true;
       setupState.user = res.user;
       setupState.channels = res.channels || [];
+      setupState.has_more_channels = res.has_more_channels;
+      setupState.channel_scan_pages = res.channel_scan_pages || 0;
+      setupState.channel_scan_max_pages = res.channel_scan_max_pages || 50;
       renderSetupState();
       const who = res.user && res.user.username ? `@${res.user.username}` : (res.user ? res.user.id : "account");
       const savedTxt = res.saved_notified ? " • Session sent to Saved Messages" : "";
@@ -3787,6 +3802,9 @@
         setupState.connected = true;
         setupState.user = res.user;
         setupState.channels = res.channels || [];
+        setupState.has_more_channels = res.has_more_channels;
+        setupState.channel_scan_pages = res.channel_scan_pages || 0;
+        setupState.channel_scan_max_pages = res.channel_scan_max_pages || 50;
         showToast(`✅ Connected as ${res.user.username ? "@" + res.user.username : res.user.id}`);
       } catch (err) {
         showToast("❌ " + err.message);
@@ -3807,6 +3825,8 @@
         setupState.connected = false;
         setupState.user = null;
         setupState.channels = [];
+        setupState.has_more_channels = false;
+        setupState.channel_scan_pages = 0;
         selectedSetupCid = null;
         document.getElementById("setup-selected-badge").className = "badge buffering";
         document.getElementById("setup-selected-badge").textContent = "NONE SELECTED";
@@ -3824,24 +3844,24 @@
     }
 
     async function refreshSetupChannels() {
-      const btn = document.getElementById("setup-refresh-ch-btn");
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner"></span> Refreshing...';
-      }
+      if (isScanningChannels) return;
+      isScanningChannels = true;
+      renderSessionControls();
       try {
         const res = await api("/api/v1/admin/user_session/channels");
         setupState.channels = res.channels || [];
-        renderSetupChannels();
-        updateSetupStepper();
-        showToast(`🔄 Loaded ${setupState.channels.length} admin channels`);
+        setupState.has_more_channels = res.has_more_channels;
+        setupState.channel_scan_pages = res.channel_scan_pages || 0;
+        setupState.channel_scan_max_pages = res.channel_scan_max_pages || 50;
+        renderSetupState();
+        showToast(res.has_more_channels
+          ? `🔄 Found ${res.added_count || 0} more channels • scanned ${res.channel_scan_pages}/${res.channel_scan_max_pages} pages`
+          : `✅ Scan complete • found ${res.added_count || 0} more channels`);
       } catch (err) {
         showToast("❌ " + err.message);
       } finally {
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = "🔄 Refresh Channels";
-        }
+        isScanningChannels = false;
+        renderSessionControls();
       }
     }
 
@@ -3901,6 +3921,9 @@
         descInp.value = "";
         unameInp.value = "";
         setupState.channels = res.channels || [];
+        setupState.has_more_channels = res.has_more_channels;
+        setupState.channel_scan_pages = res.channel_scan_pages || 0;
+        setupState.channel_scan_max_pages = res.channel_scan_max_pages || 50;
         setChannelMode("select");
         selectSetupChannel(res.channel.id, true);
         showToast(`✅ Created ${newChType}: ${res.channel.title}`);

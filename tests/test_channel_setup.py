@@ -127,6 +127,64 @@ class TestChannelSetup(unittest.TestCase):
         self.assertEqual(items[0]["title"], "My Broadcast")
         self.assertTrue(items[0]["is_creator"])
 
+    def test_list_admin_channels_scans_beyond_first_1000_dialogs(self):
+        class _PagedClient:
+            page = 0
+
+            async def invoke(self, _rpc):
+                page_index = self.page
+                self.page += 1
+                start_id = page_index * 100 + 1
+                count = 100 if page_index < 10 else 1
+                chats = [
+                    raw.types.Channel(
+                        id=channel_id,
+                        title=f"Channel {channel_id}",
+                        photo=raw.types.ChatPhotoEmpty(),
+                        date=0,
+                        creator=page_index == 10,
+                        access_hash=channel_id + 1000,
+                    )
+                    for channel_id in range(start_id, start_id + count)
+                ]
+                dialogs = [
+                    raw.types.Dialog(
+                        peer=raw.types.PeerChannel(channel_id=chat.id),
+                        top_message=1,
+                        read_inbox_max_id=0,
+                        read_outbox_max_id=0,
+                        unread_count=0,
+                        unread_mentions_count=0,
+                        unread_reactions_count=0,
+                        unread_poll_votes_count=0,
+                        notify_settings=raw.types.PeerNotifySettings(),
+                    )
+                    for chat in chats
+                ]
+                return raw.types.messages.DialogsSlice(
+                    count=1001,
+                    dialogs=dialogs,
+                    messages=[],
+                    chats=chats,
+                    users=[],
+                )
+
+        fake_client = _PagedClient()
+        scan_state = channel_setup._AdminChannelScan()
+
+        async def _scan_in_batches():
+            first_batch = await channel_setup.list_admin_channels(fake_client, scan_state=scan_state)
+            self.assertEqual(first_batch, [])
+            self.assertEqual(fake_client.page, 10)
+            self.assertFalse(scan_state.complete)
+            return await channel_setup.list_admin_channels(fake_client, scan_state=scan_state)
+
+        items = asyncio.run(_scan_in_batches())
+
+        self.assertEqual(fake_client.page, 11)
+        self.assertEqual([item["id"] for item in items], [-1001001])
+        self.assertTrue(scan_state.complete)
+
     def test_add_workers_promotes_configured_and_custom_and_notifies_saved_messages(self):
         Telegram.MULTI_TOKEN1 = "111111:ExistingWorkerTokenValue12345"
         Telegram.MULTI_TOKEN2 = ""

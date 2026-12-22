@@ -14,11 +14,21 @@ from tgstream import StartTime, __author__, __title__, __version__
 from tgstream.config import Telegram
 from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
-from tgstream.helpers.seek_preview import extract_seek_preview, probe_video_metadata
+from tgstream.helpers.seek_preview import (
+    VIDEO_COVER_SEEK_SECONDS,
+    extract_seek_preview,
+    probe_video_metadata,
+)
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES, ERROR_MESSAGES
-from tgstream.utils.pro import format_seek_ts, get_thumb_download_target, is_media, parse_seek_spec
+from tgstream.utils.pro import (
+    format_seek_ts,
+    get_thumb_download_target,
+    is_media,
+    is_video_document,
+    parse_seek_spec,
+)
 from tgstream.web import get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.admin_web")
@@ -927,17 +937,16 @@ async def admin_channel_message_thumb(
     if not thumb_id and isinstance(target_obj, str):
         thumb_id = target_obj
     if not thumb_id:
-        media = getattr(msg, "document", None)
-        mime_type = str(getattr(media, "mime_type", "") or "").lower()
-        if media is None or not mime_type.startswith("video/"):
+        if not is_video_document(msg):
             raise HTTPException(status_code=404, detail="Cover thumbnail unavailable")
         try:
             preview_path = await extract_seek_preview(
                 client=dl_client,
                 cid=cid,
                 msg_id=msg_id,
-                seek_seconds=0,
+                seek_seconds=VIDEO_COVER_SEEK_SECONDS,
                 client_index=_client_worker_index(dl_client),
+                exact_seek=True,
             )
         except Exception as exc:
             LOGGER.warning(
@@ -1073,6 +1082,7 @@ async def admin_channel_setup_state(_: str = Depends(require_admin)):
         "user": sess.user_info if sess else None,
         "has_env_session": bool(Telegram.USER_SESSION),
         "channels": sess.channels_cache if sess else [],
+        **channel_setup.channel_scan_status(sess),
         "configured_bots": channel_setup.get_configured_bots_catalog(),
         "privilege_defs": channel_setup.PRIVILEGE_DEFS,
     })
@@ -1097,6 +1107,7 @@ async def admin_user_session_connect(
         "connected": True,
         "user": sess.user_info,
         "channels": sess.channels_cache,
+        **channel_setup.channel_scan_status(sess),
     })
 
 
@@ -1150,10 +1161,10 @@ async def admin_user_session_qr_cancel(_: str = Depends(require_admin)):
 async def admin_user_session_channels(_: str = Depends(require_admin)):
     sess = _require_connected_user()
     try:
-        sess.channels_cache = await channel_setup.list_admin_channels(sess.client)
+        scan = await channel_setup.scan_more_admin_channels(sess)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed listing admin channels: {e}")
-    return JSONResponse({"ok": True, "channels": sess.channels_cache})
+        raise HTTPException(status_code=500, detail=f"Failed scanning more admin channels: {e}")
+    return JSONResponse({"ok": True, **scan})
 
 
 @admin_router.post("/user_session/create_channel")
@@ -1186,7 +1197,12 @@ async def admin_user_session_create_channel(
         key=f"setup_ch:{created.get('id')}",
         cooldown=10.0,
     )
-    return JSONResponse({"ok": True, "channel": created, "channels": sess.channels_cache})
+    return JSONResponse({
+        "ok": True,
+        "channel": created,
+        "channels": sess.channels_cache,
+        **channel_setup.channel_scan_status(sess),
+    })
 
 
 @admin_router.post("/user_session/resolve_bots")

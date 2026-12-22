@@ -49,6 +49,12 @@ def get_video_cover(message):
     )
 
 
+def is_video_document(message) -> bool:
+    media = getattr(message, "document", None)
+    mime_type = str(getattr(media, "mime_type", "") or "").lower()
+    return bool(media and mime_type.startswith("video/"))
+
+
 def message_has_thumb(message) -> bool:
     media = getattr(message, "video", None) or getattr(message, "document", None)
     if not media:

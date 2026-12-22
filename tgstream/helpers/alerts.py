@@ -42,6 +42,7 @@ _ALERT_ICONS = {
 }
 
 _last_sent: Dict[str, float] = {}
+_pending_alerts: set[str] = set()
 _background_tasks: set[asyncio.Task] = set()
 
 
@@ -49,23 +50,37 @@ def _target_chat_id() -> int:
     return Telegram.LOG_CHANNEL or Telegram.OWNER_ID or 0
 
 
-def _pick_client():
-    return ClientManager.helper or ClientManager.bot
+def _pick_clients():
+    candidates = (
+        ("helper", ClientManager.helper),
+        ("main bot", ClientManager.bot),
+    )
+    selected = []
+    for label, client in candidates:
+        if client is not None and all(client is not existing for _, existing in selected):
+            selected.append((label, client))
+    return selected
 
 
 def _is_rate_limited(key: Optional[str], cooldown: float) -> bool:
     if not key or cooldown <= 0:
         return False
+    if key in _pending_alerts:
+        return True
     now = monotonic()
     prev = _last_sent.get(key)
-    if prev is not None and (now - prev) < cooldown:
-        return True
+    return prev is not None and (now - prev) < cooldown
+
+
+def _record_alert_sent(key: Optional[str]) -> None:
+    if not key:
+        return
+    now = monotonic()
     _last_sent[key] = now
     if len(_last_sent) > 256:
         cutoff = now - 3600.0
-        for k in [k for k, ts in _last_sent.items() if ts < cutoff]:
-            _last_sent.pop(k, None)
-    return False
+        for stale_key in [k for k, timestamp in _last_sent.items() if timestamp < cutoff]:
+            _last_sent.pop(stale_key, None)
 
 
 def _resolve_channel_name(cid: int) -> str:
@@ -297,25 +312,53 @@ async def send_log_alert(
 ) -> bool:
     """Send a rich alert card to LOG_CHANNEL (falling back to OWNER_ID) with cooldown."""
     target = chat_id if chat_id is not None else _target_chat_id()
-    client = _pick_client()
-    if not target or not client:
+    clients = _pick_clients()
+    if not target:
+        LOGGER.warning("Alert %r was not sent: no LOG_CHANNEL or OWNER_ID is configured", title)
+        return False
+    if not clients:
+        LOGGER.warning("Alert %r was not sent: no Telegram clients are available", title)
         return False
     if _is_rate_limited(key, cooldown):
         return False
+    if key:
+        _pending_alerts.add(key)
 
     try:
-        resolved_details = await _enrich_track_switch_details(title, details)
-        rich_msg = build_alert_rich(
+        try:
+            resolved_details = await _enrich_track_switch_details(title, details)
+            rich_msg = build_alert_rich(
+                title,
+                resolved_details,
+                level=level,
+                preview_path=preview_path,
+            )
+        except Exception as exc:
+            LOGGER.warning("Could not build alert %r: %s", title, exc)
+            return False
+
+        failures = []
+        for label, client in clients:
+            try:
+                await send_rich(client, target, rich_msg)
+            except Exception as exc:
+                failures.append(f"{label}: {exc}")
+                continue
+            _record_alert_sent(key)
+            if failures:
+                LOGGER.info("Alert %r sent using fallback %s", title, label)
+            return True
+
+        LOGGER.warning(
+            "Failed sending alert %r to chat %s (%s)",
             title,
-            resolved_details,
-            level=level,
-            preview_path=preview_path,
+            target,
+            "; ".join(failures),
         )
-        await send_rich(client, target, rich_msg)
-        return True
-    except Exception as e:
-        LOGGER.debug(f"Failed sending remote alert ({title}): {e}")
         return False
+    finally:
+        if key:
+            _pending_alerts.discard(key)
 
 
 def schedule_log_alert(
@@ -327,7 +370,17 @@ def schedule_log_alert(
     preview_path: Optional[str] = None,
 ) -> None:
     """Schedule send_log_alert in the background without blocking callers."""
-    if not _target_chat_id() or not _pick_client():
+    if not _target_chat_id():
+        LOGGER.warning(
+            "Alert %r was not scheduled: no LOG_CHANNEL or OWNER_ID is configured",
+            title,
+        )
+        return
+    if not _pick_clients():
+        LOGGER.warning(
+            "Alert %r was not scheduled: no Telegram clients are available",
+            title,
+        )
         return
     try:
         loop = asyncio.get_running_loop()

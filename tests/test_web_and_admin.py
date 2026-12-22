@@ -725,7 +725,8 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
         self.assertEqual(response.path, os.path.abspath(__file__))
         self.assertEqual(response.media_type, "image/jpeg")
         self.assertEqual(extracted[0]["client"], client)
-        self.assertEqual(extracted[0]["seek_seconds"], 0)
+        self.assertEqual(extracted[0]["seek_seconds"], 5.0)
+        self.assertTrue(extracted[0]["exact_seek"])
         self.assertEqual(extracted[0]["client_index"], worker_index)
 
     def test_admin_document_metadata_failure_alert_includes_reason(self):

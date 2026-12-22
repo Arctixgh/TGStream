@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 _PREVIEW_CACHE_DIR = Path("hls") / "_seek_previews"
 _PREVIEW_CACHE_TTL_SEC = 30 * 60
 _PREVIEW_SEEK_BUCKET_SEC = 2
+VIDEO_COVER_SEEK_SECONDS = 5.0
 _PREVIEW_STREAMER_IDLE_TIMEOUT_SEC = 120.0
 _PREVIEW_MAX_CONCURRENT_FFMPEG = max(2, (os.cpu_count() or 2))
 
@@ -256,6 +257,7 @@ async def extract_seek_preview(
     seek_seconds: float,
     timeout: float = 120.0,
     client_index: int = -1,
+    exact_seek: bool = False,
 ) -> Path:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -269,9 +271,11 @@ async def extract_seek_preview(
     seek_seconds = max(0.0, float(seek_seconds))
     bucket = _PREVIEW_SEEK_BUCKET_SEC
     bucketed = int(seek_seconds // bucket) * bucket
+    target_seconds = seek_seconds if exact_seek else float(bucketed)
+    cache_token = f"{target_seconds:.3f}" if exact_seek else str(bucketed)
 
     _PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    output_path = _PREVIEW_CACHE_DIR / f"{cid}_{msg_id}_{bucketed}.jpg"
+    output_path = _PREVIEW_CACHE_DIR / f"{cid}_{msg_id}_{cache_token}.jpg"
 
     # Fast path: cache hit, no lock or Telegram access needed.
     if output_path.is_file() and output_path.stat().st_size > 0:
@@ -279,7 +283,7 @@ async def extract_seek_preview(
             os.utime(output_path, None)
         return output_path
 
-    lock_key = (cid, msg_id, bucketed)
+    lock_key = (cid, msg_id, cache_token)
     lock = await _acquire_preview_lock(lock_key)
     try:
         async with lock:
@@ -300,9 +304,10 @@ async def extract_seek_preview(
                     raise RuntimeError("Telegram returned an empty or unknown file size")
 
                 duration = float(metadata.get("duration") or 0.0)
-                target = float(bucketed)
+                target = target_seconds
                 if duration > 0:
-                    target = max(0.0, min(target, duration))
+                    duration_limit = max(0.0, duration - 0.5) if exact_seek else duration
+                    target = max(0.0, min(target, duration_limit))
 
                 source = PreviewMediaSource(
                     streamer=streamer,

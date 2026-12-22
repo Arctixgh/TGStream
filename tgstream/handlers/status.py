@@ -13,7 +13,10 @@ from tgstream import controller, handler_dict, timezone
 from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.alerts import schedule_log_alert
-from tgstream.helpers.seek_preview import extract_seek_preview
+from tgstream.helpers.seek_preview import (
+    VIDEO_COVER_SEEK_SECONDS,
+    extract_seek_preview,
+)
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import enrich_log_channel_ids, get_logger
 from tgstream.content import (
@@ -69,6 +72,7 @@ from tgstream.utils.pro import (
     format_seek_ts,
     get_thumb_download_target,
     is_media,
+    is_video_document,
     new_task,
     parse_seek_spec,
 )
@@ -562,6 +566,31 @@ def _resolve_cached_cover(cid: int, msg_id: int) -> str | None:
     return cached
 
 
+async def _extract_document_video_cover(client, cid: int, msg_id: int) -> str | None:
+    client_index = next(
+        (index for index, worker in ClientManager.multi_clients.items() if worker is client),
+        -1,
+    )
+    try:
+        path = await extract_seek_preview(
+            client=client,
+            cid=int(cid),
+            msg_id=int(msg_id),
+            seek_seconds=VIDEO_COVER_SEEK_SECONDS,
+            client_index=client_index,
+            exact_seek=True,
+        )
+    except Exception as exc:
+        LOGGER.warning(
+            "Could not extract document video cover for channel %s message %s: %s",
+            cid,
+            msg_id,
+            exc,
+        )
+        return None
+    return str(path)
+
+
 async def _ensure_channel_cover(client, cid: int, target_id: int) -> str | None:
     if not target_id or int(target_id) <= 0:
         return None
@@ -599,15 +628,32 @@ async def _ensure_channel_cover(client, cid: int, target_id: int) -> str | None:
     thumb_id = getattr(target_obj, "file_id", None) if target_obj is not None else None
     if not thumb_id and isinstance(target_obj, str):
         thumb_id = target_obj
-    if not thumb_id or not hasattr(dl_client, "download_media"):
-        remote_cover_cache[cache_key] = "__NONE__"
-        return None
+    if thumb_id and hasattr(dl_client, "download_media"):
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(prefix="tg_rem_cover_", suffix=".jpg", delete=False) as tf:
+                tmp_path = tf.name
+            saved = await dl_client.download_media(thumb_id, file_name=tmp_path)
+            if saved and os.path.isfile(saved) and os.path.getsize(saved) > 0:
+                while len(remote_cover_cache) >= 64:
+                    old_k = next(iter(remote_cover_cache))
+                    old_v = remote_cover_cache.pop(old_k, None)
+                    if old_v and (os.sep in str(old_v) or str(old_v).endswith(".jpg")):
+                        _unlink_quiet(str(old_v))
+                remote_cover_cache[cache_key] = saved
+                return saved
+        except Exception as exc:
+            LOGGER.warning(
+                "Could not download Telegram cover for channel %s message %s: %s",
+                cid,
+                target_id,
+                exc,
+            )
+        if tmp_path and os.path.exists(tmp_path):
+            _unlink_quiet(tmp_path)
 
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix="tg_rem_cover_", suffix=".jpg", delete=False) as tf:
-            tmp_path = tf.name
-        saved = await dl_client.download_media(thumb_id, file_name=tmp_path)
+    if is_video_document(msg):
+        saved = await _extract_document_video_cover(dl_client, cid, target_id)
         if saved and os.path.isfile(saved) and os.path.getsize(saved) > 0:
             while len(remote_cover_cache) >= 64:
                 old_k = next(iter(remote_cover_cache))
@@ -616,10 +662,8 @@ async def _ensure_channel_cover(client, cid: int, target_id: int) -> str | None:
                     _unlink_quiet(str(old_v))
             remote_cover_cache[cache_key] = saved
             return saved
-    except Exception:
-        pass
-    if tmp_path and os.path.exists(tmp_path):
-        _unlink_quiet(tmp_path)
+
+    remote_cover_cache[cache_key] = "__NONE__"
     return None
 
 
@@ -1706,6 +1750,12 @@ async def _fetch_video_preview(client, cid: int, target_id: int) -> dict:
                         os.unlink(tmp_path)
                     except OSError:
                         pass
+        if not meta["thumb_path"] and is_video_document(msg):
+            meta["thumb_path"] = await _extract_document_video_cover(
+                dl_client,
+                cid,
+                target_id,
+            )
 
     cap = getattr(msg, "caption", None) or ""
     if cap:

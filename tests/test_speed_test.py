@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -41,11 +42,84 @@ class TestSpeedTest(unittest.TestCase):
         self._orig_clients = dict(ClientManager.multi_clients)
         self._orig_loads = dict(ClientManager.work_loads)
         self._orig_dc = dict(ClientManager.client_dc_map)
+        self._orig_load_cursor = ClientManager._least_loaded_cursor
 
     def tearDown(self):
         ClientManager.multi_clients = self._orig_clients
         ClientManager.work_loads = self._orig_loads
         ClientManager.client_dc_map = self._orig_dc
+        ClientManager._least_loaded_cursor = self._orig_load_cursor
+
+    def test_least_loaded_selection_rotates_ties_and_respects_active_loads(self):
+        ClientManager.multi_clients = {
+            1: SimpleNamespace(),
+            2: SimpleNamespace(),
+            3: SimpleNamespace(),
+        }
+        ClientManager.work_loads = {1: 0, 2: 0, 3: 0}
+        ClientManager._least_loaded_cursor = 0
+
+        selected = [ClientManager.get_least_loaded()[0] for _ in range(6)]
+        self.assertEqual(selected, [1, 2, 3, 1, 2, 3])
+
+        ClientManager.work_loads = {1: 4, 2: 1, 3: 1}
+        selected = [ClientManager.get_least_loaded()[0] for _ in range(4)]
+        self.assertEqual(set(selected), {2, 3})
+        self.assertEqual(selected.count(2), selected.count(3))
+
+    def test_least_loaded_selection_deduplicates_worker_ids(self):
+        ClientManager.multi_clients = {
+            1: SimpleNamespace(),
+            2: SimpleNamespace(),
+        }
+        ClientManager.work_loads = {1: 0, 2: 0}
+        ClientManager._least_loaded_cursor = 0
+
+        selected = [
+            ClientManager.get_least_loaded([1, 1, 2])[0]
+            for _ in range(6)
+        ]
+
+        self.assertEqual(selected, [1, 2, 1, 2, 1, 2])
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            concurrent = list(
+                executor.map(
+                    lambda _: ClientManager.get_least_loaded([1, 2])[0],
+                    range(100),
+                )
+            )
+
+        self.assertEqual(concurrent.count(1), 50)
+        self.assertEqual(concurrent.count(2), 50)
+
+    def test_load_counter_updates_are_thread_safe(self):
+        worker_count = 8
+        updates_per_worker = 200
+        ClientManager.work_loads = {21: 0}
+
+        def update_loads(update):
+            operation, count = update
+            for _ in range(count):
+                operation(21)
+
+        updates = [
+            (ClientManager.add_load, updates_per_worker)
+            for _ in range(worker_count)
+        ]
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            list(executor.map(update_loads, updates))
+
+        self.assertEqual(ClientManager.work_loads[21], worker_count * updates_per_worker)
+
+        updates = [
+            (ClientManager.remove_load, updates_per_worker)
+            for _ in range(worker_count)
+        ]
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            list(executor.map(update_loads, updates))
+
+        self.assertEqual(ClientManager.work_loads[21], 0)
 
     def test_early_eof_channel_error_and_timeout_do_not_deadlock(self):
         small_payload = b"A" * (600 * 1024)  # < TEST_CHUNK_SIZE (triggers early eof_reached)

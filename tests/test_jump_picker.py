@@ -592,6 +592,76 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             if meta.get("thumb_path") and os.path.exists(meta["thumb_path"]):
                 os.unlink(meta["thumb_path"])
 
+    def test_document_video_jump_preview_extracts_cover_at_five_seconds(self):
+        cid = -100777
+        msg_id = 101
+        document = SimpleNamespace(
+            file_name="Document.mp4",
+            file_size=1024,
+            duration=30,
+            mime_type="video/mp4",
+            thumbs=None,
+        )
+        message = SimpleNamespace(
+            empty=False,
+            document=document,
+            video=None,
+            photo=None,
+            caption="",
+        )
+
+        class _FakeClient:
+            async def get_messages(self, _cid, _msg_id):
+                return message
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as cover:
+            cover_path = cover.name
+        try:
+            with patch.object(
+                status_mod,
+                "extract_seek_preview",
+                new=AsyncMock(return_value=cover_path),
+            ) as extract_preview:
+                meta = asyncio.run(status_mod._fetch_video_preview(_FakeClient(), cid, msg_id))
+
+            self.assertEqual(meta["thumb_path"], cover_path)
+            self.assertEqual(extract_preview.await_args.kwargs["seek_seconds"], 5.0)
+            self.assertTrue(extract_preview.await_args.kwargs["exact_seek"])
+        finally:
+            status_mod._unlink_quiet(cover_path)
+
+    def test_document_video_status_cover_extracts_at_five_seconds(self):
+        cid = -100777
+        msg_id = 102
+        document = SimpleNamespace(mime_type="video/mp4", thumbs=None)
+        message = SimpleNamespace(empty=False, document=document, video=None, photo=None)
+
+        class _FakeClient:
+            async def get_messages(self, _cid, _msg_id):
+                return message
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as cover:
+            cover.write(b"generated cover")
+            cover_path = cover.name
+
+        try:
+            with patch.object(
+                status_mod,
+                "extract_seek_preview",
+                new=AsyncMock(return_value=cover_path),
+            ) as extract_preview:
+                cached_cover = asyncio.run(
+                    status_mod._ensure_channel_cover(_FakeClient(), cid, msg_id)
+                )
+
+            self.assertEqual(cached_cover, cover_path)
+            self.assertEqual(status_mod.remote_cover_cache[(cid, msg_id)], cover_path)
+            self.assertEqual(extract_preview.await_args.kwargs["seek_seconds"], 5.0)
+            self.assertTrue(extract_preview.await_args.kwargs["exact_seek"])
+        finally:
+            status_mod._unlink_quiet(cover_path)
+            status_mod.remote_cover_cache.pop((cid, msg_id), None)
+
     def test_admin_browser_message_preview_and_in_memory_thumb(self):
         import http.cookiejar
         import io

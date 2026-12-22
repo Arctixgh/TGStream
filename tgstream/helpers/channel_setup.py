@@ -40,6 +40,8 @@ LOGGER = get_logger("tgstream.channel_setup")
 _TOKEN_RE = re.compile(r"^\d+:[A-Za-z0-9_-]{20,}$")
 _PUBLIC_UNAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{4,31}$")
 _SESSION_TTL_SEC = 3600.0
+_ADMIN_CHANNEL_SCAN_BATCH_PAGES = 10
+_ADMIN_CHANNEL_SCAN_MAX_PAGES = 50
 
 PRIVILEGE_DEFS: List[Dict] = [
     {"key": "can_manage_chat", "label": "Manage Channel", "default": True},
@@ -181,6 +183,16 @@ def _mask_phone(phone: Optional[str]) -> str:
 
 
 @dataclass
+class _AdminChannelScan:
+    offset_date: int = 0
+    offset_id: int = 0
+    offset_peer: raw.base.InputPeer = field(default_factory=raw.types.InputPeerEmpty)
+    pages_scanned: int = 0
+    complete: bool = False
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+
+
+@dataclass
 class _ConnectedUserSession:
     sid: str
     session_hash: str
@@ -189,6 +201,7 @@ class _ConnectedUserSession:
     created_at: float = field(default_factory=monotonic)
     last_used: float = field(default_factory=monotonic)
     channels_cache: List[Dict] = field(default_factory=list)
+    channel_scan: _AdminChannelScan = field(default_factory=_AdminChannelScan)
 
 
 _active_session: Optional[_ConnectedUserSession] = None
@@ -238,82 +251,124 @@ async def _prune_expired_sessions() -> None:
         await disconnect_user_session()
 
 
-async def list_admin_channels(client: Client, max_pages: int = 10) -> List[Dict]:
-    """Return channels/supergroups where the connected user is Creator or Admin via fast raw GetDialogs."""
+async def list_admin_channels(
+    client: Client,
+    max_pages: int = _ADMIN_CHANNEL_SCAN_BATCH_PAGES,
+    scan_state: Optional[_AdminChannelScan] = None,
+) -> List[Dict]:
+    """Fetch one batch of admin channels, resuming from scan_state when supplied."""
     from tgstream import controller
 
+    state = scan_state or _AdminChannelScan()
     seen_ids: set[int] = set()
     items: List[Dict] = []
-    offset_date = 0
-    offset_id = 0
-    offset_peer = raw.types.InputPeerEmpty()
+    async with state.lock:
+        pages_remaining = max(0, _ADMIN_CHANNEL_SCAN_MAX_PAGES - state.pages_scanned)
+        for _ in range(min(max_pages, pages_remaining)):
+            if state.complete:
+                break
 
-    for _ in range(max_pages):
-        r = await client.invoke(
-            raw.functions.messages.GetDialogs(
-                offset_date=offset_date,
-                offset_id=offset_id,
-                offset_peer=offset_peer,
-                limit=100,
-                hash=0,
+            r = await client.invoke(
+                raw.functions.messages.GetDialogs(
+                    offset_date=state.offset_date,
+                    offset_id=state.offset_id,
+                    offset_peer=state.offset_peer,
+                    limit=100,
+                    hash=0,
+                )
             )
-        )
-        chats_list = getattr(r, "chats", None) or []
-        users_list = getattr(r, "users", None) or []
-        dialogs_list = [d for d in (getattr(r, "dialogs", None) or []) if isinstance(d, raw.types.Dialog)]
-        msg_map = {
-            utils.get_peer_id(m.peer_id): m
-            for m in (getattr(r, "messages", None) or [])
-            if not isinstance(m, raw.types.MessageEmpty) and getattr(m, "peer_id", None)
-        }
-        chats_map = {c.id: c for c in chats_list}
-        users_map = {u.id: u for u in users_list}
+            state.pages_scanned += 1
+            chats_list = getattr(r, "chats", None) or []
+            users_list = getattr(r, "users", None) or []
+            dialogs_list = [d for d in (getattr(r, "dialogs", None) or []) if isinstance(d, raw.types.Dialog)]
+            msg_map = {
+                utils.get_peer_id(m.peer_id): m
+                for m in (getattr(r, "messages", None) or [])
+                if not isinstance(m, raw.types.MessageEmpty) and getattr(m, "peer_id", None)
+            }
+            chats_map = {c.id: c for c in chats_list}
+            users_map = {u.id: u for u in users_list}
 
-        for ch in chats_list:
-            if not isinstance(ch, raw.types.Channel):
-                continue
-            if getattr(ch, "left", False) or getattr(ch, "deactivated", False):
-                continue
-            is_creator = bool(getattr(ch, "creator", False))
-            is_admin = bool(getattr(ch, "admin_rights", None))
-            if not (is_creator or is_admin):
-                continue
+            for ch in chats_list:
+                if not isinstance(ch, raw.types.Channel):
+                    continue
+                if getattr(ch, "left", False) or getattr(ch, "deactivated", False):
+                    continue
+                is_creator = bool(getattr(ch, "creator", False))
+                is_admin = bool(getattr(ch, "admin_rights", None))
+                if not (is_creator or is_admin):
+                    continue
 
-            cid = int(f"-100{ch.id}")
-            if cid in seen_ids:
-                continue
-            seen_ids.add(cid)
+                cid = int(f"-100{ch.id}")
+                if cid in seen_ids:
+                    continue
+                seen_ids.add(cid)
+                uname = getattr(ch, "username", None) or ""
+                if not uname and getattr(ch, "usernames", None):
+                    uname = getattr(ch.usernames[0], "username", "") or ""
 
-            uname = getattr(ch, "username", None) or ""
-            if not uname and getattr(ch, "usernames", None):
-                uname = getattr(ch.usernames[0], "username", "") or ""
+                items.append({
+                    "id": cid,
+                    "title": getattr(ch, "title", None) or str(cid),
+                    "username": uname,
+                    "type": "supergroup" if getattr(ch, "megagroup", False) else "channel",
+                    "is_creator": is_creator,
+                    "is_admin": is_admin,
+                    "members_count": getattr(ch, "participants_count", None),
+                    "already_registered": cid in controller.playlist_managers,
+                })
 
-            items.append({
-                "id": cid,
-                "title": getattr(ch, "title", None) or str(cid),
-                "username": uname,
-                "type": "supergroup" if getattr(ch, "megagroup", False) else "channel",
-                "is_creator": is_creator,
-                "is_admin": is_admin,
-                "members_count": getattr(ch, "participants_count", None),
-                "already_registered": cid in controller.playlist_managers,
-            })
+            if not dialogs_list or isinstance(r, raw.types.messages.Dialogs) or len(dialogs_list) < 100:
+                state.complete = True
+                break
 
-        if not dialogs_list or isinstance(r, raw.types.messages.Dialogs) or len(dialogs_list) < 100:
-            break
+            last_dlg = dialogs_list[-1]
+            last_peer_id = utils.get_peer_id(last_dlg.peer)
+            top_msg = msg_map.get(last_peer_id)
+            state.offset_id = getattr(top_msg, "id", 0) if top_msg else getattr(last_dlg, "top_message", 0)
+            state.offset_date = getattr(top_msg, "date", 0) if top_msg else 0
+            next_peer = _input_peer_from_raw(last_dlg.peer, chats_map, users_map)
+            if isinstance(next_peer, raw.types.InputPeerEmpty) and state.offset_date == 0:
+                state.complete = True
+                break
+            state.offset_peer = next_peer
 
-        last_dlg = dialogs_list[-1]
-        last_peer_id = utils.get_peer_id(last_dlg.peer)
-        top_msg = msg_map.get(last_peer_id)
-        offset_id = getattr(top_msg, "id", 0) if top_msg else getattr(last_dlg, "top_message", 0)
-        offset_date = getattr(top_msg, "date", 0) if top_msg else 0
-        next_peer = _input_peer_from_raw(last_dlg.peer, chats_map, users_map)
-        if isinstance(next_peer, raw.types.InputPeerEmpty) and offset_date == 0:
-            break
-        offset_peer = next_peer
+            if state.pages_scanned >= _ADMIN_CHANNEL_SCAN_MAX_PAGES:
+                state.complete = True
 
     items.sort(key=lambda c: (not c["is_creator"], c["title"].lower()))
     return items
+
+
+def merge_admin_channel_cache(cache: List[Dict], additions: List[Dict]) -> List[Dict]:
+    known_ids = {int(channel["id"]) for channel in cache}
+    for channel in additions:
+        cid = int(channel["id"])
+        if cid not in known_ids:
+            cache.append(channel)
+            known_ids.add(cid)
+    cache.sort(key=lambda c: (not c["is_creator"], c["title"].lower()))
+    return cache
+
+
+def channel_scan_status(sess: Optional[_ConnectedUserSession]) -> Dict:
+    state = sess.channel_scan if sess else None
+    return {
+        "has_more_channels": bool(state and not state.complete),
+        "channel_scan_pages": state.pages_scanned if state else 0,
+        "channel_scan_max_pages": _ADMIN_CHANNEL_SCAN_MAX_PAGES,
+    }
+
+
+async def scan_more_admin_channels(sess: _ConnectedUserSession) -> Dict:
+    additions = await list_admin_channels(sess.client, scan_state=sess.channel_scan)
+    before_count = len(sess.channels_cache)
+    sess.channels_cache = merge_admin_channel_cache(sess.channels_cache, additions)
+    return {
+        "channels": sess.channels_cache,
+        "added_count": len(sess.channels_cache) - before_count,
+        **channel_scan_status(sess),
+    }
 
 
 async def connect_user_session(session_string: str) -> _ConnectedUserSession:
@@ -352,7 +407,15 @@ async def connect_user_session(session_string: str) -> _ConnectedUserSession:
         try:
             await asyncio.wait_for(client.start(), timeout=20)
             me = await asyncio.wait_for(client.get_me(), timeout=10)
-            channels = await asyncio.wait_for(list_admin_channels(client), timeout=25)
+            channel_scan = _AdminChannelScan()
+            channels = await asyncio.wait_for(
+                list_admin_channels(
+                    client,
+                    max_pages=_ADMIN_CHANNEL_SCAN_BATCH_PAGES,
+                    scan_state=channel_scan,
+                ),
+                timeout=90,
+            )
             user_info = {
                 "id": int(me.id),
                 "first_name": getattr(me, "first_name", "") or "",
@@ -366,6 +429,7 @@ async def connect_user_session(session_string: str) -> _ConnectedUserSession:
                 client=client,
                 user_info=user_info,
                 channels_cache=channels,
+                channel_scan=channel_scan,
             )
             _active_session = sess
             LOGGER.info(f"Connected shared user session for user_id={me.id} ({len(channels)} admin chats)")
@@ -548,6 +612,7 @@ def _qr_payload(attempt: _QrLoginAttempt, sess: Optional[_ConnectedUserSession] 
         data["connected"] = True
         data["user"] = sess.user_info
         data["channels"] = sess.channels_cache
+        data.update(channel_scan_status(sess))
     return data
 
 
@@ -720,17 +785,19 @@ async def create_user_channel(
                 pass
             raise ValueError(f"Could not set public username @{clean_uname}: {e}") from e
 
-    sess.channels_cache = await list_admin_channels(sess.client)
-    return {
+    created_channel = {
         "id": int(chat.id),
         "title": chat.title or clean_title,
         "username": final_uname,
         "type": ctype,
         "visibility": vis,
+        "members_count": getattr(chat, "members_count", None),
         "is_creator": True,
         "is_admin": True,
         "already_registered": False,
     }
+    sess.channels_cache = merge_admin_channel_cache(sess.channels_cache, [created_channel])
+    return created_channel
 
 
 def _build_saved_messages_notice(
@@ -929,7 +996,10 @@ async def add_workers_to_channel(
     elif chat_id in controller.playlist_managers and promoted_labels:
         await ClientManager.check_channels_membership([chat_id])
 
-    sess.channels_cache = await list_admin_channels(sess.client)
+    for channel in sess.channels_cache:
+        if int(channel["id"]) == chat_id:
+            channel["already_registered"] = chat_id in controller.playlist_managers
+            break
 
     return {
         "chat_id": chat_id,

@@ -6,8 +6,9 @@ import os
 import sqlite3
 from asyncio import gather, sleep
 from collections import defaultdict
+from threading import Lock
 from time import time
-from typing import AsyncGenerator, Dict, Iterable, List, Optional, Union
+from typing import AsyncGenerator, Dict, Iterable, List, Optional, Sequence, Union
 
 from pyrogram import Client, enums, types
 from pyrogram.errors import (
@@ -132,6 +133,8 @@ class ClientManager:
     channel_membership: Dict[int, Dict] = {}
     channel_logos: Dict[int, tuple[float, Optional[bytes], str]] = {}
     failed_workers: Dict[int, str] = {}
+    _least_loaded_cursor = 0
+    _work_load_lock = Lock()
 
     BNAME: Optional[str] = None
     ID: Optional[int] = None
@@ -353,8 +356,9 @@ class ClientManager:
                 me = client.me
 
                 async with cls._lock:
-                    cls.multi_clients[cid] = client
-                    cls.work_loads[cid] = 0
+                    with cls._work_load_lock:
+                        cls.multi_clients[cid] = client
+                        cls.work_loads[cid] = 0
                     cls.client_dc_map[cid] = await client.storage.dc_id()
 
                 LOGGER.debug(f"Worker {cid} started | username={me.username or 'NoUsername'} cid={cid} dc={cls.client_dc_map[cid]}")
@@ -418,8 +422,9 @@ class ClientManager:
             total = len(cls.multi_clients)
 
             cls.bot = cls.user = cls.helper = None
-            cls.multi_clients.clear()
-            cls.work_loads.clear()
+            with cls._work_load_lock:
+                cls.multi_clients.clear()
+                cls.work_loads.clear()
             cls.client_dc_map.clear()
             cls.channel_membership.clear()
             cls.failed_workers.clear()
@@ -650,12 +655,30 @@ class ClientManager:
         return results
 
     @classmethod
-    def get_least_loaded(cls) -> tuple[int, LiveTgClient]:
-        if not cls.multi_clients:
-            raise RuntimeError("No tgStream multi-clients available")
+    def get_least_loaded(
+        cls,
+        worker_ids: Optional[Sequence[int]] = None,
+    ) -> tuple[int, LiveTgClient]:
+        with cls._work_load_lock:
+            source = cls.multi_clients if worker_ids is None else worker_ids
+            candidates = list(dict.fromkeys(
+                worker_id for worker_id in source if worker_id in cls.multi_clients
+            ))
+            if not candidates:
+                raise RuntimeError("No tgStream multi-clients available")
 
-        cid = min(cls.work_loads, key=cls.work_loads.__getitem__)
-        return cid, cls.multi_clients[cid]
+            min_load = min(cls.work_loads.get(worker_id, 0) for worker_id in candidates)
+            least_loaded = [
+                worker_id
+                for worker_id in candidates
+                if cls.work_loads.get(worker_id, 0) == min_load
+            ]
+            index = cls._least_loaded_cursor % len(least_loaded)
+            cid = least_loaded[index]
+            if len(least_loaded) > 1:
+                cls._least_loaded_cursor += 1
+            client = cls.multi_clients[cid]
+        return cid, client
 
     @classmethod
     def get_client_for_dc(cls, dc_id: int) -> tuple[int, LiveTgClient]:
@@ -671,21 +694,27 @@ class ClientManager:
         return cls.get_least_loaded()
 
     @classmethod
-    def add_load(cls, cid: int):
-        cls.work_loads[cid] = cls.work_loads.get(cid, 0) + 1
+    def add_load(cls, cid: int) -> None:
+        with cls._work_load_lock:
+            load = cls.work_loads.get(cid, 0) + 1
+            cls.work_loads[cid] = load
+            total_load = sum(cls.work_loads.values())
 
         LOGGER.debug(
             f"Load added to client {cid} | "
-            f"load={cls.work_loads[cid]} total_load={sum(cls.work_loads.values())}"
+            f"load={load} total_load={total_load}"
         )
 
     @classmethod
-    def remove_load(cls, cid: int):
-        cls.work_loads[cid] = max(0, cls.work_loads.get(cid, 0) - 1)
+    def remove_load(cls, cid: int) -> None:
+        with cls._work_load_lock:
+            load = max(0, cls.work_loads.get(cid, 0) - 1)
+            cls.work_loads[cid] = load
+            total_load = sum(cls.work_loads.values())
 
         LOGGER.debug(
             f"Load removed from client {cid} | "
-            f"load={cls.work_loads[cid]} total_load={sum(cls.work_loads.values())}"
+            f"load={load} total_load={total_load}"
         )
 
     @classmethod

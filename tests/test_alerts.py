@@ -16,8 +16,11 @@ from tgstream.helpers.tgstream_client import ClientManager
 class TestRemoteAlerts(unittest.TestCase):
     def setUp(self):
         alerts._last_sent.clear()
+        alerts._pending_alerts.clear()
         self._orig_helper = ClientManager.helper
         self._orig_bot = ClientManager.bot
+        self._orig_workers = dict(ClientManager.multi_clients)
+        self._orig_loads = dict(ClientManager.work_loads)
         self._orig_failed = dict(ClientManager.failed_workers)
         self._orig_log_ch = Telegram.LOG_CHANNEL
         self._orig_owner = Telegram.OWNER_ID
@@ -25,6 +28,8 @@ class TestRemoteAlerts(unittest.TestCase):
     def tearDown(self):
         ClientManager.helper = self._orig_helper
         ClientManager.bot = self._orig_bot
+        ClientManager.multi_clients = self._orig_workers
+        ClientManager.work_loads = self._orig_loads
         ClientManager.failed_workers = self._orig_failed
         Telegram.LOG_CHANNEL = self._orig_log_ch
         Telegram.OWNER_ID = self._orig_owner
@@ -72,6 +77,65 @@ class TestRemoteAlerts(unittest.TestCase):
                 controller.playlist_managers.pop(-100123, None)
             else:
                 controller.playlist_managers[-100123] = orig_pm
+
+    def test_send_log_alert_falls_back_from_helper_to_main_bot_only(self):
+        Telegram.LOG_CHANNEL = -100999888
+        Telegram.OWNER_ID = 111
+        helper = SimpleNamespace(name="helper")
+        bot = SimpleNamespace(name="main")
+        worker = SimpleNamespace(name="worker")
+        ClientManager.helper = helper
+        ClientManager.bot = bot
+        ClientManager.multi_clients = {7: worker}
+        ClientManager.work_loads = {7: 0}
+        mock_send = AsyncMock(
+            side_effect=[
+                RuntimeError("helper has no access"),
+                None,
+            ]
+        )
+
+        async def run():
+            with patch.object(alerts, "send_rich", mock_send):
+                return await alerts.send_log_alert(
+                    "Worker Alert",
+                    [],
+                    key="worker-fallback",
+                    cooldown=60.0,
+                )
+
+        self.assertTrue(asyncio.run(run()))
+        self.assertEqual(
+            [call.args[0] for call in mock_send.await_args_list],
+            [helper, bot],
+        )
+
+    def test_failed_alert_send_does_not_consume_cooldown(self):
+        Telegram.LOG_CHANNEL = -100999888
+        ClientManager.helper = SimpleNamespace(name="helper")
+        ClientManager.bot = None
+        mock_send = AsyncMock(
+            side_effect=[RuntimeError("temporary failure"), None]
+        )
+
+        async def run():
+            with patch.object(alerts, "send_rich", mock_send):
+                first = await alerts.send_log_alert(
+                    "Retry Alert",
+                    [],
+                    key="retry-alert",
+                    cooldown=60.0,
+                )
+                second = await alerts.send_log_alert(
+                    "Retry Alert",
+                    [],
+                    key="retry-alert",
+                    cooldown=60.0,
+                )
+            return first, second
+
+        self.assertEqual(asyncio.run(run()), (False, True))
+        self.assertEqual(mock_send.await_count, 2)
 
     def test_build_alert_rich_includes_seek_preview_details(self):
         with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as preview:
