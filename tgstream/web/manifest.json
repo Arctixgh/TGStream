@@ -1,0 +1,38 @@
+{
+  "name": "TG Stream",
+  "short_name": "TG Stream",
+  "description": "Live HLS streaming from Telegram channels",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#10141B",
+  "theme_color": "#FFAC02",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/tgstream-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/tgstream-wordmark.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["entertainment", "video"],
+  "screenshots": [],
+  "shortcuts": [
+    {
+      "name": "Admin Panel",
+      "short_name": "Admin",
+      "description": "Open admin dashboard",
+      "url": "/admin",
+      "icons": [{ "src": "/assets/tgstream-icon.png", "sizes": "96x96" }]
+    }
+  ],
+  "prefer_related_applications": false
+}

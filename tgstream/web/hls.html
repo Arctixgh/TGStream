@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#10141B" />
   <link rel="icon" type="image/png" href="/assets/tgstream-icon.png?v=__ASSET_VER__" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TG Stream" />
+  <link rel="apple-touch-icon" href="/assets/tgstream-icon.png?v=__ASSET_VER__" />
   <title>__APP_TITLE__ • Live HLS Studio Player</title>
   <script>
     (() => {
@@ -683,6 +688,58 @@
 
     fetchStreams(true);
     setInterval(() => fetchStreams(false), 3000);
+
+    // PWA Service Worker Registration
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js')
+          .then(reg => console.log('[SW] Registered:', reg.scope))
+          .catch(err => console.warn('[SW] Registration failed:', err));
+      });
+
+      // Listen for controller change (new SW activated)
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
+    }
+
+    // Install prompt handling
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      showInstallButton();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredPrompt = null;
+      hideInstallButton();
+      console.log('[PWA] App installed');
+    });
+
+    function showInstallButton() {
+      const btn = document.getElementById('install-btn');
+      if (btn) btn.style.display = 'inline-flex';
+    }
+
+    function hideInstallButton() {
+      const btn = document.getElementById('install-btn');
+      if (btn) btn.style.display = 'none';
+    }
+
+    window.installApp = async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        console.log('[PWA] User accepted install');
+      }
+      deferredPrompt = null;
+      hideInstallButton();
+    };
   </script>
 </body>
 </html>
