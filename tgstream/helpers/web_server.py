@@ -26,9 +26,10 @@ from tgstream.helpers.admin_web import (
     admin_ui_router,
     require_admin,
 )
+from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
-from tgstream.content import ERROR_MESSAGES, LOG_MESSAGES
+from tgstream.content import ERROR_MESSAGES, LOG_MESSAGES, ALERT_TITLES
 from tgstream.web import WEB_DIR, get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.web")
@@ -538,6 +539,13 @@ async def start_web_server():
             _server = None
 
     LOGGER.error("Failed to bind web server on any candidate port.")
+    schedule_log_alert(
+        ALERT_TITLES["web_server_bind_failed"],
+        [("Candidates", ", ".join(str(p) for p in candidates))],
+        level="ERROR",
+        key="web_bind_failed",
+        cooldown=60.0,
+    )
 
 
 async def stop_web_server():

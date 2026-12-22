@@ -555,6 +555,17 @@ class VideoSegmentJob:
             raise
         except Exception as exc:
             LOGGER.error(f"[{format_channel_label(self.cid)}] Segment job error for msg_id={self.msg_id}: {exc}")
+            schedule_log_alert(
+                ALERT_TITLES["segment_job_error"],
+                [
+                    ("Channel", f"{format_channel_label(self.cid)} ({self.cid})"),
+                    ("Msg ID", self.msg_id),
+                    ("Error", str(exc)[:140]),
+                ],
+                level="ERROR",
+                key=f"seg_err:{self.cid}",
+                cooldown=60.0,
+            )
             await self.segment_queue.put(exc)
         finally:
             self.streamer._status.update({"running": False, "speed": 0})

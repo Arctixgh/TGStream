@@ -141,6 +141,8 @@ ALERT_TITLES = {
     "worker_speed_test": "Worker Speed Test",
     "worker_speed_test_failed": "Worker Speed Test Failed",
     "startup_failed": "Startup Failed",
+    "web_server_bind_failed": "Web Server Bind Failed",
+    "segment_job_error": "Segment Job Error",
 }
 
 # Telegram bot command menu descriptions
