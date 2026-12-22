@@ -80,10 +80,19 @@ class TestPlaybackETA(unittest.TestCase):
         ctrl = StreamController(loop=None, channels_file="unused.json")
         cid = -100555
         ctrl.states[cid] = {"running": True, "paused": False}
-        ctrl.byte_streamers[cid] = _DummyStreamer(duration=120.0)
+        streamer = _DummyStreamer(duration=120.0)
+        ctrl.byte_streamers[cid] = streamer
+        ctrl.active_jobs[cid] = SimpleNamespace(
+            msg_id=99,
+            start_offset_sec=0.0,
+            streamer=streamer,
+        )
         ctrl.hls_sessions[cid] = SimpleNamespace(running=True, current_job_published_sec=30.0)
         ctrl.playlist_managers[cid] = SimpleNamespace(status=lambda: {"channel_name": "Test"})
-        ctrl.playlist_players[cid] = SimpleNamespace(status=lambda: {"current_index": 0, "playlist_size": 1})
+        ctrl.playlist_players[cid] = SimpleNamespace(
+            get_current=lambda: 99,
+            status=lambda: {"current_index": 0, "playlist_size": 1},
+        )
 
         st = ctrl.status(cid)
         pb = st["playback"]
@@ -103,6 +112,46 @@ class TestPlaybackETA(unittest.TestCase):
         _, ends_paused, compact_paused = fmt_playback_end(st_paused["controller"], st_paused["playback"])
         self.assertIn("Paused", ends_paused)
         self.assertEqual(compact_paused, "Paused")
+
+    def test_controller_status_uses_current_prebuffer_during_next_transition(self):
+        ctrl = StreamController(loop=None, channels_file="unused.json")
+        cid = -100555
+        old_streamer = SimpleNamespace(
+            get_status=lambda: {"msg_id": 41, "duration": 60.0}
+        )
+        next_streamer = SimpleNamespace(
+            get_status=lambda: {"msg_id": 42, "duration": 180.0}
+        )
+        active_job = SimpleNamespace(
+            msg_id=41,
+            start_offset_sec=0.0,
+            streamer=old_streamer,
+        )
+        prebuffer_job = SimpleNamespace(
+            msg_id=42,
+            start_offset_sec=0.0,
+            streamer=next_streamer,
+        )
+        ctrl.states[cid] = {"running": True, "paused": False}
+        ctrl.byte_streamers[cid] = old_streamer
+        ctrl.active_jobs[cid] = active_job
+        ctrl.prebuffer_jobs[cid] = prebuffer_job
+        ctrl.hls_sessions[cid] = SimpleNamespace(
+            running=True,
+            current_job_published_sec=55.0,
+        )
+        ctrl.playlist_players[cid] = SimpleNamespace(
+            get_current=lambda: 42,
+            status=lambda: {"current_index": 1, "playlist_size": 2},
+        )
+        ctrl.playlist_managers[cid] = SimpleNamespace(status=lambda: {})
+
+        data = ctrl.status(cid)
+
+        self.assertEqual(data["stream"]["msg_id"], 42)
+        self.assertEqual(data["playback"]["duration_sec"], 180.0)
+        self.assertEqual(data["playback"]["elapsed_sec"], 0.0)
+        self.assertEqual(data["playback"]["remaining_sec"], 180.0)
 
     def test_stream_worker_selection_uses_least_loaded_channel_ready_workers(self):
         cid = -100555
@@ -292,8 +341,14 @@ class TestPlaybackETA(unittest.TestCase):
         ctrl.skip_flags[cid] = False
         ctrl.manual_jump[cid] = False
         ctrl._interrupt_events[cid] = asyncio.Event()
-        ctrl.active_jobs[cid] = SimpleNamespace(msg_id=42, file_name="Ep42.mkv", start_offset_sec=90.0)
-        ctrl.byte_streamers[cid] = _DummyStreamer(duration=300.0)
+        streamer = _DummyStreamer(duration=300.0)
+        ctrl.active_jobs[cid] = SimpleNamespace(
+            msg_id=42,
+            file_name="Ep42.mkv",
+            start_offset_sec=90.0,
+            streamer=streamer,
+        )
+        ctrl.byte_streamers[cid] = streamer
         ctrl.hls_sessions[cid] = SimpleNamespace(
             running=True,
             current_job_published_sec=15.0,

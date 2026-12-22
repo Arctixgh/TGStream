@@ -581,16 +581,38 @@ class StreamController:
 
     def status(self, cid: int):
         ctrl = self.states.get(cid)
-        streamer = self.byte_streamers.get(cid)
+        player = self.playlist_players[cid]
+        current_msg_id = player.get_current()
+        active = self.active_jobs.get(cid)
+        prebuffer = self.prebuffer_jobs.get(cid)
+        current_job = next(
+            (
+                job
+                for job in (active, prebuffer)
+                if job
+                and current_msg_id is not None
+                and str(job.msg_id) == str(current_msg_id)
+            ),
+            None,
+        )
+        streamer = (
+            current_job.streamer
+            if current_job
+            else self.byte_streamers.get(cid)
+        )
         stream = streamer.get_status() if streamer else {}
         hls = self.hls_sessions.get(cid)
-        active = self.active_jobs.get(cid)
 
-        start_offset = float(getattr(active, "start_offset_sec", 0.0) or 0.0)
-        if active is None and cid in self.pending_seek:
+        start_offset = float(getattr(current_job, "start_offset_sec", 0.0) or 0.0)
+        if current_job is None and cid in self.pending_seek:
             start_offset = float(self.pending_seek.get(cid) or 0.0)
         duration_sec = float(stream.get("duration") or 0.0)
-        published_sec = float(hls.current_job_published_sec) if (hls and hls.running) else 0.0
+        current_job_is_active = current_job is not None and current_job is active
+        published_sec = (
+            float(hls.current_job_published_sec)
+            if hls and hls.running and current_job_is_active
+            else 0.0
+        )
         elapsed_sec = start_offset + published_sec
         if duration_sec > 0:
             elapsed_sec = min(elapsed_sec, duration_sec)
@@ -620,7 +642,7 @@ class StreamController:
                 "ends_at_ts": ends_at_ts,
             },
             "playlist": self.playlist_managers[cid].status(),
-            "player": self.playlist_players[cid].status(),
+            "player": player.status(),
         }
 
     async def start_hls(self, cid: int):
