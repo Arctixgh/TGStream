@@ -275,6 +275,25 @@
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
       gap: clamp(10px, 1.8vw, 16px);
       min-width: 0;
+      align-items: start;
+    }
+    #channels-grid {
+      --channel-grid-gap: clamp(10px, 1.8vw, 16px);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: var(--channel-grid-gap);
+    }
+    #channels-grid > .card[data-cid] {
+      flex: 0 1 calc((100% - var(--channel-grid-gap)) / 2);
+      max-width: calc((100% - var(--channel-grid-gap)) / 2);
+    }
+    #channels-grid > .card:not([data-cid]) {
+      flex: 1 0 100%;
+      max-width: 100%;
+    }
+    @media (max-width: 700px) {
+      #channels-grid > .card[data-cid] { flex-basis: 100%; max-width: 100%; }
     }
     .card {
       background: var(--surface);
@@ -286,6 +305,8 @@
       gap: 12px;
       min-width: 0;
       max-width: 100%;
+      height: fit-content;
+      align-self: start;
       overflow: hidden;
       box-shadow: var(--shadow);
     }
@@ -312,7 +333,8 @@
 
     .kv-list { display: flex; flex-direction: column; gap: 7px; font-size: 0.8rem; min-width: 0; width: 100%; }
     .kv {
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+      display: grid; grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
+      align-items: baseline;
       gap: 4px 10px; padding: 8px 10px; background: var(--surface-2);
       border-radius: var(--radius-sm); border: 1px solid var(--border); min-width: 0; width: 100%;
     }
@@ -325,6 +347,30 @@
     }
     .kv.kv-stack { flex-direction: column; align-items: stretch; gap: 4px; }
     .kv.kv-stack .kv-val { text-align: left; color: var(--text-soft); }
+    .kv-ends {
+      grid-template-columns: minmax(38px, max-content) minmax(0, 1fr);
+      gap: 4px 8px;
+    }
+    .kv-ends .kv-val {
+      white-space: nowrap;
+      overflow-wrap: normal;
+      word-break: normal;
+      font-size: 0.66rem;
+      letter-spacing: -0.02em;
+      text-align: right;
+    }
+    .kv-access {
+      grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
+      gap: 4px 8px;
+    }
+    .kv-access .kv-val {
+      white-space: nowrap;
+      overflow-wrap: normal;
+      word-break: normal;
+      font-size: 0.66rem;
+      letter-spacing: -0.02em;
+      text-align: right;
+    }
     .kv-url-row {
       display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0;
     }
@@ -342,17 +388,22 @@
     .ch-breakdown-sum {
       cursor: pointer;
       list-style: none;
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(72px, max-content);
       align-items: center;
-      justify-content: space-between;
       gap: 8px;
       font-size: 0.78rem;
       font-weight: 700;
       color: var(--text-soft);
       user-select: none;
+      min-width: 0;
     }
     .ch-breakdown-sum::-webkit-details-marker { display: none; }
     .ch-breakdown-sum-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .ch-breakdown-sum-left > span:last-child {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
     .ch-breakdown-arrow {
       display: inline-block;
       font-size: 0.72rem;
@@ -364,10 +415,11 @@
       font-family: var(--font-mono);
       font-size: 0.71rem;
       color: var(--cyan);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 48%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: right;
+      min-width: 0;
+      max-width: 100%;
     }
     .ch-breakdown-body {
       margin-top: 9px;
@@ -408,7 +460,7 @@
     .btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .btn-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 
-    .jump-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; align-items: center; }
+    .jump-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; align-items: center; margin-top: auto; }
     .jump-row input { width: 0; flex: 1 1 120px; min-width: 0; }
     .seek-meta {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -959,9 +1011,14 @@
       position: absolute; z-index: 2; padding: 3px 8px; border-radius: 999px; font-size: 0.69rem; font-weight: 750;
       background: var(--overlay-bg); color: var(--overlay-text); border: 1px solid var(--overlay-border);
       backdrop-filter: blur(6px); font-family: var(--font-mono);
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
     .cover-pill.tl { top: 8px; left: 8px; }
-    .cover-pill.tr { top: 8px; right: 8px; color: var(--cyan); }
+    .cover-pill.tr {
+      top: 8px; right: 8px; max-width: 58%; color: var(--cyan);
+      text-align: right; white-space: normal; line-height: 1.15;
+    }
     .cover-pill.bl { bottom: 8px; left: 8px; }
     .cover-pill.br { bottom: 8px; right: 8px; color: var(--emerald); }
     .preview-info-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -1900,10 +1957,11 @@
           kvEl.innerHTML = `
             <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
             <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(ch.stream.file_name)}" title="${esc(ch.stream.file_name)}">${esc(ch.stream.file_name)}</span></div>
-            <div class="kv"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
-            <div class="kv"><span class="kv-key">Size / Speed</span><span class="kv-val">${esc(sizeStr)} &bull; ${esc(speedStr)}</span></div>
+            <div class="kv kv-ends"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
+            <div class="kv"><span class="kv-key">Size</span><span class="kv-val">${esc(sizeStr)}</span></div>
+            <div class="kv"><span class="kv-key">Speed</span><span class="kv-val">${esc(speedStr)}</span></div>
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
-            <div class="kv"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
+            <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
             <div class="kv kv-stack">
               <span class="kv-key">HLS Stream URL</span>
               <div class="kv-url-row">

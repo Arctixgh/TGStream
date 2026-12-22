@@ -2,7 +2,7 @@
   <p><img src="./tgstream/web/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v3.3.9-0ea5e9?style=for-the-badge" alt="Version v3.3.9" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v4.0.0-0ea5e9?style=for-the-badge" alt="Version v4.0.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -23,7 +23,7 @@
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
 - **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 55-theme picker (**18 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **TGStream Brand** in graphite, amber, and cyan), automatic LAN or configured `BASE_URL` banner, and mobile-safe clipboard fallback.
 - **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels** (comma-separated channel add and channel-aware bulk controls), **Playlists** (contextual empty state when no channels are configured), **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion); owner shortcuts display the owner's first name and link to their Telegram username.
-- **📐 Consistent Channel Cards** — Channel cards keep aligned desktop rows while mobile rows grow to fit their content, avoiding large gaps when breakdowns are collapsed; long filenames use a middle ellipsis to preserve their beginning and ending.
+- **📐 Responsive Channel Cards** — Channel card rows resize independently when breakdowns are opened or closed, preventing empty vertical gaps; Size, Speed, Ends, and Bot Access remain readable, while long filenames use a middle ellipsis.
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, displays channel names with CID fallbacks and truncates long names in runtime logs, and truncates `log.txt` cleanly on every app startup.
 
 ---
@@ -254,7 +254,7 @@ Includes 122 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v3.3.9), loop & controller init
+│   ├── __init__.py                 # Version metadata (v4.0.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
 │   ├── content.py                  # Central UI labels, titles, footers, alerts & reusable text

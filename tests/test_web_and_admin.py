@@ -116,6 +116,17 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertIn('id="pl-shell" class="pl-shell" hidden', html)
         self.assertIn("bulkActions.hidden = chList.length === 0", html)
         self.assertIn('document.getElementById("pl-no-channels").hidden = hasChannels', html)
+        self.assertIn('<span class="kv-key">Size</span>', html)
+        self.assertIn('<span class="kv-key">Speed</span>', html)
+        self.assertIn(".jump-row {", html)
+        self.assertIn("margin-top: auto;", html)
+        self.assertIn("align-items: start;", html)
+        self.assertIn("height: fit-content;", html)
+        self.assertIn("white-space: normal;", html)
+        self.assertIn("overflow-wrap: anywhere;", html)
+        self.assertIn("kv-ends", html)
+        self.assertIn("kv-access", html)
+        self.assertIn("white-space: nowrap;", html)
 
     def test_admin_console_playlist_channel_picker(self):
         html = admin_web._render_html("admin_console.html")
