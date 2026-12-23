@@ -140,6 +140,24 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertIn("handlePlaylistPickerMenuKeydown", html)
         self.assertIn("selectPlaylistChannel(this.dataset.channelId)", html)
 
+    def test_admin_console_track_queue_collapsed_by_default(self):
+        html = admin_web._render_html("admin_console.html")
+
+        self.assertIn('<details class="card pl-track-queue">', html)
+        self.assertIn('<summary class="pl-track-header">', html)
+        self.assertNotIn('<details class="card pl-track-queue" open', html)
+        self.assertIn("Tap to reveal tracks", html)
+        self.assertIn('aria-controls="pl-ranges-panel"', html)
+        self.assertIn('aria-expanded="false"', html)
+        self.assertIn('class="pl-page-current" id="pl-page-current"', html)
+
+    def test_admin_login_theme_button_alignment(self):
+        html = admin_web._render_html("admin_login.html")
+
+        self.assertIn("display: flex; align-items: center; justify-content: space-between;", html)
+        self.assertIn(".theme-btn { flex: 0 0 38px; width: 38px; height: 38px;", html)
+        self.assertIn('class="theme-btn" id="theme-btn"', html)
+
     def test_owner_links_show_first_name_and_target_username(self):
         class _Owner:
             username = "owner_handle"
@@ -283,6 +301,31 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                     self.assertIn("/assets/tgstream-wordmark.png", body)
                 if url == "/assets/studio.css":
                     self.assertIn("@media (max-width: 640px)", body)
+                    self.assertRegex(
+                        body,
+                        r"\.stats-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);",
+                    )
+                    self.assertIn(".stats-grid .stat-card.bot-stat:nth-child(-n+2) .stat-val", body)
+                    self.assertRegex(body, r"\.topbar\s*\{\s*position:\s*static;")
+                    self.assertRegex(body, r"\.nav-strip\s*\{\s*position:\s*sticky;\s*top:\s*6px;")
+                    self.assertRegex(
+                        body,
+                        r"\.topbar-inner\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;",
+                    )
+                    self.assertIn(".stats-grid .stat-card.bot-stat:nth-child(-n+2)", body)
+                    self.assertIn(".top-actions .top-action-label", body)
+                    self.assertIn(".topbar-inner .brand-text", body)
+                    self.assertIn("#theme-btn::after", body)
+                    self.assertIn("#tab-playlists .channel-picker {", body)
+                    self.assertIn(".pl-track-queue[open] > .pl-track-header", body)
+                    self.assertIn(".pl-track-queue:not([open]) > .pl-track-content", body)
+                    self.assertIn("#pl-page-btn.chip-btn", body)
+                    self.assertIn("#pl-ranges-panel.pl-ranges-panel.open", body)
+                    self.assertIn("grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));", body)
+                    self.assertIn("#login-form > .head", body)
+                    self.assertIn("#login-form > .head > #theme-btn", body)
+                    self.assertRegex(body, r"(?m)^\s*\.top-actions #theme-btn::after")
+                    self.assertNotRegex(body, r"(?m)^\s*#theme-btn::after")
                     self.assertIn("font-size: 16px", body)
                     self.assertIn("prefers-reduced-motion", body)
                 if url in ("/", "/hls"):
@@ -335,6 +378,19 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
             self.assertEqual(r.status, 200)
             console_html = r.read().decode("utf-8")
             self.assertIn("Admin Console", console_html)
+            self.assertIn('id="workers-grid"', console_html)
+            self.assertIn('id="worker-load-total"', console_html)
+            self.assertIn('id="access-grid" aria-live="polite"', console_html)
+            self.assertIn('class="access-card"', console_html)
+            self.assertIn('class="access-member-status"', console_html)
+            self.assertIn("#tab-workers.active {", console_html)
+            self.assertIn(".stats-grid .stat-val {", console_html)
+            self.assertIn(".stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }", console_html)
+            self.assertIn("overflow-wrap: anywhere;", console_html)
+            self.assertIn('class="stat-card mobile-only-stat"', console_html)
+            self.assertIn('id="st-channels"', console_html)
+            self.assertIn('document.getElementById("st-channels").textContent = String(chList.length)', console_html)
+            self.assertNotIn('id="workers-body"', console_html)
             for image in ("main_bot.jpg", "helper_bot.jpg", "worker_bot.jpg"):
                 self.assertIn(f"/assets/{image}?v=", console_html)
             self.assertNotRegex(console_html, r"__[A-Z0-9_]+__")

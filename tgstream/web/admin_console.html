@@ -197,6 +197,7 @@
       position: relative;
       overflow: hidden;
     }
+    .mobile-only-stat { display: none; }
     .stat-card::before {
       content: "";
       position: absolute;
@@ -235,6 +236,11 @@
 
     .panel-section { display: none; min-width: 0; }
     .panel-section.active { display: block; }
+    #tab-workers.active {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
 
     .bar {
       display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
@@ -579,21 +585,447 @@
     }
     table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
     th, td { padding: 10px 13px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
-    .worker-ident {
+    .workers-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: linear-gradient(120deg, var(--surface), var(--surface-2));
+    }
+    .workers-toolbar-copy { min-width: 0; }
+    .workers-toolbar-copy .ch-sub { margin-top: 3px; }
+    .worker-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .worker-summary-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      padding: 13px 15px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: var(--surface);
+    }
+    .worker-summary-icon {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      flex: 0 0 38px;
+      border: 1px solid var(--accent-border);
+      border-radius: 12px;
+      background: var(--accent-soft);
+      color: var(--emerald);
+      font-size: 1rem;
+    }
+    .worker-summary-copy { min-width: 0; }
+    .worker-summary-label {
+      color: var(--muted);
+      font-size: 0.66rem;
+      font-weight: 750;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+    .worker-summary-value {
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: 1.12rem;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+    .worker-section-heading {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 4px 0 0;
+    }
+    .worker-section-heading h3 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 750;
+    }
+    .worker-section-heading p {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 0.76rem;
+    }
+    .worker-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+      gap: 12px;
+    }
+    .worker-card {
+      min-width: 0;
+      padding: 15px;
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      background: linear-gradient(145deg, var(--surface), var(--surface-2));
+      box-shadow: var(--shadow);
+      transition: border-color 140ms ease, transform 140ms ease;
+    }
+    .worker-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-hi);
+    }
+    .worker-card[data-state="busy"] { border-top: 2px solid var(--cyan); }
+    .worker-card[data-state="idle"] { border-top: 2px solid var(--emerald); }
+    .worker-card-head {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .worker-card-pfp {
+      width: 48px;
+      height: 48px;
+      flex: 0 0 48px;
+      border: 1px solid var(--border-hi);
+      border-radius: 15px;
+      object-fit: cover;
+      background: var(--surface-3);
+    }
+    .worker-card-ident { min-width: 0; flex: 1 1 0%; }
+    .worker-card-number {
+      display: block;
+      color: var(--muted);
+      font-size: 0.64rem;
+      font-weight: 750;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .worker-card-username {
+      display: block;
+      overflow: hidden;
+      margin-top: 2px;
+      font-size: 0.94rem;
+      font-weight: 750;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .worker-status {
       display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-3);
+      color: var(--muted);
+      font-size: 0.65rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .worker-status::before {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      content: "";
+    }
+    .worker-status[data-state="busy"] {
+      border-color: var(--cyan-border);
+      background: var(--cyan-soft);
+      color: var(--cyan);
+    }
+    .worker-status[data-state="idle"] {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--emerald);
+    }
+    .worker-card-details {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .worker-detail {
+      min-width: 0;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--surface-solid) 42%, transparent);
+    }
+    .worker-detail-label {
+      display: block;
+      color: var(--muted);
+      font-size: 0.62rem;
+      font-weight: 750;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+    .worker-detail-value {
+      display: block;
+      overflow: hidden;
+      margin-top: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .workers-empty {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px;
+      border: 1px dashed var(--border-hi);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+    .workers-empty img {
+      width: 48px;
+      height: 48px;
+      flex: 0 0 48px;
+      border-radius: 15px;
+      opacity: 0.72;
+    }
+    .workers-empty strong { display: block; font-size: 0.88rem; }
+    .workers-empty p { margin: 3px 0 0; color: var(--muted); font-size: 0.76rem; }
+    .worker-access-heading { margin-top: 0; }
+    #access-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+      gap: 12px;
+      min-width: 0;
+      align-items: start;
+    }
+    .access-card {
+      min-width: 0;
+      padding: 15px;
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      background: linear-gradient(145deg, var(--surface), var(--surface-2));
+      box-shadow: var(--shadow);
+    }
+    .access-card[data-state="ready"] { border-top: 2px solid var(--emerald); }
+    .access-card[data-state="missing"] { border-top: 2px solid var(--amber); }
+    .access-card-head {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .access-channel-mark {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      border: 1px solid var(--accent-border);
+      border-radius: 13px;
+      background: var(--accent-soft);
+      color: var(--emerald);
+      font-size: 1.05rem;
+    }
+    .access-channel-copy { min-width: 0; flex: 1 1 0%; }
+    .access-channel-title {
+      overflow: hidden;
+      font-size: 0.94rem;
+      font-weight: 750;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .access-channel-id {
+      overflow-wrap: anywhere;
+      margin-top: 3px;
+      color: var(--muted);
+      font: 0.68rem var(--font-mono);
+    }
+    .access-summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-3);
+      color: var(--muted);
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .access-summary[data-state="ready"] {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--emerald);
+    }
+    .access-summary[data-state="missing"] {
+      border-color: var(--amber);
+      background: color-mix(in srgb, var(--amber) 12%, var(--surface));
+      color: var(--amber);
+    }
+    .access-coverage { margin-top: 14px; }
+    .access-coverage-copy {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      color: var(--muted);
+      font-size: 0.7rem;
+      font-weight: 650;
+    }
+    .access-coverage-count {
+      color: var(--text-soft);
+      font-family: var(--font-mono);
+      white-space: nowrap;
+    }
+    .access-coverage-track {
+      height: 6px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: var(--surface-3);
+    }
+    .access-coverage-fill {
+      height: 100%;
+      border-radius: inherit;
+      background: var(--emerald);
+    }
+    .access-card[data-state="missing"] .access-coverage-fill { background: var(--amber); }
+    .access-members {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+      gap: 8px;
+      margin-top: 13px;
+    }
+    .access-member {
+      display: flex;
       align-items: center;
       gap: 9px;
       min-width: 0;
+      padding: 9px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: color-mix(in srgb, var(--surface-solid) 42%, transparent);
     }
-    .worker-pfp {
-      width: 34px;
-      height: 34px;
-      flex: 0 0 34px;
+    .access-member[data-state="missing"] { border-color: color-mix(in srgb, var(--amber) 48%, var(--border)); }
+    .access-member-pfp {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 36px;
       border: 1px solid var(--border-hi);
       border-radius: 11px;
       object-fit: cover;
+      background: var(--surface-3);
     }
-    .worker-username { font-weight: 700; }
+    .access-member-copy { min-width: 0; flex: 1 1 0%; }
+    .access-member-name {
+      display: block;
+      overflow: hidden;
+      font-size: 0.76rem;
+      font-weight: 750;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .access-member-username {
+      display: block;
+      overflow: hidden;
+      margin-top: 2px;
+      color: var(--muted);
+      font: 0.64rem var(--font-mono);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .access-member-reason {
+      display: block;
+      overflow: hidden;
+      margin-top: 2px;
+      color: var(--amber);
+      font-size: 0.62rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .access-member-status {
+      flex: 0 0 auto;
+      padding: 5px 7px;
+      border: 1px solid var(--accent-border);
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--emerald);
+      font-size: 0.62rem;
+      font-weight: 750;
+      text-transform: uppercase;
+    }
+    .access-member-status[data-state="missing"] {
+      border-color: var(--amber);
+      background: color-mix(in srgb, var(--amber) 12%, var(--surface));
+      color: var(--amber);
+    }
+    .access-empty,
+    .access-unchecked {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      min-width: 0;
+      padding: 18px;
+      border: 1px dashed var(--border-hi);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+    .access-empty-icon {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
+      border: 1px solid var(--accent-border);
+      border-radius: 13px;
+      background: var(--accent-soft);
+      color: var(--emerald);
+      font-size: 1.1rem;
+    }
+    .access-empty strong,
+    .access-unchecked strong { display: block; font-size: 0.84rem; }
+    .access-empty p,
+    .access-unchecked p { margin: 3px 0 0; color: var(--muted); font-size: 0.74rem; line-height: 1.45; }
+    @media (max-width: 640px) {
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .stats-grid .mobile-only-stat { display: block; }
+      .stats-grid .stat-card { padding: 10px; }
+      .stats-grid .stat-card.bot-stat { align-items: flex-start; gap: 8px; }
+      .stats-grid .bot-pfp { width: 36px; height: 36px; flex-basis: 36px; border-radius: 11px; }
+      .stats-grid .stat-label { font-size: 0.64rem; line-height: 1.3; overflow-wrap: anywhere; }
+      .stats-grid .stat-val {
+        overflow: visible;
+        font-size: 0.82rem;
+        line-height: 1.3;
+        text-overflow: clip;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+      .workers-toolbar { align-items: stretch; flex-direction: column; }
+      .workers-toolbar .btn-primary { width: 100%; }
+      .worker-summary-grid { gap: 7px; }
+      .worker-summary-card { align-items: flex-start; flex-direction: column; gap: 8px; padding: 10px; }
+      .worker-summary-icon { width: 32px; height: 32px; flex-basis: 32px; border-radius: 10px; }
+      .worker-summary-value { font-size: 1rem; }
+      .worker-section-heading { align-items: flex-start; flex-direction: column; }
+      .worker-card { padding: 13px; }
+      .access-card { padding: 12px; }
+      .access-card-head { align-items: flex-start; }
+      .access-channel-mark { width: 36px; height: 36px; flex-basis: 36px; border-radius: 11px; }
+      .access-summary { padding: 5px 7px; font-size: 0.6rem; }
+      .access-member { padding: 8px; }
+    }
+    @media (max-width: 360px) {
+      .stats-grid { gap: 6px; }
+      .stats-grid .stat-card { padding: 9px; }
+      .stats-grid .stat-card.bot-stat { gap: 7px; }
+      .stats-grid .bot-pfp { width: 32px; height: 32px; flex-basis: 32px; }
+      .worker-summary-label { font-size: 0.58rem; letter-spacing: 0.04em; }
+    }
     th {
       color: var(--muted); font-size: 0.72rem; text-transform: uppercase;
       letter-spacing: 0.05em; background: var(--surface-2);
@@ -1158,11 +1590,11 @@
         </div>
       </div>
       <div class="top-actions">
-        <a class="btn" href="/">📡 Live Viewer</a>
+        <a class="btn top-action-control" href="/" title="Live Viewer" aria-label="Live Viewer"><span aria-hidden="true">📡</span><span class="top-action-label">Live Viewer</span></a>
         __OWNER_CONSOLE_BTN__
-        <button type="button" id="theme-btn" onclick="TgUI.toggleTheme('theme-btn')" title="Toggle Dark/Light Theme">☀️</button>
-        <button type="button" onclick="refreshAll(true)">🔄 Refresh</button>
-        <button type="button" class="btn-danger" onclick="logout()">🚪 Logout</button>
+        <button type="button" id="theme-btn" onclick="TgUI.toggleTheme('theme-btn')" title="Toggle Dark/Light Theme" aria-label="Toggle theme">☀️</button>
+        <button type="button" class="top-action-control" onclick="refreshAll(true)" title="Refresh dashboard" aria-label="Refresh dashboard"><span aria-hidden="true">🔄</span><span class="top-action-label">Refresh</span></button>
+        <button type="button" class="btn-danger top-action-control" onclick="logout()" title="Log out" aria-label="Log out"><span aria-hidden="true">🚪</span><span class="top-action-label">Logout</span></button>
       </div>
     </div>
   </header>
@@ -1198,6 +1630,7 @@
           <img class="bot-pfp" src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="44" height="44" decoding="async" />
           <div class="bot-stat-copy"><div class="stat-label">Workers / Load</div><div class="stat-val" id="st-workers">—</div></div>
         </div>
+        <div class="stat-card mobile-only-stat"><div class="stat-label">Configured Channels</div><div class="stat-val" id="st-channels">0</div></div>
         <div class="stat-card"><div class="stat-label">Network URL (tap copy)</div><div class="stat-val clickable" id="st-net" onclick="copyText(this.textContent, 'Network HLS URL')">—</div></div>
         <div class="stat-card"><div class="stat-label">Uptime</div><div class="stat-val" id="st-uptime">—</div></div>
       </section>
@@ -1289,21 +1722,28 @@
             <div id="pl-actions" class="pl-actions-row"></div>
           </article>
 
-          <article class="card">
-            <div class="pl-track-header">
+          <details class="card pl-track-queue">
+            <summary class="pl-track-header">
               <div>
                 <div class="ch-title" style="font-size:0.95rem">🎞 Track Queue</div>
-                <div class="ch-sub" id="pl-range-sub">Click Details for cover preview or Play to switch immediately</div>
+                <div class="ch-sub" id="pl-range-sub">Tap to reveal tracks</div>
               </div>
+              <span class="pl-track-queue-chevron" aria-hidden="true">⌄</span>
+            </summary>
+            <div class="pl-track-content">
               <div class="pl-pager">
                 <button type="button" id="pl-prev-btn" onclick="plRangesOpen=false;loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
-                <button type="button" id="pl-page-btn" class="chip-btn" onclick="togglePlaylistRanges()" title="Click to jump by track range">📄 1/1</button>
+                <button type="button" id="pl-page-btn" class="chip-btn" onclick="togglePlaylistRanges()" title="Choose a track range to jump to" aria-expanded="false" aria-controls="pl-ranges-panel">
+                  <span class="pl-page-label">Jump to page</span>
+                  <span class="pl-page-current" id="pl-page-current">1/1</span>
+                  <span class="pl-page-chevron" aria-hidden="true">⌄</span>
+                </button>
                 <button type="button" id="pl-next-btn" onclick="plRangesOpen=false;loadPlaylistItems(plOffset + 60)">➡️ Next</button>
               </div>
+              <div id="pl-ranges-panel" class="pl-ranges-panel"></div>
+              <div id="pl-items" class="playlist-list"></div>
             </div>
-            <div id="pl-ranges-panel" class="pl-ranges-panel"></div>
-            <div id="pl-items" class="playlist-list"></div>
-          </article>
+          </details>
         </div>
       </section>
 
@@ -1311,23 +1751,54 @@
         <div class="workspace-heading">
           <div>
             <div class="eyebrow">03 / INFRASTRUCTURE</div>
-            <h2>Workers &amp; access</h2>
-            <p>Check worker availability and channel permissions.</p>
+            <h2>Worker fleet</h2>
+            <p>Live capacity, activity, and channel permissions for your Telegram workers.</p>
           </div>
         </div>
-        <div class="bar">
-          <div class="ch-sub">Verify which bots &amp; workers are present inside each configured channel</div>
+        <div class="workers-toolbar">
+          <div class="workers-toolbar-copy">
+            <div class="eyebrow">LIVE WORKER POOL</div>
+            <div class="ch-sub">Connected workers update automatically with the dashboard.</div>
+          </div>
           <button type="button" class="btn-primary" onclick="refreshChannelAccess()">🔎 Re-check Channel Access</button>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Worker #</th><th>Bot Username</th><th>DC</th><th>Load</th><th>Status</th></tr>
-            </thead>
-            <tbody id="workers-body"></tbody>
-          </table>
+        <div class="worker-summary-grid" aria-label="Worker pool summary">
+          <article class="worker-summary-card">
+            <span class="worker-summary-icon" aria-hidden="true">◉</span>
+            <div class="worker-summary-copy">
+              <div class="worker-summary-label">Connected</div>
+              <div class="worker-summary-value" id="worker-connected-count">—</div>
+            </div>
+          </article>
+          <article class="worker-summary-card">
+            <span class="worker-summary-icon" aria-hidden="true">↗</span>
+            <div class="worker-summary-copy">
+              <div class="worker-summary-label">Busy now</div>
+              <div class="worker-summary-value" id="worker-busy-count">—</div>
+            </div>
+          </article>
+          <article class="worker-summary-card">
+            <span class="worker-summary-icon" aria-hidden="true">⇄</span>
+            <div class="worker-summary-copy">
+              <div class="worker-summary-label">Active load</div>
+              <div class="worker-summary-value" id="worker-load-total">—</div>
+            </div>
+          </article>
         </div>
-        <div id="access-grid" class="grid"></div>
+        <div class="worker-section-heading">
+          <div>
+            <h3>Connected workers</h3>
+            <p>Data center and current workload</p>
+          </div>
+        </div>
+        <div id="workers-grid" class="worker-grid"></div>
+        <div class="worker-section-heading worker-access-heading">
+          <div>
+            <h3>Channel access</h3>
+            <p>Bot and worker permissions in configured channels</p>
+          </div>
+        </div>
+        <div id="access-grid" aria-live="polite"></div>
       </section>
 
       <section id="tab-logs" class="panel-section">
@@ -1779,6 +2250,7 @@
       document.getElementById("st-main").textContent = "@" + sys.main_bot;
       document.getElementById("st-helper").textContent = "@" + sys.helper_bot;
       document.getElementById("st-workers").textContent = `${sys.worker_count} workers / ${sys.total_load} active`;
+      document.getElementById("st-channels").textContent = String(chList.length);
       document.getElementById("st-net").textContent = (sys.network_base || sys.local_base) + "/";
       document.getElementById("st-uptime").textContent = fmtDuration(sys.uptime_sec);
 
@@ -2316,6 +2788,7 @@
       const cid = sel.value;
       const ch = channels.find(c => String(c.cid) === String(cid));
       const box = document.getElementById("pl-actions");
+      const pageBtn = document.getElementById("pl-page-btn");
       const plAvatar = document.getElementById("pl-avatar");
       const badge = document.getElementById("pl-state-badge");
       if (ch) {
@@ -2332,6 +2805,10 @@
         ranges.classList.remove("open");
         plLastRanges = [];
         plRangesOpen = false;
+        if (pageBtn) {
+          pageBtn.disabled = true;
+          pageBtn.setAttribute("aria-expanded", "false");
+        }
         document.getElementById("pl-title").textContent = "Playlist Studio";
         document.getElementById("pl-meta").textContent = "Add a channel to manage its playlist";
         document.getElementById("pl-search").value = "";
@@ -2387,23 +2864,50 @@
     }
 
     function renderWorkers(workers) {
-      const body = document.getElementById("workers-body");
-      body.innerHTML = workers.length
-        ? workers.map(w => `
-            <tr>
-              <td>#${w.id}</td>
-              <td>
-                <span class="worker-ident">
-                  <img class="worker-pfp" src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="34" height="34" loading="lazy" decoding="async" />
-                  <span class="worker-username">@${esc(w.username)}</span>
-                </span>
-              </td>
-              <td>DC ${esc(w.dc_id)}</td>
-              <td>${w.load}</td>
-              <td><span class="badge ${w.status === 'busy' ? 'live' : 'idle'}">${esc(w.status)}</span></td>
-            </tr>
-          `).join("")
-        : '<tr><td colspan="5">No active workers</td></tr>';
+      const grid = document.getElementById("workers-grid");
+      const busyCount = workers.filter(worker => worker.status === "busy").length;
+      const totalLoad = workers.reduce((sum, worker) => sum + Math.max(0, Number(worker.load) || 0), 0);
+
+      document.getElementById("worker-connected-count").textContent = String(workers.length);
+      document.getElementById("worker-busy-count").textContent = String(busyCount);
+      document.getElementById("worker-load-total").textContent = String(totalLoad);
+
+      grid.innerHTML = workers.length
+        ? workers.map(worker => {
+            const state = worker.status === "busy" ? "busy" : "idle";
+            const load = Math.max(0, Number(worker.load) || 0);
+            return `
+              <article class="worker-card" data-state="${state}">
+                <div class="worker-card-head">
+                  <img class="worker-card-pfp" src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="48" height="48" loading="lazy" decoding="async" />
+                  <div class="worker-card-ident">
+                    <span class="worker-card-number">Worker #${esc(worker.id)}</span>
+                    <span class="worker-card-username">@${esc(worker.username)}</span>
+                  </div>
+                  <span class="worker-status" data-state="${state}">${state}</span>
+                </div>
+                <div class="worker-card-details">
+                  <div class="worker-detail">
+                    <span class="worker-detail-label">Data center</span>
+                    <span class="worker-detail-value">DC ${esc(worker.dc_id)}</span>
+                  </div>
+                  <div class="worker-detail">
+                    <span class="worker-detail-label">Current load</span>
+                    <span class="worker-detail-value">${load}</span>
+                  </div>
+                </div>
+              </article>
+            `;
+          }).join("")
+        : `
+          <div class="workers-empty">
+            <img src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="48" height="48" loading="lazy" decoding="async" />
+            <div>
+              <strong>No workers connected</strong>
+              <p>Worker accounts will appear here when they are online.</p>
+            </div>
+          </div>
+        `;
     }
 
     function renderAccessMatrix(channels) {
@@ -2413,39 +2917,68 @@
         ? channels.map(ch => {
             const mem = ch.membership;
             if (!mem) {
-              return `<article class="card"><div class="ch-title">${esc(ch.channel_name)}</div><div class="ch-sub">Not checked yet — tap Re-check Channel Access</div></article>`;
+              return `
+                <article class="access-unchecked">
+                  <span class="access-empty-icon" aria-hidden="true">◷</span>
+                  <div>
+                    <strong>${esc(ch.channel_name)}</strong>
+                    <p>Access has not been checked yet. Use Re-check Channel Access to verify this channel.</p>
+                  </div>
+                </article>
+              `;
             }
+            const readyWorkers = Array.isArray(mem.ready_workers) ? mem.ready_workers.length : 0;
+            const totalWorkers = Math.max(0, Number(mem.total_workers) || 0);
+            const missingCount = Array.isArray(mem.missing) ? mem.missing.length : 0;
+            const state = missingCount ? "missing" : "ready";
+            const coverage = totalWorkers ? Math.min(100, Math.round(readyWorkers / totalWorkers * 100)) : 0;
             const rows = [
               { name: "Main Bot", avatar: "main_bot.jpg", ...mem.main },
               { name: "Helper Bot", avatar: "helper_bot.jpg", ...mem.helper },
               ...Object.keys(mem.workers || {}).sort((a, b) => Number(a) - Number(b)).map(wid => ({ name: `Worker #${wid}`, avatar: "worker_bot.jpg", ...mem.workers[wid] }))
             ];
             return `
-              <article class="card">
-                <div class="card-head">
-                  <div style="min-width:0;flex:1 1 0%">
-                    <div class="ch-title">${esc(mem.title || ch.channel_name)}</div>
-                    <div class="ch-sub">${esc(ch.cid)} &bull; ${mem.ready_workers.length}/${mem.total_workers} workers ready</div>
+              <article class="access-card" data-state="${state}">
+                <div class="access-card-head">
+                  <span class="access-channel-mark" aria-hidden="true">◉</span>
+                  <div class="access-channel-copy">
+                    <div class="access-channel-title" title="${esc(mem.title || ch.channel_name)}">${esc(mem.title || ch.channel_name)}</div>
+                    <div class="access-channel-id">${esc(ch.cid)}</div>
                   </div>
-                  <span class="badge ${mem.missing.length ? 'paused' : 'live'}">${mem.missing.length ? mem.missing.length + ' MISSING' : 'ALL OK'}</span>
+                  <span class="access-summary" data-state="${state}">${missingCount ? `${missingCount} missing` : "All accessible"}</span>
                 </div>
-                <div class="kv-list">
+                <div class="access-coverage">
+                  <div class="access-coverage-copy">
+                    <span>Worker coverage</span>
+                    <span class="access-coverage-count">${totalWorkers ? `${readyWorkers} / ${totalWorkers} ready` : "No workers configured"}</span>
+                  </div>
+                  ${totalWorkers ? `<div class="access-coverage-track" role="progressbar" aria-label="Worker access coverage" aria-valuemin="0" aria-valuemax="${totalWorkers}" aria-valuenow="${Math.min(readyWorkers, totalWorkers)}"><div class="access-coverage-fill" style="width:${coverage}%"></div></div>` : ""}
+                </div>
+                <div class="access-members">
                   ${rows.map(r => `
-                    <div class="kv">
-                      <span class="kv-key">
-                        <span class="access-bot">
-                          <img class="access-bot-pfp" src="/assets/${r.avatar}?v=__ASSET_VER__" alt="" width="24" height="24" loading="lazy" decoding="async" />
-                          <span class="access-bot-label">${esc(r.name)} ${r.username ? '(@' + esc(r.username) + ')' : ''}</span>
-                        </span>
+                    <div class="access-member" data-state="${r.present ? "ready" : "missing"}">
+                      <img class="access-member-pfp" src="/assets/${r.avatar}?v=__ASSET_VER__" alt="" width="36" height="36" loading="lazy" decoding="async" />
+                      <span class="access-member-copy">
+                        <span class="access-member-name">${esc(r.name)}</span>
+                        <span class="access-member-username">${r.username ? `@${esc(r.username)}` : "Bot account"}</span>
+                        ${!r.present && r.status ? `<span class="access-member-reason">${esc(r.status)}</span>` : ""}
                       </span>
-                      <span class="kv-val">${r.present ? '✅ ' + esc(r.status) : '❌ ' + esc(r.status)}</span>
+                      <span class="access-member-status" data-state="${r.present ? "ready" : "missing"}">${r.present ? (r.status === "administrator" ? "Admin" : r.status === "owner" ? "Owner" : "Member") : "Missing"}</span>
                     </div>
                   `).join("")}
                 </div>
               </article>
             `;
           }).join("")
-        : '<div class="card">No channels configured</div>';
+        : `
+          <div class="access-empty" role="status">
+            <span class="access-empty-icon" aria-hidden="true">◉</span>
+            <div>
+              <strong>No channels configured</strong>
+              <p>Add a channel in Setup to check which bots and workers can access it.</p>
+            </div>
+          </div>
+        `;
     }
 
     async function refreshChannelAccess() {
@@ -3339,6 +3872,7 @@
       plRangesOpen = !plRangesOpen;
       const box = document.getElementById("pl-ranges-panel");
       if (box) box.classList.toggle("open", plRangesOpen);
+      document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", String(plRangesOpen));
     }
 
     function jumpToCurrentPlaylistPage() {
@@ -3356,6 +3890,9 @@
       const cid = document.getElementById("pl-cid").value;
       const q = document.getElementById("pl-search").value || "";
       if (!cid) return;
+      const rangesPanel = document.getElementById("pl-ranges-panel");
+      if (rangesPanel) rangesPanel.classList.toggle("open", plRangesOpen);
+      document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", String(plRangesOpen));
       const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
       if (chObj) {
         syncChannelAvatar(document.getElementById("pl-avatar"), chObj.cid, chObj.channel_name, chObj.logo_url);
@@ -3375,8 +3912,8 @@
         const rangeSub = document.getElementById("pl-range-sub");
         if (rangeSub) {
           rangeSub.textContent = data.items.length
-            ? `Page ${curPage} of ${totalPages} • Tap Details for cover & start-at seek`
-            : "Try clearing the filter or scanning the channel";
+            ? `Page ${curPage} of ${totalPages} • Tap to reveal tracks`
+            : "No tracks found • Clear filter to retry";
         }
         const statTotal = document.getElementById("pl-stat-total");
         if (statTotal && data.full_total !== undefined) statTotal.textContent = String(data.full_total);
@@ -3384,9 +3921,10 @@
         const prevBtn = document.getElementById("pl-prev-btn");
         const nextBtn = document.getElementById("pl-next-btn");
         const pageBtn = document.getElementById("pl-page-btn");
+        const pageCurrent = document.getElementById("pl-page-current");
         if (prevBtn) prevBtn.disabled = plOffset <= 0;
         if (nextBtn) nextBtn.disabled = plOffset + 60 >= total;
-        if (pageBtn) pageBtn.textContent = `📄 ${curPage}/${totalPages}`;
+        if (pageCurrent) pageCurrent.textContent = `${curPage}/${totalPages}`;
 
         plLastRanges = q ? [] : (data.ranges || []);
         const rangesBox = document.getElementById("pl-ranges-panel");
@@ -3402,6 +3940,10 @@
               return `<button type="button" class="${isActiveRange ? "btn-primary" : ""}" onclick="plRangesOpen=false;loadPlaylistItems(${r.offset})">${esc(r.label)}</button>`;
             }).join("");
           }
+        }
+        if (pageBtn) {
+          pageBtn.disabled = plLastRanges.length <= 1;
+          pageBtn.setAttribute("aria-expanded", String(plRangesOpen));
         }
 
         const box = document.getElementById("pl-items");
