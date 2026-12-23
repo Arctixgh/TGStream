@@ -86,6 +86,56 @@ LOG_LIVE_HLS_STOPPING = "Stopping Live HLS session"
 LOG_PLAYLIST_UPDATED = "Playlist updated"
 LOG_SEGMENT_JOB_STARTED = "Segment job started"
 
+# Bot Profile Configuration text
+BOT_PROFILE = {
+    # Bot naming convention
+    "main_bot_name": "TGStream Main",
+    "helper_bot_name": "TGStream Helper",
+    "worker_bot_name_template": "TGStream Worker {worker_id}",
+    
+    # Bot bios/descriptions
+    "main_bot_bio": "TGStream bot for managing and streaming Telegram content.",
+    "main_bot_description": "TGStream bot for managing and streaming Telegram content.",
+    "helper_bot_bio": "TGStream helper bot for media and streaming tasks.",
+    "helper_bot_description": "TGStream helper bot for media and streaming tasks.",
+    "worker_bot_bio": "TGStream worker bot for reliable media delivery.",
+    "worker_bot_description": "TGStream worker bot for reliable media delivery.",
+    
+    # Log messages
+    "starting": "Starting automatic bot profile configuration...",
+    "complete": "Bot profile configuration complete | Main: name={main_name} photo={main_photo} | Helper: name={helper_name} photo={helper_photo} | Workers: {worker_count} total, {names_updated} names updated, {photos_updated} photos updated",
+    "sync_complete": "Bot profile sync complete | bots={bot_count} updates={updates} errors={errors}",
+    "main_success": "{role} bot @{username} profile configured successfully",
+    "main_skipped": "{role} bot @{username} profile already correct, skipped",
+    "worker_success": "Worker bot #{worker_id} @{username} profile configured successfully",
+    "worker_skipped": "Worker bot #{worker_id} @{username} profile already correct, skipped",
+    "name_already_correct": "Bot @{username} name already matches target; skipping",
+    "telegram_no_confirm_name": "Telegram did not confirm name update for @{username}",
+    "name_updated": "Updated bot @{username} name to: {target_name}",
+    "name_update_failed": "Failed to update name for @{username}: {error}",
+    "description_already_correct": "Bot @{username} description already matches target; skipping",
+    "telegram_no_confirm_description": "Telegram did not confirm description update for @{username}",
+    "description_updated": "Updated bot @{username} description",
+    "description_update_failed": "Failed to update description for @{username}: {error}",
+    "bio_already_correct": "Bot @{username} bio already matches target; skipping",
+    "telegram_no_confirm_bio": "Telegram did not confirm bio update for @{username}",
+    "bio_updated": "Updated bot @{username} bio",
+    "bio_update_failed": "Failed to update bio for @{username}: {error}",
+    "photo_already_exists": "Bot @{username} already has a profile photo",
+    "photo_updated": "Updated bot @{username} profile photo from: {image_name}",
+    "photo_update_failed": "Failed to update photo for @{username}: {error}",
+    "get_profile_failed": "Failed to get current profile for @{username}: {error}",
+    "no_workers": "No worker bots to configure",
+    "client_unavailable": "Client not available",
+    "bot_not_started": "Bot not started (no me attribute)",
+    "fetch_profile_failed": "Failed to fetch current profile",
+    "missing_assets": "Missing profile image assets: {missing_list}",
+    "config_error": "{role} bot configuration error: {error}",
+    "worker_config_error": "Worker #{worker_id} (@{username}) configuration error: {error}",
+    "background_failed": "Background bot profile configuration failed",
+    "alert_title": "Bot profile configuration failed",
+}
+
 # Alert titles
 ALERT_TITLES = {
     "channel_added": "Channel Added",

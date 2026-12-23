@@ -18,6 +18,7 @@ from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.config import Telegram
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
+from tgstream.content import BOT_PROFILE
 
 LOGGER = get_logger("tgstream.bot_profile")
 _configuration_task: Optional[asyncio.Task] = None
@@ -32,16 +33,16 @@ WORKER_BOT_IMAGE = ASSETS_DIR / "worker_bot.jpg"
 # Target profile configurations
 TARGET_PROFILES = {
     "main": {
-        "name": "TGStream Main",
-        "bio": "TGStream bot for managing and streaming Telegram content.",
-        "description": "TGStream bot for managing and streaming Telegram content.",
+        "name": BOT_PROFILE["main_bot_name"],
+        "bio": BOT_PROFILE["main_bot_bio"],
+        "description": BOT_PROFILE["main_bot_description"],
         "image_path": MAIN_BOT_IMAGE,
         "client_attr": "bot",
     },
     "helper": {
-        "name": "TGStream Helper",
-        "bio": "TGStream helper bot for media and streaming tasks.",
-        "description": "TGStream helper bot for media and streaming tasks.",
+        "name": BOT_PROFILE["helper_bot_name"],
+        "bio": BOT_PROFILE["helper_bot_bio"],
+        "description": BOT_PROFILE["helper_bot_description"],
         "image_path": HELPER_BOT_IMAGE,
         "client_attr": "helper",
     },
@@ -80,7 +81,7 @@ class BotProfileConfigurator:
             missing.append(f"worker: {WORKER_BOT_IMAGE}")
 
         if missing:
-            LOGGER.error(f"Missing profile image assets: {', '.join(missing)}")
+            LOGGER.error(BOT_PROFILE["missing_assets"].format(missing_list=', '.join(missing)))
             return False
         return True
 
@@ -105,7 +106,7 @@ class BotProfileConfigurator:
                 pass
             return current_name, current_bio, current_description, has_photo
         except Exception as e:
-            LOGGER.warning(f"Failed to get current profile for @{getattr(client.me, 'username', 'unknown')}: {e}")
+            LOGGER.warning(BOT_PROFILE["get_profile_failed"].format(username=getattr(client.me, 'username', 'unknown'), error=e))
             return None, None, None, None
 
     async def _update_bot_name(
@@ -119,15 +120,15 @@ class BotProfileConfigurator:
         Returns True if updated, False if skipped or failed.
         """
         if current_name == target_name:
-            LOGGER.debug(f"Bot @{client.me.username} name already matches target; skipping")
+            LOGGER.debug(BOT_PROFILE["name_already_correct"].format(username=client.me.username))
             return False  # Skipped - already correct
 
         try:
             updated = await client.set_bot_name(target_name, language_code="")
             if not updated:
-                LOGGER.warning(f"Telegram did not confirm name update for @{client.me.username}")
+                LOGGER.warning(BOT_PROFILE["telegram_no_confirm_name"].format(username=client.me.username))
                 return None
-            LOGGER.debug(f"Updated bot @{client.me.username} name to: {target_name}")
+            LOGGER.debug(BOT_PROFILE["name_updated"].format(username=client.me.username, target_name=target_name))
             return True
         except FloodWait as e:
             LOGGER.warning(f"FloodWait updating name for @{client.me.username}: {e.value}s")
@@ -137,7 +138,7 @@ class BotProfileConfigurator:
             LOGGER.warning(f"BadRequest updating name for @{client.me.username}: {e}")
             return None
         except Exception as e:
-            LOGGER.error(f"Failed to update name for @{client.me.username}: {e}")
+            LOGGER.error(BOT_PROFILE["name_update_failed"].format(username=client.me.username, error=e))
             return None
 
     async def _update_bot_description(
@@ -148,7 +149,7 @@ class BotProfileConfigurator:
     ) -> Optional[bool]:
         """Update the bot description if it differs from the target."""
         if current_description == target_description:
-            LOGGER.debug(f"Bot @{client.me.username} description already matches target; skipping")
+            LOGGER.debug(BOT_PROFILE["description_already_correct"].format(username=client.me.username))
             return False
 
         try:
@@ -157,9 +158,9 @@ class BotProfileConfigurator:
                 language_code="",
             )
             if not updated:
-                LOGGER.warning(f"Telegram did not confirm description update for @{client.me.username}")
+                LOGGER.warning(BOT_PROFILE["telegram_no_confirm_description"].format(username=client.me.username))
                 return None
-            LOGGER.debug(f"Updated bot @{client.me.username} description")
+            LOGGER.debug(BOT_PROFILE["description_updated"].format(username=client.me.username))
             return True
         except FloodWait as e:
             LOGGER.warning(f"FloodWait updating description for @{client.me.username}: {e.value}s")
@@ -168,7 +169,7 @@ class BotProfileConfigurator:
             LOGGER.warning(f"BadRequest updating description for @{client.me.username}: {e}")
             return None
         except Exception as e:
-            LOGGER.error(f"Failed to update description for @{client.me.username}: {e}")
+            LOGGER.error(BOT_PROFILE["description_update_failed"].format(username=client.me.username, error=e))
             return None
 
     async def _update_bot_bio(
@@ -179,7 +180,7 @@ class BotProfileConfigurator:
     ) -> Optional[bool]:
         """Update the short profile bio if it differs from the target."""
         if current_bio == target_bio:
-            LOGGER.debug(f"Bot @{client.me.username} bio already matches target; skipping")
+            LOGGER.debug(BOT_PROFILE["bio_already_correct"].format(username=client.me.username))
             return False
 
         try:
@@ -188,9 +189,9 @@ class BotProfileConfigurator:
                 language_code="",
             )
             if not updated:
-                LOGGER.warning(f"Telegram did not confirm bio update for @{client.me.username}")
+                LOGGER.warning(BOT_PROFILE["telegram_no_confirm_bio"].format(username=client.me.username))
                 return None
-            LOGGER.debug(f"Updated bot @{client.me.username} bio")
+            LOGGER.debug(BOT_PROFILE["bio_updated"].format(username=client.me.username))
             return True
         except FloodWait as e:
             LOGGER.warning(f"FloodWait updating bio for @{client.me.username}: {e.value}s")
@@ -199,7 +200,7 @@ class BotProfileConfigurator:
             LOGGER.warning(f"BadRequest updating bio for @{client.me.username}: {e}")
             return None
         except Exception as e:
-            LOGGER.error(f"Failed to update bio for @{client.me.username}: {e}")
+            LOGGER.error(BOT_PROFILE["bio_update_failed"].format(username=client.me.username, error=e))
             return None
 
     async def _update_bot_photo(
@@ -213,12 +214,12 @@ class BotProfileConfigurator:
         Returns True if updated, False if skipped or failed.
         """
         if has_photo:
-            LOGGER.debug(f"Bot @{client.me.username} already has a profile photo")
+            LOGGER.debug(BOT_PROFILE["photo_already_exists"].format(username=client.me.username))
             return False  # Skipped - already has photo
 
         try:
             await client.set_profile_photo(photo=str(image_path))
-            LOGGER.debug(f"Updated bot @{client.me.username} profile photo from: {image_path.name}")
+            LOGGER.debug(BOT_PROFILE["photo_updated"].format(username=client.me.username, image_name=image_path.name))
             return True
         except FloodWait as e:
             LOGGER.warning(f"FloodWait updating photo for @{client.me.username}: {e.value}s")
@@ -227,7 +228,7 @@ class BotProfileConfigurator:
             LOGGER.warning(f"BadRequest updating photo for @{client.me.username}: {e}")
             return None
         except Exception as e:
-            LOGGER.error(f"Failed to update photo for @{client.me.username}: {e}")
+            LOGGER.error(BOT_PROFILE["photo_update_failed"].format(username=client.me.username, error=e))
             return None
 
     async def _configure_single_bot(self, role: str, config: dict) -> dict:
@@ -245,13 +246,13 @@ class BotProfileConfigurator:
         client = getattr(ClientManager, client_attr, None)
 
         if client is None:
-            result["error"] = f"Client {client_attr} not initialized"
-            LOGGER.error(f"{role.capitalize()} bot client not available")
+            result["error"] = BOT_PROFILE["client_unavailable"]
+            LOGGER.error(BOT_PROFILE["client_unavailable"])
             return result
 
         if not client.me:
-            result["error"] = "Bot not started (no me attribute)"
-            LOGGER.error(f"{role.capitalize()} bot not properly started")
+            result["error"] = BOT_PROFILE["bot_not_started"]
+            LOGGER.error(BOT_PROFILE["bot_not_started"])
             return result
 
         username = getattr(client.me, "username", "unknown")
@@ -261,7 +262,7 @@ class BotProfileConfigurator:
         current_name, current_bio, current_description, has_photo = await self._get_current_profile(client)
 
         if current_name is None or current_bio is None or current_description is None:
-            result["error"] = "Failed to fetch current profile"
+            result["error"] = BOT_PROFILE["fetch_profile_failed"]
             return result
 
         outcomes = {
@@ -281,9 +282,9 @@ class BotProfileConfigurator:
             result["error"] = f"Failed to update {', '.join(failed_fields)}"
 
         if any(outcome is True for outcome in outcomes.values()):
-            LOGGER.debug(f"{role.capitalize()} bot @{username} profile configured successfully")
+            LOGGER.debug(BOT_PROFILE["main_success"].format(role=role, username=username))
         else:
-            LOGGER.debug(f"{role.capitalize()} bot @{username} profile already correct, skipped")
+            LOGGER.debug(BOT_PROFILE["main_skipped"].format(role=role, username=username))
 
         return result
 
@@ -305,14 +306,14 @@ class BotProfileConfigurator:
                     "bio_updated": False,
                     "description_updated": False,
                     "photo_updated": False,
-                    "error": "Client not available",
+                    "error": BOT_PROFILE["client_unavailable"],
                 })
                 continue
 
             username = getattr(client.me, "username", f"worker_{worker_id}")
-            target_name = f"TGStream Worker {worker_id}"
-            target_bio = "TGStream worker bot for reliable media delivery."
-            target_description = "TGStream worker bot for reliable media delivery."
+            target_name = BOT_PROFILE["worker_bot_name_template"].format(worker_id=worker_id)
+            target_bio = BOT_PROFILE["worker_bot_bio"]
+            target_description = BOT_PROFILE["worker_bot_description"]
 
             LOGGER.debug(f"Configuring worker bot #{worker_id} @{username}")
 
@@ -327,7 +328,7 @@ class BotProfileConfigurator:
                     "bio_updated": False,
                     "description_updated": False,
                     "photo_updated": False,
-                    "error": "Failed to fetch current profile",
+                    "error": BOT_PROFILE["fetch_profile_failed"],
                 })
                 continue
 
@@ -355,9 +356,9 @@ class BotProfileConfigurator:
             results.append(result)
 
             if any(outcome is True for outcome in outcomes.values()):
-                LOGGER.debug(f"Worker bot #{worker_id} @{username} profile configured successfully")
+                LOGGER.debug(BOT_PROFILE["worker_success"].format(worker_id=worker_id, username=username))
             else:
-                LOGGER.debug(f"Worker bot #{worker_id} @{username} profile already correct, skipped")
+                LOGGER.debug(BOT_PROFILE["worker_skipped"].format(worker_id=worker_id, username=username))
 
         return results
 
@@ -366,7 +367,7 @@ class BotProfileConfigurator:
         Configure all bot profiles on startup.
         Returns a summary of results.
         """
-        LOGGER.debug("Starting automatic bot profile configuration...")
+        LOGGER.debug(BOT_PROFILE["starting"])
 
         # Verify assets exist
         if not self._verify_assets():
@@ -415,22 +416,22 @@ class BotProfileConfigurator:
         )
         errors = sum(bool(result.get("error")) for result in results)
         LOGGER.info(
-            "Bot profile sync complete | bots=%d updates=%d errors=%d",
-            len(results),
-            updates,
-            errors,
+            BOT_PROFILE["sync_complete"].format(bot_count=len(results), updates=updates, errors=errors)
         )
 
         # Log any errors
         for role, result in [("main", main), ("helper", helper)]:
             if result.get("error"):
-                LOGGER.error(f"{role.capitalize()} bot configuration error: {result['error']}")
+                LOGGER.error(BOT_PROFILE["config_error"].format(role=role, error=result['error']))
 
         for worker in workers:
             if worker.get("error"):
                 LOGGER.error(
-                    f"Worker #{worker.get('worker_id')} (@{worker.get('username', 'unknown')}) "
-                    f"configuration error: {worker['error']}"
+                    BOT_PROFILE["worker_config_error"].format(
+                        worker_id=worker.get('worker_id'),
+                        username=worker.get('username', 'unknown'),
+                        error=worker['error']
+                    )
                 )
 
 
@@ -449,9 +450,9 @@ async def _run_profile_configuration() -> None:
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        LOGGER.exception("Background bot profile configuration failed")
+        LOGGER.exception(BOT_PROFILE["background_failed"])
         schedule_log_alert(
-            "Bot profile configuration failed",
+            BOT_PROFILE["alert_title"],
             [("Error", str(exc)[:500])],
             level="ERROR",
             key="bot_profile_configuration",
@@ -468,7 +469,8 @@ async def _run_profile_configuration() -> None:
             (
                 "Error",
                 str(result.get("error", "One or more bots could not be configured"))[:500],
-            )
+            ),
+            ("Failed bot count", len(failed_bots)),
         ]
         details.extend(
             (
@@ -477,8 +479,10 @@ async def _run_profile_configuration() -> None:
             )
             for item in failed_bots[:5]
         )
+        if len(failed_bots) > 5:
+            details.append(("Additional failures omitted", len(failed_bots) - 5))
         schedule_log_alert(
-            "Bot profile configuration failed",
+            BOT_PROFILE["alert_title"],
             details,
             level="ERROR",
             key="bot_profile_configuration",

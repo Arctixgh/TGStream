@@ -66,6 +66,28 @@ class TestBotProfileConfigurator(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(schedule_alert.call_args.kwargs["level"], "ERROR")
         self.assertIn("Failed to update bio", str(schedule_alert.call_args.args[1]))
 
+    async def test_background_failure_alert_counts_omitted_bot_failures(self):
+        result = {
+            "success": True,
+            "main": {},
+            "helper": {},
+            "workers": [
+                {"worker_id": worker_id, "error": f"worker {worker_id} failed"}
+                for worker_id in range(1, 8)
+            ],
+        }
+
+        with (
+            patch.object(bot_profile, "configure_bot_profiles", new=AsyncMock(return_value=result)),
+            patch.object(bot_profile, "schedule_log_alert") as schedule_alert,
+        ):
+            await bot_profile._run_profile_configuration()
+
+        details = schedule_alert.call_args.args[1]
+        self.assertIn(("Failed bot count", 7), details)
+        self.assertIn(("Additional failures omitted", 2), details)
+        self.assertEqual(sum(label.startswith("Bot ") for label, _ in details), 5)
+
     async def test_current_profile_uses_default_bot_name_and_description(self):
         client = SimpleNamespace(
             me=SimpleNamespace(username="profile_bot"),
