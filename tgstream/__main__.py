@@ -32,6 +32,10 @@ from tgstream.helpers.seek_preview import (
     start_seek_preview_cache_cleaner,
     stop_seek_preview_cache_cleaner,
 )
+from tgstream.helpers.bot_profile import (
+    cancel_bot_profile_configuration,
+    schedule_bot_profile_configuration,
+)
 from tgstream.utils.pro import SetInterval
 
 
@@ -54,6 +58,9 @@ async def start_services() -> None:
         # 🔹 Start clients
         await ClientManager.start()
         await ClientManager.start_multi_clients()
+
+        # Sync profiles in the background so it doesn't delay service startup.
+        schedule_bot_profile_configuration()
 
         # 🔹 Web server
         loop.create_task(start_web_server())
@@ -124,6 +131,7 @@ async def stop_services() -> None:
         pass
 
     try:
+        await cancel_bot_profile_configuration()
         SetInterval.cancel_all()
 
         if controller:

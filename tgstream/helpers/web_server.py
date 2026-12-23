@@ -30,7 +30,7 @@ from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
 from tgstream.content import ERROR_MESSAGES, LOG_MESSAGES, ALERT_TITLES
-from tgstream.web import WEB_DIR, get_asset_version, load_template
+from tgstream.web import ASSETS_DIR, WEB_DIR, WEB_IMAGE_ASSETS, get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.web")
 
@@ -156,7 +156,8 @@ async def web_asset(file_name: str):
     media_type = _ASSET_MIME.get(ext)
     if not media_type:
         raise HTTPException(status_code=404, detail=ERROR_MESSAGES["asset_not_found"])
-    asset_path = WEB_DIR / file_name
+    asset_root = ASSETS_DIR if file_name in WEB_IMAGE_ASSETS else WEB_DIR
+    asset_path = asset_root / file_name
     if not asset_path.is_file():
         raise HTTPException(status_code=404, detail="Asset not found")
     data = await asyncio.to_thread(asset_path.read_bytes)

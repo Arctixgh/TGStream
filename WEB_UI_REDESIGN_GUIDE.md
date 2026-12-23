@@ -6,7 +6,7 @@ Use this document when changing TG Stream's web UI without breaking its versione
 
 ## 1. Web Files & Architecture
 
-All frontend files live in `tgstream/web/` and are loaded by FastAPI via `tgstream/web/__init__.py` (`load_template()` + `get_asset_version()`):
+Frontend templates, styles, and scripts live in `tgstream/web/`; shared image assets live in `tgstream/assets/`. FastAPI loads these via `tgstream/web/__init__.py` (`load_template()` + `get_asset_version()`):
 
 | File | Route(s) | Purpose |
 |---|---|---|
@@ -16,8 +16,10 @@ All frontend files live in `tgstream/web/` and are loaded by FastAPI via `tgstre
 | `tgstream/web/hls.html` | `GET /`, `GET /hls` | Public **Live HLS Studio Player** (`hls.js` video player, LAN banner, search/state filters, channel broadcast cards) |
 | `tgstream/web/admin_login.html` | `GET /admin` *(unauthenticated)* | Admin login screen (`/api/v1/admin/login`) |
 | `tgstream/web/admin_console.html` | `GET /admin` *(authenticated)* | 5-tab **Admin Console** (`Channels`, `Playlists`, `Workers`, `Logs`, `Setup`), Jump Browser modal, Seek controls, and Setup wizard |
+| `tgstream/assets/tgstream-icon.png` | `GET /assets/tgstream-icon.png` | Browser favicon and application icon |
+| `tgstream/assets/tgstream-wordmark.png` | `GET /assets/tgstream-wordmark.png` | Horizontal TGStream wordmark |
 
-> **Important Cache Behavior**: `load_template()` uses `@lru_cache(maxsize=8)` in Python, so restart the server after editing HTML files. `get_asset_version()` computes a cache-busting query string (`?v=__ASSET_VER__`) from `theme.css`, `studio.css`, and `common.js`.
+> **Important Cache Behavior**: `load_template()` uses `@lru_cache(maxsize=8)` in Python, so restart the server after editing HTML files. `get_asset_version()` computes a cache-busting query string (`?v=__ASSET_VER__`) from `theme.css`, `studio.css`, `common.js`, and the shared brand images.
 
 ---
 

@@ -2,6 +2,8 @@ from functools import lru_cache
 from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parent
+ASSETS_DIR = WEB_DIR.parent / "assets"
+WEB_IMAGE_ASSETS = frozenset(("tgstream-icon.png", "tgstream-wordmark.png"))
 
 
 @lru_cache(maxsize=8)
@@ -21,7 +23,8 @@ def get_asset_version() -> str:
         "tgstream-icon.png",
         "tgstream-wordmark.png",
     ):
-        p = WEB_DIR / fname
+        root = ASSETS_DIR if fname in WEB_IMAGE_ASSETS else WEB_DIR
+        p = root / fname
         if p.is_file():
             mtimes.append(int(p.stat().st_mtime))
     return str(max(mtimes) if mtimes else 1)

@@ -1,8 +1,8 @@
 <div align="center">
-  <p><img src="./tgstream/web/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
+  <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v4.0.0-0ea5e9?style=for-the-badge" alt="Version v4.0.0" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v4.1.0-0ea5e9?style=for-the-badge" alt="Version v4.1.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -254,8 +254,14 @@ Includes 122 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v4.0.0), loop & controller init
+│   ├── __init__.py                 # Version metadata (v4.1.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
+│   ├── assets/
+│   │   ├── helper_bot.png          # Helper bot profile image
+│   │   ├── main_bot.png            # Main bot profile image
+│   │   ├── tgstream-icon.png       # Browser favicon and application icon
+│   │   ├── tgstream-wordmark.png   # Horizontal TGStream wordmark
+│   │   └── worker_bot.png          # Worker bot profile image
 │   ├── config.py                   # Environment loader, HLS_VIDEO_MODE & Admin config
 │   ├── content.py                  # Central UI labels, titles, footers, alerts & reusable text
 │   ├── logger.py                   # ConsoleAdaptiveFormatter + log.txt truncation/rotation
@@ -296,8 +302,7 @@ TgStream3.0Code/
 │       ├── hls.html                # Root `/` Live HLS Studio Player UI
 │       ├── studio.css              # Responsive broadcast-console UI system
 │       ├── theme.css               # Shared CSS design tokens, theme picker & UI components
-│       ├── tgstream-icon.png       # Browser favicon and application icon
-│       └── tgstream-wordmark.png   # Horizontal TGStream wordmark
+│       └── sw.js                   # Web app service worker
 ├── tests/
 │   ├── test_alerts.py
 │   ├── test_channel_setup.py
