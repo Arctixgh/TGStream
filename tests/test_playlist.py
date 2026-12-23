@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tgstream.helpers.playlist_manager import PlaylistManager
 from tgstream.helpers.playlist_player import PlaylistPlayer
@@ -43,6 +45,81 @@ class TestPlaylistPersistence(unittest.TestCase):
             self.assertTrue(pm.remove_id(100))
             self.assertEqual(player.get_current(), 200)
             self.assertFalse(pm.remove_id(999))
+
+
+class TestPlaylistChannelName(unittest.IsolatedAsyncioTestCase):
+    async def test_fetch_channel_name_replaces_stale_name_and_tracks_baseline(self):
+        pm = PlaylistManager(chat_id=-100999)
+        pm.channel_name = "Old Name"
+        pm.last_known_channel_name = "Old Name"
+
+        fake_client = SimpleNamespace(
+            get_chat=lambda _chat_id: None,
+        )
+
+        async def get_chat(_chat_id):
+            return SimpleNamespace(title="New Name", first_name=None)
+
+        fake_client.get_chat = get_chat
+
+        with (
+            patch(
+                "tgstream.helpers.playlist_manager.ClientManager.get_least_loaded",
+                return_value=(1, fake_client),
+            ),
+            patch("tgstream.helpers.playlist_manager.schedule_log_alert"),
+        ):
+            name = await pm.fetch_channel_name()
+
+        self.assertEqual(name, "New Name")
+        self.assertEqual(pm.channel_name, "New Name")
+        self.assertEqual(pm.last_known_channel_name, "New Name")
+
+    async def test_manual_name_change_is_recorded_only_once(self):
+        pm = PlaylistManager(chat_id=-100999)
+        pm.channel_name = "Old Name"
+        pm.last_known_channel_name = "Old Name"
+        pm.channel_name = "New Name"
+
+        with patch("tgstream.helpers.playlist_manager.schedule_log_alert"):
+            first = pm.check_channel_name_change()
+            second = pm.check_channel_name_change()
+
+        self.assertEqual(first, "New Name")
+        self.assertIsNone(second)
+
+    async def test_start_always_resolves_saved_name(self):
+        pm = PlaylistManager(chat_id=-100999)
+        fetch_called = False
+
+        async def fetch_name():
+            nonlocal fetch_called
+            fetch_called = True
+            pm.channel_name = "Resolved Name"
+            return "Resolved Name"
+
+        async def no_update(*_args, **_kwargs):
+            return None
+
+        fake_task = SimpleNamespace(done=lambda: True)
+
+        def close_and_return(coro):
+            coro.close()
+            return fake_task
+
+        with (
+            patch.object(pm, "load", return_value=True),
+            patch.object(pm, "fetch_channel_name", side_effect=fetch_name),
+            patch.object(pm, "update_playlist", side_effect=no_update),
+            patch.object(pm, "save"),
+            patch(
+                "tgstream.helpers.playlist_manager.asyncio.create_task",
+                side_effect=close_and_return,
+            ),
+        ):
+            await pm.start()
+
+        self.assertTrue(fetch_called)
 
 
 if __name__ == "__main__":

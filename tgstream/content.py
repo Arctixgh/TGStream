@@ -140,6 +140,7 @@ BOT_PROFILE = {
 ALERT_TITLES = {
     "channel_added": "Channel Added",
     "channel_removed": "Channel Removed",
+    "channel_name_changed": "Channel Name Changed",
     "channel_membership_lost": "Channel Membership Lost",
     "channel_access_missing": "Channel Access Missing",
     "membership_check_failed": "Channel Membership Check Failed",

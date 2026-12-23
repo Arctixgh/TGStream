@@ -26,6 +26,7 @@ class PlaylistManager:
         self.current_index = 0
         self.chat_id = chat_id
         self.channel_name = channel_name
+        self.last_known_channel_name: Optional[str] = None  # Track changes manually
         self.check_interval = check_interval
         self.limit = limit
 
@@ -57,10 +58,10 @@ class PlaylistManager:
     async def start(self):
         loaded = self.load()
 
-        if self.channel_name is None:
-            await self.fetch_channel_name()
-            if self.channel_name:
-                self.save()
+        previous_name = self.channel_name
+        await self.fetch_channel_name()
+        if self.channel_name and self.channel_name != previous_name:
+            self.save()
 
         if not loaded:
             LOGGER.info_debug(
@@ -325,12 +326,68 @@ class PlaylistManager:
             _, client = ClientManager.get_least_loaded()
             chat = await client.get_chat(self.chat_id)
             name = chat.title or chat.first_name or str(self.chat_id)
+            if self.channel_name is not None and name != self.channel_name:
+                # Channel name changed
+                LOGGER.info(
+                    f"[{format_channel_label(self.chat_id, name)}] Channel name changed: "
+                    f"'{self.channel_name}' → '{name}'"
+                )
+                schedule_log_alert(
+                    ALERT_TITLES["channel_name_changed"],
+                    [
+                        ("Channel", f"{self.chat_id}"),
+                        ("Old Name", self.channel_name),
+                        ("New Name", name),
+                    ],
+                    level="INFO",
+                    key=f"channel_name_changed:{self.chat_id}",
+                    cooldown=120.0,
+                )
             self.channel_name = name
+            self.last_known_channel_name = name
             LOGGER.debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Resolved channel name: {name}")
             return name
         except Exception:
             LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to fetch channel name:\n{format_exc()}")
             return None
+
+    def check_channel_name_change(self) -> Optional[str]:
+        """
+        Check if the channel name has changed from the last known value.
+        Returns the new name if changed, otherwise None.
+        Does NOT automatically fetch - must be called explicitly.
+        """
+        if self.channel_name is None or self.last_known_channel_name is None:
+            return None
+        if self.channel_name != self.last_known_channel_name:
+            new_name = self.channel_name
+            LOGGER.info(
+                f"[{format_channel_label(self.chat_id, new_name)}] Channel name changed: "
+                f"'{self.last_known_channel_name}' → '{new_name}'"
+            )
+            schedule_log_alert(
+                ALERT_TITLES["channel_name_changed"],
+                [
+                    ("Channel", f"{self.chat_id}"),
+                    ("Old Name", self.last_known_channel_name),
+                    ("New Name", new_name),
+                ],
+                level="INFO",
+                key=f"channel_name_changed:{self.chat_id}",
+                cooldown=120.0,
+            )
+            self.last_known_channel_name = new_name
+            return new_name
+        return None
+
+    def record_channel_name(self, new_name: str) -> None:
+        """Record a channel name change (call after manual verification)."""
+        if new_name and new_name != self.last_known_channel_name:
+            LOGGER.info(
+                f"[{format_channel_label(self.chat_id, new_name)}] Channel name updated to: {new_name}"
+            )
+            self.channel_name = new_name
+            self.last_known_channel_name = new_name
 
     async def iter_messages(
         self,
@@ -445,6 +502,11 @@ class PlaylistManager:
         async with self._lock:
             self._scanning = True
             try:
+                previous_name = self.channel_name
+                await self.fetch_channel_name()
+                if self.channel_name and self.channel_name != previous_name:
+                    self.save()
+
                 new_ids: List[int] = []
                 start = self.latest_id + 1
                 end = start + self.batch_size
