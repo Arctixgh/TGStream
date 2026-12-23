@@ -205,6 +205,22 @@
       background: var(--accent-grad-v);
       opacity: 0.75;
     }
+    .stat-card.bot-stat {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .bot-pfp {
+      width: 44px;
+      height: 44px;
+      flex: 0 0 44px;
+      border: 1px solid var(--border-hi);
+      border-radius: 14px;
+      object-fit: cover;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+    }
+    .bot-stat-copy { min-width: 0; }
+    .bot-stat-copy .stat-val { margin-top: 3px; }
     .stat-label {
       font-size: 0.7rem; text-transform: uppercase; color: var(--muted);
       letter-spacing: 0.05em; font-weight: 700;
@@ -344,6 +360,21 @@
       border-radius: var(--radius-sm); border: 1px solid var(--border); min-width: 0; width: 100%;
     }
     .kv-key { color: var(--muted); font-size: 0.76rem; font-weight: 600; flex-shrink: 0; }
+    .access-bot {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .access-bot-pfp {
+      width: 24px;
+      height: 24px;
+      flex: 0 0 24px;
+      border: 1px solid var(--border-hi);
+      border-radius: 8px;
+      object-fit: cover;
+    }
+    .access-bot-label { min-width: 0; overflow-wrap: anywhere; }
     .kv-val {
       font-family: var(--font-mono);
       min-width: 0; max-width: 100%;
@@ -548,6 +579,21 @@
     }
     table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
     th, td { padding: 10px 13px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    .worker-ident {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .worker-pfp {
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      border: 1px solid var(--border-hi);
+      border-radius: 11px;
+      object-fit: cover;
+    }
+    .worker-username { font-weight: 700; }
     th {
       color: var(--muted); font-size: 0.72rem; text-transform: uppercase;
       letter-spacing: 0.05em; background: var(--surface-2);
@@ -1140,9 +1186,18 @@
 
     <main class="main-pane">
       <section class="stats-grid">
-        <div class="stat-card"><div class="stat-label">Main Bot</div><div class="stat-val" id="st-main">—</div></div>
-        <div class="stat-card"><div class="stat-label">Helper Bot</div><div class="stat-val" id="st-helper">—</div></div>
-        <div class="stat-card"><div class="stat-label">Workers / Load</div><div class="stat-val" id="st-workers">—</div></div>
+        <div class="stat-card bot-stat">
+          <img class="bot-pfp" src="/assets/main_bot.jpg?v=__ASSET_VER__" alt="" width="44" height="44" decoding="async" />
+          <div class="bot-stat-copy"><div class="stat-label">Main Bot</div><div class="stat-val" id="st-main">—</div></div>
+        </div>
+        <div class="stat-card bot-stat">
+          <img class="bot-pfp" src="/assets/helper_bot.jpg?v=__ASSET_VER__" alt="" width="44" height="44" decoding="async" />
+          <div class="bot-stat-copy"><div class="stat-label">Helper Bot</div><div class="stat-val" id="st-helper">—</div></div>
+        </div>
+        <div class="stat-card bot-stat">
+          <img class="bot-pfp" src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="44" height="44" decoding="async" />
+          <div class="bot-stat-copy"><div class="stat-label">Workers / Load</div><div class="stat-val" id="st-workers">—</div></div>
+        </div>
         <div class="stat-card"><div class="stat-label">Network URL (tap copy)</div><div class="stat-val clickable" id="st-net" onclick="copyText(this.textContent, 'Network HLS URL')">—</div></div>
         <div class="stat-card"><div class="stat-label">Uptime</div><div class="stat-val" id="st-uptime">—</div></div>
       </section>
@@ -2337,7 +2392,12 @@
         ? workers.map(w => `
             <tr>
               <td>#${w.id}</td>
-              <td>@${esc(w.username)}</td>
+              <td>
+                <span class="worker-ident">
+                  <img class="worker-pfp" src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="34" height="34" loading="lazy" decoding="async" />
+                  <span class="worker-username">@${esc(w.username)}</span>
+                </span>
+              </td>
               <td>DC ${esc(w.dc_id)}</td>
               <td>${w.load}</td>
               <td><span class="badge ${w.status === 'busy' ? 'live' : 'idle'}">${esc(w.status)}</span></td>
@@ -2356,9 +2416,9 @@
               return `<article class="card"><div class="ch-title">${esc(ch.channel_name)}</div><div class="ch-sub">Not checked yet — tap Re-check Channel Access</div></article>`;
             }
             const rows = [
-              { name: "Main Bot", ...mem.main },
-              { name: "Helper Bot", ...mem.helper },
-              ...Object.keys(mem.workers || {}).sort((a, b) => Number(a) - Number(b)).map(wid => ({ name: `Worker #${wid}`, ...mem.workers[wid] }))
+              { name: "Main Bot", avatar: "main_bot.jpg", ...mem.main },
+              { name: "Helper Bot", avatar: "helper_bot.jpg", ...mem.helper },
+              ...Object.keys(mem.workers || {}).sort((a, b) => Number(a) - Number(b)).map(wid => ({ name: `Worker #${wid}`, avatar: "worker_bot.jpg", ...mem.workers[wid] }))
             ];
             return `
               <article class="card">
@@ -2372,7 +2432,12 @@
                 <div class="kv-list">
                   ${rows.map(r => `
                     <div class="kv">
-                      <span class="kv-key">${esc(r.name)} ${r.username ? '(@' + esc(r.username) + ')' : ''}</span>
+                      <span class="kv-key">
+                        <span class="access-bot">
+                          <img class="access-bot-pfp" src="/assets/${r.avatar}?v=__ASSET_VER__" alt="" width="24" height="24" loading="lazy" decoding="async" />
+                          <span class="access-bot-label">${esc(r.name)} ${r.username ? '(@' + esc(r.username) + ')' : ''}</span>
+                        </span>
+                      </span>
                       <span class="kv-val">${r.present ? '✅ ' + esc(r.status) : '❌ ' + esc(r.status)}</span>
                     </div>
                   `).join("")}

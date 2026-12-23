@@ -49,6 +49,7 @@ _ASSET_MIME = {
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".png": "image/png",
+    ".jpg": "image/jpeg",
 }
 
 

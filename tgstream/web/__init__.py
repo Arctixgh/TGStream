@@ -3,7 +3,15 @@ from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = WEB_DIR.parent / "assets"
-WEB_IMAGE_ASSETS = frozenset(("tgstream-icon.png", "tgstream-wordmark.png"))
+WEB_IMAGE_ASSETS = frozenset(
+    (
+        "helper_bot.jpg",
+        "main_bot.jpg",
+        "tgstream-icon.png",
+        "tgstream-wordmark.png",
+        "worker_bot.jpg",
+    )
+)
 
 
 @lru_cache(maxsize=8)
@@ -22,6 +30,9 @@ def get_asset_version() -> str:
         "common.js",
         "tgstream-icon.png",
         "tgstream-wordmark.png",
+        "main_bot.jpg",
+        "helper_bot.jpg",
+        "worker_bot.jpg",
     ):
         root = ASSETS_DIR if fname in WEB_IMAGE_ASSETS else WEB_DIR
         p = root / fname

@@ -12,6 +12,9 @@ const PRECACHE_ASSETS = [
   '/assets/common.js',
   '/assets/tgstream-icon.png',
   '/assets/tgstream-wordmark.png',
+  '/assets/main_bot.jpg',
+  '/assets/helper_bot.jpg',
+  '/assets/worker_bot.jpg',
   'https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js'
 ];
 

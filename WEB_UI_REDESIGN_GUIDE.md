@@ -18,6 +18,9 @@ Frontend templates, styles, and scripts live in `tgstream/web/`; shared image as
 | `tgstream/web/admin_console.html` | `GET /admin` *(authenticated)* | 5-tab **Admin Console** (`Channels`, `Playlists`, `Workers`, `Logs`, `Setup`), Jump Browser modal, Seek controls, and Setup wizard |
 | `tgstream/assets/tgstream-icon.png` | `GET /assets/tgstream-icon.png` | Browser favicon and application icon |
 | `tgstream/assets/tgstream-wordmark.png` | `GET /assets/tgstream-wordmark.png` | Horizontal TGStream wordmark |
+| `tgstream/assets/main_bot.jpg` | `GET /assets/main_bot.jpg` | Default main bot profile photo |
+| `tgstream/assets/helper_bot.jpg` | `GET /assets/helper_bot.jpg` | Default helper bot profile photo |
+| `tgstream/assets/worker_bot.jpg` | `GET /assets/worker_bot.jpg` | Default worker profile photo |
 
 > **Important Cache Behavior**: `load_template()` uses `@lru_cache(maxsize=8)` in Python, so restart the server after editing HTML files. `get_asset_version()` computes a cache-busting query string (`?v=__ASSET_VER__`) from `theme.css`, `studio.css`, `common.js`, and the shared brand images.
 

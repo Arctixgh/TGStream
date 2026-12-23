@@ -25,9 +25,9 @@ _configuration_task: Optional[asyncio.Task] = None
 
 # Asset file paths
 ASSETS_DIR = Path(__file__).parent.parent / "assets"
-MAIN_BOT_IMAGE = ASSETS_DIR / "main_bot.png"
-HELPER_BOT_IMAGE = ASSETS_DIR / "helper_bot.png"
-WORKER_BOT_IMAGE = ASSETS_DIR / "worker_bot.png"
+MAIN_BOT_IMAGE = ASSETS_DIR / "main_bot.jpg"
+HELPER_BOT_IMAGE = ASSETS_DIR / "helper_bot.jpg"
+WORKER_BOT_IMAGE = ASSETS_DIR / "worker_bot.jpg"
 
 # Target profile configurations
 TARGET_PROFILES = {

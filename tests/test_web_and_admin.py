@@ -335,6 +335,8 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
             self.assertEqual(r.status, 200)
             console_html = r.read().decode("utf-8")
             self.assertIn("Admin Console", console_html)
+            for image in ("main_bot.jpg", "helper_bot.jpg", "worker_bot.jpg"):
+                self.assertIn(f"/assets/{image}?v=", console_html)
             self.assertNotRegex(console_html, r"__[A-Z0-9_]+__")
             for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", console_html):
                 if not js.strip():
@@ -348,11 +350,21 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                 finally:
                     os.unlink(path)
 
-        for asset_name in ("tgstream-icon.png", "tgstream-wordmark.png"):
+        for asset_name in (
+            "tgstream-icon.png",
+            "tgstream-wordmark.png",
+            "main_bot.jpg",
+            "helper_bot.jpg",
+            "worker_bot.jpg",
+        ):
             with urllib.request.urlopen(f"{self.base}/assets/{asset_name}") as r:
                 self.assertEqual(r.status, 200)
-                self.assertEqual(r.headers.get_content_type(), "image/png")
-                self.assertEqual(r.read(8), b"\x89PNG\r\n\x1a\n")
+                if asset_name.endswith(".jpg"):
+                    self.assertEqual(r.headers.get_content_type(), "image/jpeg")
+                    self.assertTrue(r.read(3).startswith(b"\xff\xd8\xff"))
+                else:
+                    self.assertEqual(r.headers.get_content_type(), "image/png")
+                    self.assertEqual(r.read(8), b"\x89PNG\r\n\x1a\n")
 
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(self.base + "/assets/..%2Fconfig.py")
