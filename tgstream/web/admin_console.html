@@ -1078,18 +1078,81 @@
     }
     .pl-track-header {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+      gap: 10px; flex-wrap: nowrap; min-height: 54px;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+      list-style: none; cursor: pointer;
     }
+    .pl-track-header::-webkit-details-marker { display: none; }
+    .pl-track-header > div { min-width: 0; }
+    .pl-track-queue-chevron {
+      width: 38px; height: 38px; flex: 0 0 38px;
+      display: grid; place-items: center;
+      border-radius: 12px;
+      border: 1px solid var(--border-hi);
+      background: var(--accent-soft);
+      color: var(--cyan);
+      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+    }
+    .pl-track-queue-chevron::before {
+      content: "";
+      width: 8px; height: 8px;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: rotate(45deg) translate(-1px, -1px);
+    }
+    .pl-track-queue[open] .pl-track-queue-chevron {
+      transform: rotate(180deg);
+      background: var(--cyan-soft);
+      border-color: var(--cyan-border);
+    }
+    .pl-page-chevron {
+      display: inline-grid; place-items: center;
+      width: 18px; height: 18px; line-height: 1;
+      flex: 0 0 18px;
+      transition: transform 0.18s ease;
+    }
+    .pl-page-chevron::before {
+      content: "";
+      width: 5px; height: 5px;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: rotate(45deg) translate(-1px, -1px);
+    }
+    #pl-page-btn[aria-expanded="true"] .pl-page-chevron { transform: rotate(180deg); }
     .pl-pager {
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
     }
+    .pl-pager-wrap { position: relative; flex: 0 1 auto; }
     .pl-ranges-panel {
       display: none; flex-wrap: wrap; gap: 6px;
       padding: 10px; border-radius: 12px;
       background: var(--surface-2); border: 1px solid var(--border);
       max-height: 170px; overflow-y: auto;
     }
-    .pl-ranges-panel.open { display: flex; }
+    .pl-ranges-panel.open {
+      position: absolute;
+      z-index: 90;
+      left: 0;
+      bottom: calc(100% + 8px);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(180px, 1fr));
+      width: min(520px, calc(100vw - 32px));
+      max-height: min(280px, 50vh);
+      padding: 8px;
+      background: var(--surface-solid, var(--surface));
+      border-color: var(--border-hi);
+      box-shadow: var(--shadow);
+    }
+    .pl-ranges-panel button {
+      min-width: 0;
+      min-height: 38px;
+      height: auto;
+      white-space: normal;
+      line-height: 1.25;
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
     .playlist-list {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -1405,6 +1468,22 @@
       #setup-alt-form button,
       #setup-qr-2fa-form button,
       .setup-footer .btn-primary { width: 100%; }
+      .jm-ranges-menu,
+      .pl-ranges-panel.open {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        bottom: 12px !important;
+        top: auto !important;
+        transform: none !important;
+        width: auto !important;
+        max-height: 50dvh;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+        z-index: 140;
+      }
+      .jm-ranges-menu { grid-template-columns: minmax(0, 1fr); }
+      .pl-ranges-panel.open { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     @media (max-width: 640px) {
@@ -1436,6 +1515,33 @@
       .modal-backdrop { padding: 10px; }
       .modal-card { padding: 14px; border-radius: var(--radius-lg); max-height: 90dvh; }
       .id-pick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .pl-ranges-panel.open {
+        left: 50%;
+        transform: translateX(-50%);
+        grid-template-columns: minmax(0, 1fr);
+        width: min(420px, calc(100vw - 24px));
+      }
+      .jm-ranges-menu {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        bottom: 12px !important;
+        top: auto !important;
+        transform: none !important;
+        grid-template-columns: minmax(0, 1fr);
+        width: auto !important;
+        max-height: 50dvh;
+      }
+      .pl-ranges-panel.open {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        bottom: 12px !important;
+        top: auto !important;
+        transform: none !important;
+        width: auto !important;
+        max-height: 50dvh;
+      }
       input, select, textarea { font-size: 16px; }
     }
 
@@ -1452,6 +1558,29 @@
     .jm-toolbar {
       display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
       padding: 10px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .jm-range-wrap { position: relative; }
+    .jm-ranges-menu {
+      position: absolute;
+      z-index: 120;
+      left: 0;
+      bottom: calc(100% + 8px);
+      width: min(520px, calc(100vw - 48px));
+      max-height: min(280px, 45vh);
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(180px, 1fr));
+      gap: 6px;
+      padding: 8px;
+      border: 1px solid var(--border-hi);
+      border-radius: 12px;
+      background: var(--surface-solid, var(--surface));
+      box-shadow: var(--shadow);
+    }
+    .jm-ranges-menu[hidden] { display: none; }
+    .jm-ranges-menu .id-pick-btn {
+      min-height: 48px;
+      width: 100%;
     }
     .jm-quick-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .id-pick-grid {
@@ -1544,6 +1673,67 @@
     .modal-actions {
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    @media (max-width: 640px) {
+      #jump-modal.modal-backdrop {
+        align-items: flex-end;
+        justify-content: center;
+        padding: 8px env(safe-area-inset-right) calc(8px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+      }
+      #jump-modal .modal-card {
+        width: 100%;
+        max-width: 720px;
+        height: min(78dvh, 680px);
+        max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+        min-height: 0;
+        padding: 12px;
+        gap: 10px;
+        overflow: hidden;
+        border-radius: 20px;
+      }
+      #jump-modal .card-head { flex: 0 0 auto; }
+      #jm-picker-view {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+        gap: 8px !important;
+      }
+      #jm-picker-view .jm-toolbar { flex: 0 0 auto; padding: 8px; }
+      #jm-search { flex-basis: 100% !important; width: 100%; }
+      #jm-picker-view .jm-quick-row { width: 100%; }
+      #jm-grid {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-content: start;
+        padding: 2px;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+      }
+      #jm-grid .id-pick-btn { min-width: 0; min-height: 54px; padding: 7px; }
+      #jm-grid .id-pick-num { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+      #jm-picker-view > .modal-actions {
+        flex: 0 0 auto;
+        flex-wrap: nowrap;
+        gap: 6px;
+        padding-top: 8px;
+      }
+      #jm-picker-view > .modal-actions > div:first-child {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        gap: 5px !important;
+        min-width: 0;
+      }
+      #jm-picker-view > .modal-actions button { min-height: 40px; padding: 6px 8px; }
+      #jm-picker-view > .modal-actions > .btn-danger { flex: 0 0 auto; }
+      #jm-preview-view {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+      }
     }
     /* Toast notifications */
     #toast-container {
@@ -1728,19 +1918,21 @@
                 <div class="ch-title" style="font-size:0.95rem">🎞 Track Queue</div>
                 <div class="ch-sub" id="pl-range-sub">Tap to reveal tracks</div>
               </div>
-              <span class="pl-track-queue-chevron" aria-hidden="true">⌄</span>
+              <span class="pl-track-queue-chevron" aria-hidden="true"></span>
             </summary>
             <div class="pl-track-content">
               <div class="pl-pager">
                 <button type="button" id="pl-prev-btn" onclick="plRangesOpen=false;loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
-                <button type="button" id="pl-page-btn" class="chip-btn" onclick="togglePlaylistRanges()" title="Choose a track range to jump to" aria-expanded="false" aria-controls="pl-ranges-panel">
-                  <span class="pl-page-label">Jump to page</span>
-                  <span class="pl-page-current" id="pl-page-current">1/1</span>
-                  <span class="pl-page-chevron" aria-hidden="true">⌄</span>
-                </button>
+                <div class="pl-pager-wrap">
+                  <button type="button" id="pl-page-btn" class="chip-btn" onclick="togglePlaylistRanges()" title="Choose a track range to jump to" aria-expanded="false" aria-controls="pl-ranges-panel">
+                    <span class="pl-page-label">Jump to page</span>
+                    <span class="pl-page-current" id="pl-page-current">1/1</span>
+                    <span class="pl-page-chevron" aria-hidden="true"></span>
+                  </button>
+                  <div id="pl-ranges-panel" class="pl-ranges-panel" role="menu" aria-label="Playlist ranges"></div>
+                </div>
                 <button type="button" id="pl-next-btn" onclick="plRangesOpen=false;loadPlaylistItems(plOffset + 60)">➡️ Next</button>
               </div>
-              <div id="pl-ranges-panel" class="pl-ranges-panel"></div>
               <div id="pl-items" class="playlist-list"></div>
             </div>
           </details>
@@ -2104,7 +2296,10 @@
         <div class="modal-actions">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             <button type="button" id="jm-prev-btn" onclick="jmRangesOpen=false;loadJumpPage(Math.max(0, jmOffset - JM_LIMIT))">⬅️ Prev</button>
-            <button type="button" id="jm-page-btn" class="chip-btn" onclick="toggleJumpRanges()" title="Click to choose a range">📄 1/1</button>
+            <div class="jm-range-wrap">
+              <button type="button" id="jm-page-btn" class="chip-btn" onclick="toggleJumpRanges()" title="Click to choose a range" aria-expanded="false" aria-controls="jm-ranges-menu">📄 1/1</button>
+              <div id="jm-ranges-menu" class="jm-ranges-menu" role="menu" aria-label="Playlist ID ranges" hidden></div>
+            </div>
             <button type="button" id="jm-next-btn" onclick="jmRangesOpen=false;loadJumpPage(jmOffset + JM_LIMIT)">➡️ Next</button>
           </div>
           <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
@@ -2773,6 +2968,19 @@
     document.addEventListener("click", event => {
       const picker = document.getElementById("pl-channel-picker");
       if (picker && !picker.contains(event.target)) setPlaylistChannelPickerOpen(false);
+      const plRangeWrap = event.target.closest(".pl-pager-wrap");
+      if (!plRangeWrap && typeof plRangesOpen !== "undefined" && plRangesOpen) {
+        plRangesOpen = false;
+        document.getElementById("pl-ranges-panel")?.classList.remove("open");
+        document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", "false");
+      }
+      const jmRangeWrap = event.target.closest(".jm-range-wrap");
+      if (!jmRangeWrap && typeof jmRangesOpen !== "undefined" && jmRangesOpen) {
+        jmRangesOpen = false;
+        const menu = document.getElementById("jm-ranges-menu");
+        if (menu) menu.hidden = true;
+        document.getElementById("jm-page-btn")?.setAttribute("aria-expanded", "false");
+      }
     });
 
     function renderPlaylistSelector(channels) {
@@ -3107,7 +3315,24 @@
     let jmSeekPreviewObjectUrl = null;
 
     document.addEventListener("keydown", e => {
-      if (e.key === "Escape") closeJumpModal();
+      if (e.key === "Escape") {
+        if (typeof plRangesOpen !== "undefined" && plRangesOpen) {
+          plRangesOpen = false;
+          document.getElementById("pl-ranges-panel")?.classList.remove("open");
+          document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", "false");
+          e.preventDefault();
+          return;
+        }
+        if (typeof jmRangesOpen !== "undefined" && jmRangesOpen) {
+          jmRangesOpen = false;
+          const menu = document.getElementById("jm-ranges-menu");
+          if (menu) menu.hidden = true;
+          document.getElementById("jm-page-btn")?.setAttribute("aria-expanded", "false");
+          e.preventDefault();
+          return;
+        }
+        closeJumpModal();
+      }
     });
 
     function fmtDurSec(sec) {
@@ -3189,37 +3414,88 @@
       }
     }
 
+    function positionPlaylistRangeMenu(menu, anchor) {
+      if (!menu || !anchor) return;
+      if (window.matchMedia("(max-width: 640px)").matches) return;
+
+      const rect = anchor.getBoundingClientRect();
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const width = Math.min(520, viewportWidth - 24);
+      const height = Math.min(280, viewportHeight - 24);
+      const left = Math.max(12, Math.min(viewportWidth - width - 12, rect.left + (rect.width - width) / 2));
+      const above = rect.top - 12;
+      const below = viewportHeight - rect.bottom - 12;
+
+      menu.style.position = "fixed";
+      menu.style.width = `${width}px`;
+      menu.style.maxHeight = `${height}px`;
+      menu.style.left = `${left}px`;
+      menu.style.right = "auto";
+      menu.style.transform = "none";
+      menu.style.bottom = "auto";
+      if (below >= Math.min(height, 220) || below >= above) {
+        menu.style.top = `${Math.min(viewportHeight - 12 - height, rect.bottom + 8)}px`;
+      } else {
+        menu.style.top = `${Math.max(12, rect.top - height - 8)}px`;
+      }
+    }
+
+    window.addEventListener("resize", () => {
+      if (typeof plRangesOpen !== "undefined" && plRangesOpen) {
+        positionPlaylistRangeMenu(
+          document.getElementById("pl-ranges-panel"),
+          document.getElementById("pl-page-btn")
+        );
+      }
+      if (typeof jmRangesOpen !== "undefined" && jmRangesOpen) {
+        positionPlaylistRangeMenu(
+          document.getElementById("jm-ranges-menu"),
+          document.getElementById("jm-page-btn")
+        );
+      }
+    });
+
     function toggleJumpRanges() {
       if (!jmRanges || jmRanges.length <= 1) return;
       jmRangesOpen = !jmRangesOpen;
-      if (!jmRangesOpen) {
-        loadJumpPage(jmOffset);
-        return;
-      }
-      const grid = document.getElementById("jm-grid");
-      document.getElementById("jm-title").textContent = "📂 Select Track Range";
-      grid.innerHTML = jmRanges.map(r => {
+      const menu = document.getElementById("jm-ranges-menu");
+      const pageBtn = document.getElementById("jm-page-btn");
+      if (!menu) return;
+      menu.hidden = !jmRangesOpen;
+      pageBtn?.setAttribute("aria-expanded", String(jmRangesOpen));
+      menu.innerHTML = jmRanges.map(r => {
         const isActive = jmOffset >= r.offset && jmOffset < r.end;
         const pStart = Math.floor(r.offset / JM_LIMIT) + 1;
         const pEnd = Math.max(pStart, Math.ceil(r.end / JM_LIMIT));
         const trackPart = (r.label || "").split(" (")[0] || `#${r.offset + 1}–${r.end}`;
         return `
-          <button type="button" class="id-pick-btn ${isActive ? "is-current" : ""}" onclick="selectJumpRange(${r.offset})">
+          <button type="button" role="menuitem" class="id-pick-btn ${isActive ? "is-current" : ""}" onclick="selectJumpRange(${r.offset})">
             <div class="id-pick-top"><span>Pg ${pStart}–${pEnd}</span>${isActive ? '<span class="id-pick-pill">HERE</span>' : ""}</div>
             <span class="id-pick-num" style="font-size:13px">${esc(trackPart)}</span>
           </button>
         `;
       }).join("");
+      if (jmRangesOpen) {
+        positionPlaylistRangeMenu(menu, pageBtn);
+        menu.querySelector("button")?.focus();
+      }
     }
 
     function selectJumpRange(offset) {
       jmRangesOpen = false;
+      const menu = document.getElementById("jm-ranges-menu");
+      if (menu) menu.hidden = true;
+      document.getElementById("jm-page-btn")?.setAttribute("aria-expanded", "false");
       loadJumpPage(Math.max(0, Number(offset) || 0));
     }
 
     async function loadJumpPage(offset = 0) {
       if (!jmCid) return;
       jmRangesOpen = false;
+      const menu = document.getElementById("jm-ranges-menu");
+      if (menu) menu.hidden = true;
+      document.getElementById("jm-page-btn")?.setAttribute("aria-expanded", "false");
       jmOffset = Math.max(0, offset);
       const q = (document.getElementById("jm-search").value || "").trim();
       const grid = document.getElementById("jm-grid");
@@ -3873,6 +4149,10 @@
       const box = document.getElementById("pl-ranges-panel");
       if (box) box.classList.toggle("open", plRangesOpen);
       document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", String(plRangesOpen));
+      if (plRangesOpen) {
+        positionPlaylistRangeMenu(box, document.getElementById("pl-page-btn"));
+        box?.querySelector("button")?.focus();
+      }
     }
 
     function jumpToCurrentPlaylistPage() {
@@ -3939,6 +4219,9 @@
               const isActiveRange = plOffset >= r.offset && plOffset < r.end;
               return `<button type="button" class="${isActiveRange ? "btn-primary" : ""}" onclick="plRangesOpen=false;loadPlaylistItems(${r.offset})">${esc(r.label)}</button>`;
             }).join("");
+            if (plRangesOpen) {
+              positionPlaylistRangeMenu(rangesBox, pageBtn);
+            }
           }
         }
         if (pageBtn) {
