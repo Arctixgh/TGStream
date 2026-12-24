@@ -273,6 +273,7 @@ TgStream3.0Code/
 │   │   ├── start.py                # Role-based /start & /help views (Owner / Authorized / Guest)
 │   │   ├── status.py               # /status, /control, Jump picker & ranges, /streams & callbacks
 │   │   ├── status_formatters.py    # Duration, ETA, size & progress formatters
+│   │   ├── jump_picker.py          # Interactive Jump To picker, ranges & track preview
 │   │   ├── seek_handlers.py        # /seek, /seekpreview & interactive seek prompts
 │   │   ├── log_viewer.py           # /log viewer & live refresh callbacks
 │   │   └── channel_check.py        # /addchannel, /removechannel & /check inspector
