@@ -235,7 +235,15 @@
     .stat-val.clickable:hover { text-decoration: underline; }
 
     .panel-section { display: none; min-width: 0; }
-    .panel-section.active { display: block; }
+    .panel-section.active {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-section > .bar,
+    .pl-shell > .bar { margin-bottom: 0; }
+    .setup-shell > .card,
+    .panel-section > .card { align-self: stretch; width: 100%; max-width: none; }
     #tab-workers.active {
       display: flex;
       flex-direction: column;
@@ -246,6 +254,27 @@
       display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
       background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
       padding: 12px 14px; margin-bottom: 14px; min-width: 0;
+    }
+    .search-field {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      flex: 1 1 240px;
+    }
+    .search-field-icon {
+      position: absolute;
+      left: 11px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .search-field input[type="search"] {
+      width: 100%;
+      padding-left: 34px;
+    }
+    @media (max-width: 640px) {
+      .search-field { flex: 1 1 100%; width: 100%; }
     }
     .channel-bulk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .channel-bulk-actions[hidden] { display: none; }
@@ -305,10 +334,10 @@
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
       gap: var(--channel-grid-gap);
       min-width: 0;
-      align-items: start;
+      align-items: stretch;
     }
     #channels-grid > .card[data-cid] {
-      flex: 1 1 auto;
+      align-self: stretch;
       max-width: 100%;
     }
     #channels-grid > .card:not([data-cid]) {
@@ -356,6 +385,41 @@
       font-size: 0.74rem; color: var(--muted);
       font-family: var(--font-mono);
       margin-top: 2px; overflow-wrap: anywhere;
+    }
+    #channels-grid .card { height: 100%; }
+    #channels-grid .card[hidden] { display: none !important; }
+    #channels-grid .card-head { align-items: center; min-height: 44px; }
+    #channels-grid .badge { flex-shrink: 0; white-space: nowrap; }
+    #channels-grid .ch-title { min-height: 1.3em; }
+    #channels-grid .ch-sub { min-height: 1.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+    #channels-grid .ch-breakdown { margin-bottom: auto; }
+    #channels-grid .ch-breakdown-sum { min-height: 24px; }
+    #channels-grid .ch-breakdown-sum-left > span:last-child,
+    #channels-grid .ch-breakdown-tag {
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal;
+    }
+    #channels-grid .kv:not(.kv-stack) { min-height: 36px; align-items: center; }
+    #channels-grid .kv.kv-stack { min-height: 62px; justify-content: center; }
+    #channels-grid .kv-stack > .kv-val.filename-value { min-height: 22px; line-height: 22px; display: block; }
+    #channels-grid .kv:not(.kv-stack) .kv-val,
+    #channels-grid .kv-url-row .kv-val {
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal;
+    }
+    #channels-grid .kv-url-row { min-height: 28px; align-items: center; }
+    #channels-grid .seek-meta { min-height: 18px; line-height: 18px; white-space: nowrap; }
+    #channels-grid .seek-meta > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #channels-grid .seek-meta > span[data-slot="time-elapsed"],
+    #channels-grid .seek-meta > span[data-slot="time-dur"] { flex: 0 0 auto; }
+    #channels-grid .seek-meta > .seek-cd-pill { flex: 0 1 auto; min-width: 0; }
+    #channels-grid .progress-track { height: 10px; margin: 2px 0; }
+    #channels-grid .btn-grid-3 > button,
+    #channels-grid .seek-row > button {
+      min-height: 40px;
+      padding-left: 6px;
+      padding-right: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .kv-list { display: flex; flex-direction: column; gap: 7px; font-size: 0.8rem; min-width: 0; width: 100%; }
@@ -509,6 +573,40 @@
 
     .jump-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; align-items: center; margin-top: auto; }
     .jump-row input { width: 0; flex: 1 1 120px; min-width: 0; }
+    #channels-grid .jump-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 0;
+    }
+    #channels-grid .jump-row .jump-input {
+      grid-column: span 3;
+      width: 100%;
+    }
+    #channels-grid .jump-row > button,
+    #channels-grid .jump-row > a.btn {
+      width: 100%;
+      min-height: 40px;
+      padding-left: 6px;
+      padding-right: 6px;
+      font-size: 0.76rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #channels-grid .seek-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    #channels-grid .seek-row .seek-input {
+      grid-column: span 2;
+      width: 100%;
+    }
+    @media (max-width: 440px) {
+      #channels-grid .jump-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #channels-grid .jump-row .jump-input { grid-column: 1 / -1; }
+    }
     .seek-meta {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
       font-size: 0.72rem; color: var(--muted); font-family: var(--font-mono); margin-bottom: -4px;
@@ -1827,25 +1925,30 @@
 
       <section id="tab-channels" class="panel-section active">
         <div class="workspace-heading">
-          <div>
+          <div style="min-width:0;flex:1 1 auto">
             <div class="eyebrow">01 / CHANNEL OPERATIONS</div>
             <h2>Broadcast control</h2>
             <p>Monitor playback health, control streams, and manage channel sources.</p>
           </div>
+          <button type="button" class="btn-warn" id="admin-restart-btn" style="flex-shrink:0;white-space:nowrap" onclick="openRestartModal()" title="Restart Complete Application">🔁 Restart App</button>
         </div>
         <div class="bar">
           <form class="inline-form" onsubmit="addChannel(event)">
             <input id="add-cid" type="text" placeholder="Channel IDs, comma-separated" aria-label="Channel IDs, comma-separated" title="Enter one or more numeric channel IDs separated by commas" required style="flex:1 1 200px" />
             <button type="submit" class="btn-primary">➕ Add &amp; Start</button>
           </form>
+          <div class="search-field">
+            <span class="search-field-icon" aria-hidden="true">🔍</span>
+            <input id="ch-search" type="search" placeholder="Filter channels, ID, msg ID, or file..." aria-label="Filter channels" oninput="filterChannelsGrid()" />
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags">🛡 Seek Confirm: ON</button>
             <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
-              <button type="button" class="btn-success" onclick="allStreams('start_all')">▶ Start All</button>
-              <button type="button" class="btn-warn" onclick="allStreams('pause_all')">⏸ Pause All</button>
-              <button type="button" class="btn-success" onclick="allStreams('resume_all')">▶ Resume All</button>
-              <button type="button" onclick="allStreams('restart_all', true)">🔁 Restart All</button>
-              <button type="button" class="btn-danger" onclick="allStreams('stop_all', true)">🛑 Stop All</button>
+              <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)">▶ Start All</button>
+              <button type="button" class="btn-warn" onclick="allStreams('pause_all', false, this)">⏸ Pause All</button>
+              <button type="button" class="btn-success" onclick="allStreams('resume_all', false, this)">▶ Resume All</button>
+              <button type="button" onclick="allStreams('restart_all', true, this)">🔁 Restart All</button>
+              <button type="button" class="btn-danger" onclick="allStreams('stop_all', true, this)">🛑 Stop All</button>
             </div>
           </div>
         </div>
@@ -2005,13 +2108,21 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button type="button" id="log-mode-btn" onclick="toggleLogMode()">⚠️ Errors Only</button>
             <button type="button" id="log-auto-btn" onclick="toggleLogAuto()">⏱ Auto OFF</button>
-            <button type="button" onclick="loadLogs()">🔄 Refresh</button>
+            <button type="button" onclick="loadLogs(this)">🔄 Refresh</button>
+            <button type="button" onclick="copyVisibleLogs(this)">📋 Copy</button>
+            <button type="button" id="log-scroll-btn" onclick="jumpToLatestLog()" hidden>⬇ Jump to Latest</button>
             <a class="btn btn-success" href="/api/v1/admin/logs/download">📥 Download log.txt</a>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end">
             <span class="ch-sub" id="log-stats">—</span>
             <button type="button" onclick="changeLogPage(logPage + 1)">⬅️ Older</button>
             <button type="button" onclick="changeLogPage(Math.max(0, logPage - 1))">➡️ Newer</button>
+          </div>
+        </div>
+        <div class="bar" style="padding:8px 11px">
+          <div class="search-field" style="flex:1 1 100%">
+            <span class="search-field-icon" aria-hidden="true">🔍</span>
+            <input id="log-search" type="search" placeholder="Filter log lines..." aria-label="Filter log lines" oninput="renderLogLines()" />
           </div>
         </div>
         <pre id="log-box" class="log-box">Loading logs...</pre>
@@ -2337,6 +2448,52 @@
     </div>
   </div>
 
+  <div id="restart-modal" class="modal-backdrop" onclick="if(event.target===this)closeRestartModal()">
+    <div class="modal-card" style="max-width:480px" role="dialog" aria-modal="true" aria-labelledby="restart-modal-title">
+      <div class="modal-head">
+        <div style="min-width:0">
+          <div class="modal-title" id="restart-modal-title">🔁 Restart Application</div>
+          <div class="ch-sub" id="restart-modal-sub">Two-step Telegram verification required</div>
+        </div>
+        <button type="button" onclick="closeRestartModal()">✖ Close</button>
+      </div>
+
+      <div id="restart-step-1" style="display:flex;flex-direction:column;gap:12px">
+        <p class="ch-sub" style="margin:0;font-size:0.84rem;line-height:1.5;color:var(--text-soft)">
+          Clicking <b>Send Verification Codes</b> will send two 4-digit codes to the Owner's Telegram:
+        </p>
+        <div class="kv-list">
+          <div class="kv"><span class="kv-key">Part 1 &amp; 2</span><span class="kv-val">Main Bot &amp; Helper Bot (random order)</span></div>
+          <div class="kv"><span class="kv-key">Format</span><span class="kv-val">4 + 4 digits (8 digits total)</span></div>
+        </div>
+        <p class="ch-sub" style="margin:0;font-size:0.78rem">
+          All active streams, clients, queues, and the web server will stop and restart completely.
+        </p>
+        <div class="modal-actions" style="justify-content:flex-end">
+          <button type="button" class="btn-primary" id="restart-send-btn" onclick="requestRestartCodes(this)">📨 Send Verification Codes</button>
+        </div>
+      </div>
+
+      <div id="restart-step-2" style="display:none;flex-direction:column;gap:12px">
+        <p class="ch-sub" style="margin:0;font-size:0.84rem;line-height:1.5;color:var(--text-soft)">
+          Check your Main &amp; Helper bots on Telegram and enter <b>Part 1 (First 4 digits)</b> followed by <b>Part 2 (Last 4 digits)</b>:
+        </p>
+        <input id="restart-code-input" type="text" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="8-digit code (Part 1 + Part 2)" style="font-family:var(--font-mono);font-size:1.05rem;letter-spacing:0.18em;text-align:center" onkeydown="if(event.key==='Enter')confirmRestartCodes(document.getElementById('restart-confirm-btn'))" />
+        <div class="ch-sub" id="restart-status-msg" style="min-height:1.2em" aria-live="polite"></div>
+        <div class="modal-actions">
+          <button type="button" onclick="requestRestartCodes(this)">🔁 Resend</button>
+          <button type="button" class="btn-danger" id="restart-confirm-btn" onclick="confirmRestartCodes(this)">✅ Confirm &amp; Restart</button>
+        </div>
+      </div>
+
+      <div id="restart-step-3" style="display:none;flex-direction:column;gap:12px;align-items:center;text-align:center;padding:12px 4px">
+        <span class="spinner" style="width:28px;height:28px;border-width:3px"></span>
+        <div style="font-weight:700">Application Restarting…</div>
+        <div class="ch-sub" id="restart-reconnect-msg">Waiting for the server to come back online…</div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script src="/assets/common.js?v=__ASSET_VER__"></script>
@@ -2376,6 +2533,131 @@
     syncSeekConfirmBtn();
 
     TgUI.initTheme("theme-btn");
+
+    let restartChallengeId = "";
+    let restartExpiresAt = 0;
+    let restartCountdownTimer = null;
+
+    function openRestartModal() {
+      const modal = document.getElementById("restart-modal");
+      if (!modal) return;
+      restartChallengeId = "";
+      restartExpiresAt = 0;
+      if (restartCountdownTimer) { clearInterval(restartCountdownTimer); restartCountdownTimer = null; }
+      document.getElementById("restart-step-1").style.display = "flex";
+      document.getElementById("restart-step-2").style.display = "none";
+      document.getElementById("restart-step-3").style.display = "none";
+      const codeInput = document.getElementById("restart-code-input");
+      if (codeInput) codeInput.value = "";
+      const statusEl = document.getElementById("restart-status-msg");
+      if (statusEl) { statusEl.textContent = ""; statusEl.style.color = ""; }
+      modal.classList.add("open");
+    }
+
+    function closeRestartModal() {
+      const modal = document.getElementById("restart-modal");
+      if (modal) modal.classList.remove("open");
+      if (restartCountdownTimer) { clearInterval(restartCountdownTimer); restartCountdownTimer = null; }
+    }
+
+    function _updateRestartCountdown() {
+      const statusEl = document.getElementById("restart-status-msg");
+      if (!statusEl || !restartExpiresAt) return;
+      const rem = Math.max(0, Math.ceil((restartExpiresAt - Date.now()) / 1000));
+      if (rem <= 0) {
+        statusEl.textContent = "⏳ Verification code expired. Click Resend.";
+        statusEl.style.color = "var(--amber)";
+        if (restartCountdownTimer) { clearInterval(restartCountdownTimer); restartCountdownTimer = null; }
+        return;
+      }
+      const m = Math.floor(rem / 60);
+      const s = String(rem % 60).padStart(2, "0");
+      if (!statusEl.dataset.hasError) {
+        statusEl.textContent = `⏳ Codes sent to Owner on Telegram (${m}:${s} remaining)`;
+        statusEl.style.color = "";
+      }
+    }
+
+    async function requestRestartCodes(btn) {
+      const statusEl = document.getElementById("restart-status-msg");
+      const run = async () => {
+        const res = await api("/api/v1/admin/restart/request", { method: "POST" });
+        restartChallengeId = res.challenge_id || "";
+        restartExpiresAt = Date.now() + (Number(res.expires_in || 180) * 1000);
+        document.getElementById("restart-step-1").style.display = "none";
+        document.getElementById("restart-step-2").style.display = "flex";
+        document.getElementById("restart-step-3").style.display = "none";
+        if (statusEl) { delete statusEl.dataset.hasError; }
+        _updateRestartCountdown();
+        if (restartCountdownTimer) clearInterval(restartCountdownTimer);
+        restartCountdownTimer = setInterval(_updateRestartCountdown, 1000);
+        const inp = document.getElementById("restart-code-input");
+        if (inp) { inp.value = ""; inp.focus(); }
+        showToast("📨 4+4 verification codes sent to Owner on Telegram", "info");
+      };
+      try {
+        if (btn && typeof withBtnLoading === "function") await withBtnLoading(btn, run);
+        else await run();
+      } catch (e) {
+        showToast("❌ " + e.message, "error");
+      }
+    }
+
+    async function confirmRestartCodes(btn) {
+      const inp = document.getElementById("restart-code-input");
+      const statusEl = document.getElementById("restart-status-msg");
+      const code = (inp ? inp.value : "").replace(/[\s-]+/g, "");
+      if (!/^\d{8}$/.test(code)) {
+        if (statusEl) {
+          statusEl.dataset.hasError = "1";
+          statusEl.textContent = "Enter all 8 digits (Main Bot 4 digits + Helper Bot 4 digits).";
+          statusEl.style.color = "var(--danger)";
+        }
+        if (inp) inp.focus();
+        return;
+      }
+      const run = async () => {
+        await api("/api/v1/admin/restart/confirm", {
+          method: "POST",
+          body: JSON.stringify({ challenge_id: restartChallengeId, code }),
+        });
+        if (restartCountdownTimer) { clearInterval(restartCountdownTimer); restartCountdownTimer = null; }
+        document.getElementById("restart-step-1").style.display = "none";
+        document.getElementById("restart-step-2").style.display = "none";
+        document.getElementById("restart-step-3").style.display = "flex";
+        showToast("🔁 Application restarting…", "warning");
+        setTimeout(pollRestartReconnect, 2500);
+      };
+      try {
+        if (btn && typeof withBtnLoading === "function") await withBtnLoading(btn, run);
+        else await run();
+      } catch (e) {
+        if (statusEl) {
+          statusEl.dataset.hasError = "1";
+          statusEl.textContent = e.message;
+          statusEl.style.color = "var(--danger)";
+        }
+        showToast("❌ " + e.message, "error");
+      }
+    }
+
+    async function pollRestartReconnect(attempt = 0) {
+      const msgEl = document.getElementById("restart-reconnect-msg");
+      if (attempt > 30) {
+        if (msgEl) msgEl.textContent = "Restart is taking longer than expected. Reload the page manually.";
+        return;
+      }
+      try {
+        const res = await fetch("/api/v1/admin/overview", { credentials: "same-origin" });
+        if (res.ok) {
+          closeRestartModal();
+          showToast("✅ Application restarted successfully!", "success");
+          await refreshAll(false);
+          return;
+        }
+      } catch (_) {}
+      setTimeout(() => pollRestartReconnect(attempt + 1), 2000);
+    }
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
@@ -2691,7 +2973,8 @@
                 <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID..." />
                 <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">🎯 Jump</button>
                 <button type="button" onclick="openJumpBrowser(${ch.cid})" title="Browse Message IDs & Cover Preview">🎞 Browse</button>
-                <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true)">💥 Reset</button>
+                <a class="btn" href="/hls?play=${ch.cid}" target="_blank" title="Open Live Player">📺 Watch</a>
+                <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true, this)">💥 Reset</button>
                 <button type="button" class="btn-danger" onclick="removeChannel(${ch.cid})">🗑 Remove</button>
               </div>
             </article>
@@ -2716,12 +2999,15 @@
         const curMsg = ch.stream.msg_id ?? "—";
         const durStr = fmtDurSec((ch.stream && ch.stream.duration) || (ch.playback && ch.playback.duration_sec));
 
+        const chTitle = (ch.channel_name && String(ch.channel_name).trim()) ? String(ch.channel_name) : `Channel ${ch.cid}`;
+        const fileName = (ch.stream && ch.stream.file_name && String(ch.stream.file_name).trim()) ? String(ch.stream.file_name) : "—";
+        const hlsDisplay = hlsUrl || "—";
         const titleEl = card.querySelector('[data-slot="title"]');
         if (titleEl) {
-          titleEl.textContent = ch.channel_name;
-          titleEl.title = ch.channel_name;
+          titleEl.textContent = chTitle;
+          titleEl.title = chTitle;
         }
-        syncChannelAvatar(card.querySelector('[data-slot="avatar"]'), ch.cid, ch.channel_name, ch.logo_url);
+        syncChannelAvatar(card.querySelector('[data-slot="avatar"]'), ch.cid, chTitle, ch.logo_url);
         const subEl = card.querySelector('[data-slot="sub"]');
         if (subEl) subEl.textContent = `${ch.cid} • Worker #${ch.controller.client_index ?? "—"}`;
         const badgeEl = card.querySelector('[data-slot="badge"]');
@@ -2747,7 +3033,7 @@
         if (kvEl) {
           kvEl.innerHTML = `
             <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
-            <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(ch.stream.file_name)}" title="${esc(ch.stream.file_name)}">${esc(ch.stream.file_name)}</span></div>
+            <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(fileName)}" title="${esc(fileName)}">${esc(fileName)}</span></div>
             <div class="kv kv-ends"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
             <div class="kv"><span class="kv-key">Size</span><span class="kv-val">${esc(sizeStr)}</span></div>
             <div class="kv"><span class="kv-key">Speed</span><span class="kv-val">${esc(speedStr)}</span></div>
@@ -2756,7 +3042,7 @@
             <div class="kv kv-stack">
               <span class="kv-key">HLS Stream URL</span>
               <div class="kv-url-row">
-                <span class="kv-val" title="${esc(hlsUrl)}">${esc(hlsUrl)}</span>
+                <span class="kv-val" title="${esc(hlsDisplay)}">${esc(hlsDisplay)}</span>
                 <button type="button" class="mini-copy" data-copy="${esc(hlsUrl)}" onclick="copyText(this.dataset.copy, 'HLS URL')">Copy</button>
               </div>
             </div>
@@ -2811,22 +3097,35 @@
           actEl.dataset.state = actState;
           actEl.innerHTML = `
             ${ch.controller.running
-              ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true)">🛑 Stop</button>`
-              : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start')">▶ Start</button>`
+              ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true, this)">🛑 Stop</button>`
+              : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start', false, this)">▶ Start</button>`
             }
             ${ch.controller.paused
-              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume')">▶ Resume</button>`
-              : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause')">⏸ Pause</button>`
+              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">▶ Resume</button>`
+              : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause', false, this)">⏸ Pause</button>`
             }
-            <button type="button" onclick="streamAction(${ch.cid}, 'skip')">⏩ Skip</button>
-            <button type="button" onclick="streamAction(${ch.cid}, 'prev')">⏮ Prev</button>
-            <button type="button" onclick="streamAction(${ch.cid}, 'next')">⏭ Next</button>
-            <button type="button" onclick="streamAction(${ch.cid}, 'restart', true)">🔁 Restart</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'skip', false, this)">⏩ Skip</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'prev', false, this)">⏮ Prev</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'next', false, this)">⏭ Next</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'restart', true, this)">🔁 Restart</button>
           `;
         }
+        card.dataset.searchText = `${ch.channel_name || ""} ${ch.cid} ${curMsg} ${(ch.stream && ch.stream.file_name) || ""}`.toLowerCase();
       }
       fitChannelFilenames();
       updateSeekCooldownUI();
+      filterChannelsGrid();
+    }
+
+    function filterChannelsGrid() {
+      const inp = document.getElementById("ch-search");
+      const grid = document.getElementById("channels-grid");
+      if (!inp || !grid) return;
+      const q = inp.value.trim().toLowerCase();
+      for (const card of grid.querySelectorAll("article.card[data-cid]")) {
+        const hay = card.dataset.searchText || "";
+        card.hidden = Boolean(q && !hay.includes(q));
+      }
     }
 
     function setPlaylistChannelPickerOpen(open, focusSelected = false) {
@@ -3189,22 +3488,39 @@
         `;
     }
 
-    async function refreshChannelAccess() {
+    async function withBtnLoading(btn, fn) {
+      if (!btn || btn.disabled) return await fn();
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = "⏳ " + btn.textContent.trim();
       try {
-        const res = await api("/api/v1/admin/channel_access/refresh", { method: "POST" });
-        overviewData = res.overview;
-        renderOverview();
-        showToast("✅ Channel access check updated");
+        return await fn();
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+      }
+    }
+
+    async function refreshChannelAccess(btn = null) {
+      try {
+        await withBtnLoading(btn, async () => {
+          const res = await api("/api/v1/admin/channel_access/refresh", { method: "POST" });
+          overviewData = res.overview;
+          renderOverview();
+          showToast("✅ Channel access check updated");
+        });
       } catch (e) { showToast("❌ " + e.message); }
     }
 
-    async function allStreams(action, needConfirm = false) {
+    async function allStreams(action, needConfirm = false, btn = null) {
       if (needConfirm && !confirm(`Confirm ${action.replace('_', ' ')}?`)) return;
       try {
-        const res = await api(`/api/v1/admin/streams/${action}`, { method: "POST" });
-        overviewData = res.overview;
-        renderOverview();
-        showToast("✅ Action completed: " + action);
+        await withBtnLoading(btn, async () => {
+          const res = await api(`/api/v1/admin/streams/${action}`, { method: "POST" });
+          overviewData = res.overview;
+          renderOverview();
+          showToast("✅ Action completed: " + action);
+        });
       } catch (e) { showToast("❌ " + e.message); }
     }
 
@@ -3288,17 +3604,19 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
-    async function streamAction(cid, action, needConfirm = false) {
+    async function streamAction(cid, action, needConfirm = false, btn = null) {
       if (needConfirm && !confirm(`Confirm ${action.toUpperCase()} for channel ${cid}?`)) return;
       try {
-        const res = await api(`/api/v1/admin/channel/${cid}/stream/${action}`, { method: "POST" });
-        if (["next", "prev", "skip", "restart", "reset", "stop"].includes(action)) {
-          chSeekCooldownUntil.delete(String(cid));
-          chSeekOptimistic.delete(String(cid));
-        }
-        overviewData = res.overview;
-        renderOverview();
-        showToast(`✅ ${action} on ${cid}`);
+        await withBtnLoading(btn, async () => {
+          const res = await api(`/api/v1/admin/channel/${cid}/stream/${action}`, { method: "POST" });
+          if (["next", "prev", "skip", "restart", "reset", "stop"].includes(action)) {
+            chSeekCooldownUntil.delete(String(cid));
+            chSeekOptimistic.delete(String(cid));
+          }
+          overviewData = res.overview;
+          renderOverview();
+          showToast(`✅ ${action} on ${cid}`);
+        });
       } catch (e) { showToast("❌ " + e.message); }
     }
 
@@ -4272,13 +4590,57 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
-    async function loadLogs() {
+    let lastLogLines = [];
+    let logScrollPaused = false;
+
+    function renderLogLines() {
+      const box = document.getElementById("log-box");
+      if (!box) return;
+      const q = (document.getElementById("log-search")?.value || "").trim().toLowerCase();
+      const visible = q ? lastLogLines.filter(l => l.toLowerCase().includes(q)) : lastLogLines;
+      const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      box.textContent = visible.length ? visible.join("\n") : "No matching log lines.";
+      if (!logScrollPaused && nearBottom) {
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    function jumpToLatestLog() {
+      const box = document.getElementById("log-box");
+      const btn = document.getElementById("log-scroll-btn");
+      logScrollPaused = false;
+      if (box) box.scrollTop = box.scrollHeight;
+      if (btn) btn.hidden = true;
+    }
+
+    function copyVisibleLogs(btn = null) {
+      const box = document.getElementById("log-box");
+      if (!box || !box.textContent) return;
+      TgUI.copyText(box.textContent, { btn, label: "Visible logs" });
+    }
+
+    (function bindLogScrollWatcher() {
+      const box = document.getElementById("log-box");
+      const btn = document.getElementById("log-scroll-btn");
+      if (!box || box.dataset.scrollBound) return;
+      box.dataset.scrollBound = "1";
+      box.addEventListener("scroll", () => {
+        const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        logScrollPaused = !atBottom;
+        if (btn) btn.hidden = atBottom;
+      });
+    })();
+
+    async function loadLogs(btn = null) {
       try {
-        const data = await api(`/api/v1/admin/logs?mode=${logMode}&page=${logPage}&per_page=50`);
-        const suffix = data.truncated ? " (latest 1 MB)" : "";
-        document.getElementById("log-stats").textContent =
-          `${fmtBytes(data.size_bytes)}${suffix} • ${data.total_lines} lines • ${data.errors} err / ${data.warnings} warn • Page ${data.page + 1}/${data.total_pages}`;
-        document.getElementById("log-box").textContent = data.lines.length ? data.lines.join("\n") : "No matching log lines.";
+        await withBtnLoading(btn, async () => {
+          const data = await api(`/api/v1/admin/logs?mode=${logMode}&page=${logPage}&per_page=50`);
+          const suffix = data.truncated ? " (latest 1 MB)" : "";
+          document.getElementById("log-stats").textContent =
+            `${fmtBytes(data.size_bytes)}${suffix} • ${data.total_lines} lines • ${data.errors} err / ${data.warnings} warn • Page ${data.page + 1}/${data.total_pages}`;
+          lastLogLines = Array.isArray(data.lines) ? data.lines : [];
+          renderLogLines();
+        });
       } catch (e) { showToast("❌ " + e.message); }
     }
 

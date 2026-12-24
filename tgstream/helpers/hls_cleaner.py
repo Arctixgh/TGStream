@@ -608,12 +608,19 @@ class VideoSegmentJob:
 
         for proc_attr in ("_probe_proc", "_proc"):
             proc = getattr(self, proc_attr, None)
-            if proc and proc.returncode is None:
-                try:
-                    proc.kill()
-                    await asyncio.wait_for(proc.wait(), timeout=3)
-                except Exception:
-                    pass
+            if proc:
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                        await asyncio.wait_for(proc.wait(), timeout=3)
+                    except Exception:
+                        pass
+                transport = getattr(proc, "_transport", None)
+                if transport is not None:
+                    try:
+                        transport.close()
+                    except Exception:
+                        pass
                 setattr(self, proc_attr, None)
 
         self._slot_event.set()

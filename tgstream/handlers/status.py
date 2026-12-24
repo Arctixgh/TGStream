@@ -10,6 +10,7 @@ from pyrogram.handlers import MessageHandler
 from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from tgstream import StartTime, controller, handler_dict, timezone
+from tgstream.utils.filter_code import CustomFilters
 from tgstream.utils.pro import fmt_uptime
 from time import time
 from tgstream.config import Telegram
@@ -1599,7 +1600,7 @@ async def streams_cmd(_, message: Message):
         ))
 
     sender = getattr(message, "from_user", None) or getattr(message, "sender_chat", None)
-    is_owner = bool(sender and Telegram.OWNER_ID and sender.id == Telegram.OWNER_ID)
+    is_owner = CustomFilters.is_owner(sender.id if sender else None)
 
     dash_rows = [KV_ROW("🏠 Local Web UI", CODE(f"{local_base}/"))]
     if network_base:

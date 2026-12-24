@@ -27,6 +27,7 @@ from tgstream.content import (
 )
 from tgstream.utils.pro import new_task
 from tgstream.utils.button_build import ButtonBuilder
+from tgstream.utils.filter_code import CustomFilters
 from tgstream.utils.rich_styles import (
     B,
     CODE,
@@ -49,7 +50,7 @@ from tgstream.utils.rich_styles import (
 
 def get_user_role(user_id: Optional[int]) -> str:
     """Classify a Telegram user ID as 'owner', 'authorized', or 'guest'."""
-    if user_id and Telegram.OWNER_ID and user_id == Telegram.OWNER_ID:
+    if CustomFilters.is_owner(user_id):
         return "owner"
     if user_id and user_id in Telegram.AUTHORIZED_USERS:
         return "authorized"
@@ -303,6 +304,7 @@ def _build_help_main_rich(role: str = "guest"):
         rows.extend([
             KV_ROW("/addchannel", "Add, check & start a channel (Owner)"),
             KV_ROW("/removechannel", "Stop & remove a channel (Owner)"),
+            KV_ROW("/restart", "Restart the complete application (Admin)"),
         ])
     footer = FOOTER_OWNER_ACCESS if role == "owner" else FOOTER_AUTHORIZED_ACCESS
     return MESSAGE(
@@ -338,6 +340,7 @@ def _build_help_helper_rich(role: str = "guest"):
             KV_ROW("/speed", "Benchmark workers: /speed <cid> <mid> (Owner)"),
             KV_ROW("/log", "Inspect & export runtime log.txt (Owner)"),
             KV_ROW("/check", "Verify bots & workers in channels (Owner)"),
+            KV_ROW("/restart", "Restart the complete application (Admin)"),
         ])
     rows.extend([
         KV_ROW("/ask", "Name prompt utility"),

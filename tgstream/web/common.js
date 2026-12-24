@@ -338,10 +338,17 @@
     }
   }
 
+  let themeModeFilter = "all";
+
   function renderThemeMenuGroups(filterText = "") {
     const q = String(filterText || "").trim().toLowerCase();
     const curId = resolveThemeId(document.documentElement.getAttribute("data-theme"));
-    const match = (id, t) => !q || t.name.toLowerCase().includes(q) || id.toLowerCase().includes(q);
+    const matchMode = (t) =>
+      themeModeFilter === "all" ||
+      (themeModeFilter === "dark" && t.dark) ||
+      (themeModeFilter === "light" && !t.dark);
+    const match = (id, t) =>
+      matchMode(t) && (!q || t.name.toLowerCase().includes(q) || id.toLowerCase().includes(q));
     const groups = [
       ["dark_amoled", "1. Dark / AMOLED"],
       ["deep_dark", "2. Deep / Soft Dark"],
@@ -378,6 +385,14 @@
     if (body) body.innerHTML = renderThemeMenuGroups(val);
   }
 
+  function setThemeModeFilter(mode, btnEl) {
+    themeModeFilter = mode === "dark" || mode === "light" ? mode : "all";
+    const tabs = document.querySelectorAll("#tg-theme-mode-tabs .theme-mode-tab");
+    tabs.forEach((el) => el.classList.toggle("active", el === btnEl || el.dataset.mode === themeModeFilter));
+    const inp = document.getElementById("tg-theme-search");
+    filterThemes(inp ? inp.value : "");
+  }
+
   function ensureThemeMenu() {
     let menu = document.getElementById("tg-theme-menu");
     if (menu) return menu;
@@ -389,6 +404,11 @@
     menu.innerHTML = `
       <div class="theme-menu-head">
         <span>🎨 Themes (${Object.keys(THEMES).length})</span>
+      </div>
+      <div id="tg-theme-mode-tabs" class="theme-mode-tabs">
+        <button type="button" class="theme-mode-tab active" data-mode="all" onclick="TgUI.setThemeModeFilter('all', this)">All</button>
+        <button type="button" class="theme-mode-tab" data-mode="dark" onclick="TgUI.setThemeModeFilter('dark', this)">🌙 Dark</button>
+        <button type="button" class="theme-mode-tab" data-mode="light" onclick="TgUI.setThemeModeFilter('light', this)">☀️ Light</button>
       </div>
       <input type="search" id="tg-theme-search" class="theme-search" placeholder="Filter ${Object.keys(THEMES).length} themes..." oninput="TgUI.filterThemes(this.value)" />
       <div id="tg-theme-list" class="theme-list">${renderThemeMenuGroups("")}</div>
@@ -545,6 +565,7 @@
     initTheme,
     toggleTheme,
     filterThemes,
+    setThemeModeFilter,
     showToast,
     selectAllInput,
     legacyExecCopy,

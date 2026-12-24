@@ -174,10 +174,15 @@
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr));
+      grid-auto-rows: 1fr;
       gap: clamp(12px, 1.8vw, 18px); min-width: 0;
+    }
+    @media (max-width: 640px) {
+      .grid { grid-auto-rows: auto; }
     }
     .card {
       position: relative;
+      height: 100%;
       background: var(--surface);
       backdrop-filter: blur(var(--glass-blur));
       -webkit-backdrop-filter: blur(var(--glass-blur));
@@ -209,9 +214,9 @@
     .ch-avatar img {
       position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit;
     }
-    .ch-meta { min-width: 0; }
+    .ch-meta { min-width: 0; flex: 1 1 0%; }
     .ch-name { font-size: 1.02rem; font-weight: 800; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ch-id { font-size: 0.73rem; color: var(--muted); font-family: var(--font-mono); margin-top: 2px; }
+    .ch-id { font-size: 0.73rem; color: var(--muted); font-family: var(--font-mono); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     .now-playing {
       background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px;
@@ -225,14 +230,18 @@
     }
     .np-file {
       font-size: 0.84rem; font-family: var(--font-mono); margin-top: 6px;
-      color: var(--text); white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.38;
+      color: var(--text); line-height: 1.38;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; min-height: calc(0.84rem * 1.38 * 2);
+      overflow-wrap: anywhere; word-break: break-word;
     }
 
-    .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .progress-wrap { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
     .meta-row {
-      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px;
+      display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 4px 10px;
       font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums;
     }
+    .meta-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     .url-box {
       display: flex; align-items: center; gap: 6px;
@@ -299,7 +308,7 @@
           <span class="chip">Workers <b id="stat-workers">0</b></span>
           <span class="chip">Load <b id="stat-load">0</b></span>
         </div>
-        <button class="btn-sm" type="button" id="theme-btn" onclick="TgUI.toggleTheme()" title="Choose Theme (54 Presets)">☀️</button>
+        <button class="btn-sm" type="button" id="theme-btn" onclick="TgUI.toggleTheme()" title="Choose Theme (55 Presets)">☀️</button>
         <button class="btn-sm" type="button" onclick="fetchStreams(true)" title="Refresh Streams">🔄</button>
         <a class="btn btn-sm btn-primary" href="/admin">🔐 Admin</a>
         __ADMIN_TG_LINK__
@@ -337,6 +346,8 @@
         </div>
         <div class="player-actions">
           <select id="audio-track-select" class="audio-select" onchange="changeAudioTrack(this.value)" title="Select Audio Track"></select>
+          <button type="button" class="btn-sm" id="live-edge-btn" onclick="snapToLive()" title="Jump to Live Edge" style="display:none">🔴 Live</button>
+          <button type="button" class="btn-sm" id="pip-btn" onclick="togglePiP()" title="Picture in Picture" style="display:none">📺 PiP</button>
           <button type="button" class="btn-sm" onclick="copyActivePlayerUrl(this)">📋 Copy Stream</button>
           <a class="btn btn-sm" id="player-raw-link" href="#" target="_blank">📄 .m3u8</a>
           <button type="button" class="btn-sm btn-danger" onclick="closePlayer()">✖ Close</button>
@@ -454,6 +465,60 @@
       el.textContent = info.full !== "—" ? "🏁 " + info.full : "";
     }
 
+    function syncPlayUrlParam(cid) {
+      try {
+        const u = new URL(window.location.href);
+        if (cid !== null && cid !== undefined && cid !== "") u.searchParams.set("play", String(cid));
+        else u.searchParams.delete("play");
+        history.replaceState(null, "", u.pathname + u.search + u.hash);
+      } catch (_) {}
+    }
+
+    function snapToLive() {
+      const video = document.getElementById("video");
+      if (!video) return;
+      if (hlsInstance && typeof hlsInstance.liveSyncPosition === "number" && Number.isFinite(hlsInstance.liveSyncPosition)) {
+        video.currentTime = hlsInstance.liveSyncPosition;
+      } else if (video.seekable && video.seekable.length > 0) {
+        video.currentTime = video.seekable.end(video.seekable.length - 1);
+      }
+      video.play().catch(() => {});
+    }
+
+    async function togglePiP() {
+      const video = document.getElementById("video");
+      if (!video || !document.pictureInPictureEnabled) return;
+      try {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else {
+          await video.requestPictureInPicture();
+        }
+      } catch (_) {}
+    }
+
+    function restoreVideoPrefs(video) {
+      try {
+        const vol = localStorage.getItem("tgstream_hls_volume");
+        if (vol !== null && !Number.isNaN(Number(vol))) {
+          video.volume = Math.max(0, Math.min(1, Number(vol)));
+        }
+        const muted = localStorage.getItem("tgstream_hls_muted");
+        if (muted !== null) {
+          video.muted = muted === "1";
+        }
+      } catch (_) {}
+      if (!video.dataset.prefBound) {
+        video.dataset.prefBound = "1";
+        video.addEventListener("volumechange", () => {
+          try {
+            localStorage.setItem("tgstream_hls_volume", String(video.volume));
+            localStorage.setItem("tgstream_hls_muted", video.muted ? "1" : "0");
+          } catch (_) {}
+        });
+      }
+    }
+
     function playStream(cid) {
       const ch = lastChannels.find(c => String(c.cid) === String(cid));
       if (!ch) return;
@@ -462,14 +527,20 @@
       const { lanUrl } = getChannelUrls(ch);
       activePlayerUrl = lanUrl;
       activePlayerCid = ch.cid;
+      syncPlayUrlParam(ch.cid);
       updateActivePlayerEnds();
 
       const panel = document.getElementById("player-panel");
       const video = document.getElementById("video");
       const audioSel = document.getElementById("audio-track-select");
+      const liveBtn = document.getElementById("live-edge-btn");
+      const pipBtn = document.getElementById("pip-btn");
       audioSel.classList.remove("show");
       audioSel.innerHTML = "";
+      if (liveBtn) liveBtn.style.display = "inline-flex";
+      if (pipBtn) pipBtn.style.display = document.pictureInPictureEnabled ? "inline-flex" : "none";
       showPlayerError("");
+      restoreVideoPrefs(video);
 
       document.getElementById("player-title").textContent = name + " • " + url;
       document.getElementById("player-raw-link").href = url;
@@ -546,6 +617,11 @@
       video.load();
       activePlayerUrl = "";
       activePlayerCid = null;
+      syncPlayUrlParam(null);
+      const liveBtn = document.getElementById("live-edge-btn");
+      const pipBtn = document.getElementById("pip-btn");
+      if (liveBtn) liveBtn.style.display = "none";
+      if (pipBtn) pipBtn.style.display = "none";
       const endsEl = document.getElementById("player-ends");
       if (endsEl) endsEl.textContent = "";
       panel.classList.remove("active");
@@ -677,7 +753,46 @@
         return;
       }
       renderGrid();
+      if (!activePlayerCid) {
+        try {
+          const reqCid = new URLSearchParams(window.location.search).get("play");
+          if (reqCid) {
+            const match = lastChannels.find(c => String(c.cid) === String(reqCid) && c.hls_ready);
+            if (match) playStream(match.cid);
+          }
+        } catch (_) {}
+      }
     }
+
+    document.addEventListener("keydown", (e) => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable)) {
+        if (e.key === "Escape" && e.target) e.target.blur();
+        return;
+      }
+      const copyModal = document.getElementById("copy-modal");
+      if (e.key === "Escape") {
+        if (copyModal && copyModal.classList.contains("open")) {
+          closeCopyModal();
+        } else if (activePlayerCid !== null) {
+          closePlayer();
+        }
+        return;
+      }
+      if (activePlayerCid === null) return;
+      const video = document.getElementById("video");
+      if (!video) return;
+      if (e.key === " " || e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (video.paused) video.play().catch(() => {});
+        else video.pause();
+      } else if (e.key.toLowerCase() === "m") {
+        video.muted = !video.muted;
+      } else if (e.key.toLowerCase() === "f") {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else if (video.requestFullscreen) video.requestFullscreen().catch(() => {});
+      }
+    });
 
     async function fetchStreams(force = false) {
       try {

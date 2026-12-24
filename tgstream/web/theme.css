@@ -285,6 +285,27 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--border);
   color: var(--text);
 }
+.theme-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  flex-shrink: 0;
+}
+.theme-mode-tab {
+  padding: 5px 8px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+.theme-mode-tab.active {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-color: var(--accent);
+}
 .theme-list {
   overflow-y: auto;
   flex: 1 1 auto;

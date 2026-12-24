@@ -151,6 +151,8 @@ ALERT_TITLES = {
     "stream_paused": ALERT_CHANNEL_STREAM_PAUSED,
     "stream_resumed": ALERT_CHANNEL_STREAM_RESUMED,
     "stream_restarted": "Channel Restarted",
+    "app_restart_initiated": "Application Restart Initiated",
+    "app_restarted": "Application Restarted",
     "stream_hard_reset": "Channel Hard Reset",
     "stream_skipped": "Stream Skipped",
     "next_track": "Next Track",
@@ -216,6 +218,7 @@ MAIN_COMMANDS = {
     "check": "Verify bots & workers in channels",
     "addchannel": "Add & start a channel (Owner)",
     "removechannel": "Stop & remove a channel (Owner)",
+    "restart": "Restart the entire application (Admin)",
 }
 
 HELPER_COMMANDS = {
@@ -228,6 +231,7 @@ HELPER_COMMANDS = {
     "load": "Worker client load dashboard",
     "speed": "Benchmark worker download speed",
     "log": "Inspect runtime logs",
+    "restart": "Restart the entire application (Admin)",
 }
 
 # Shared UI titles, messages, labels, and toasts

@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import signal
 import pyrogram.utils
 from traceback import format_exc
@@ -25,6 +26,12 @@ from tgstream.helpers.web_server import start_web_server, stop_web_server
 from tgstream.helpers.command_handlers import add_handlers, register_bot_commands
 from tgstream.helpers.alerts import send_log_alert
 from tgstream.helpers.bootup import send_bootup_notification
+from tgstream.helpers.restart import (
+    complete_pending_restart,
+    get_shutdown_event,
+    is_restart_requested,
+    relaunch_process,
+)
 from tgstream.helpers.channel_setup import close_all_user_sessions
 from tgstream.helpers.seek_preview import (
     clear_seek_preview_cache,
@@ -84,8 +91,23 @@ async def start_services() -> None:
 
         await controller.start()
         await send_bootup_notification()
+        await complete_pending_restart()
 
-        await idle()
+        idle_task = asyncio.create_task(idle(), name="pyrogram_idle")
+        shutdown_task = asyncio.create_task(
+            get_shutdown_event().wait(),
+            name="app_shutdown_wait",
+        )
+        _, pending = await asyncio.wait(
+            {idle_task, shutdown_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+            try:
+                await task
+            except BaseException:
+                pass
 
     except Exception:
         err_trace = format_exc()
@@ -193,4 +215,11 @@ if __name__ == "__main__":
 
     finally:
         loop.run_until_complete(stop_services())
+        try:
+            loop.run_until_complete(asyncio.sleep(0))
+        except Exception:
+            pass
+        gc.collect()
         loop.close()
+        if is_restart_requested():
+            relaunch_process()

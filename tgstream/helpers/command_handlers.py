@@ -54,6 +54,7 @@ from tgstream.handlers.load import (
     toggle_auto_update,
     close_load_handler,
 )
+from tgstream.handlers.restart import restart_cmd, restart_callback
 
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.config import Telegram
@@ -125,6 +126,7 @@ class BotCommands:
     AskCommand = "ask"
     UploadCommand = "upload"
     ConfirmCommand = "confirm"
+    RestartCommand = "restart"
 
 
 def add_handlers():
@@ -153,6 +155,7 @@ def add_handlers():
         "addchannel_main": (main, addchannel_cmd, BotCommands.AddChannelCommand, CustomFilters.owner),
         "removechannel_main": (main, removechannel_cmd, BotCommands.RemoveChannelCommand, CustomFilters.owner),
         "check_main": (main, check_cmd, BotCommands.CheckCommand, CustomFilters.authorized),
+        "restart_main": (main, restart_cmd, BotCommands.RestartCommand, CustomFilters.owner),
 
         # ── Helper Bot (Worker & System Diagnostics) ─
         "start_helper": (helper, start_handler_helper, BotCommands.StartCommand, filters.private),
@@ -164,6 +167,7 @@ def add_handlers():
         "ask": (helper, name_handler, BotCommands.AskCommand, CustomFilters.authorized),
         "upload": (helper, upload_handler, BotCommands.UploadCommand, CustomFilters.authorized),
         "confirm": (helper, confirm_handler, BotCommands.ConfirmCommand, CustomFilters.authorized),
+        "restart_helper": (helper, restart_cmd, BotCommands.RestartCommand, CustomFilters.owner),
     }
 
     for client in (main, helper):
@@ -193,6 +197,7 @@ def add_handlers():
         "status_main_cb": (main, r"^status_", status_callback, CustomFilters.authorized),
         "control_main_cb": (main, r"^remote_|^confirm_", control_callback, CustomFilters.authorized),
         "check_main_cb": (main, r"^check_cb:", check_callback, CustomFilters.authorized),
+        "restart_main_cb": (main, r"^restart\|", restart_callback, None),
 
         # ── Helper Bot Callbacks ─────────────────
         "help_helper_cb": (helper, r"^(help|help_back)$", help_callback, None),
@@ -201,6 +206,7 @@ def add_handlers():
         "close_load_cb": (helper, r"^close_load$", close_load_handler, CustomFilters.owner),
         "log_cb": (helper, r"^log_cb:", log_callback, CustomFilters.owner),
         "check_helper_cb": (helper, r"^check_cb:", check_callback, CustomFilters.owner),
+        "restart_helper_cb": (helper, r"^restart\|", restart_callback, None),
     }
 
     for client, pattern, handler_func, custom_filter in callback_handlers.values():
@@ -245,6 +251,7 @@ async def register_bot_commands() -> None:
     owner_main_menu = authorized_main_menu + [
         types.BotCommand("addchannel", MAIN_COMMANDS["addchannel"]),
         types.BotCommand("removechannel", MAIN_COMMANDS["removechannel"]),
+        types.BotCommand("restart", MAIN_COMMANDS["restart"]),
     ]
 
     public_helper_menu = [
@@ -263,6 +270,7 @@ async def register_bot_commands() -> None:
         types.BotCommand("load", HELPER_COMMANDS["load"]),
         types.BotCommand("speed", HELPER_COMMANDS["speed"]),
         types.BotCommand("log", HELPER_COMMANDS["log"]),
+        types.BotCommand("restart", HELPER_COMMANDS["restart"]),
     ]
 
     try:
@@ -284,7 +292,7 @@ async def register_bot_commands() -> None:
             chat_ids.add(Telegram.OWNER_ID)
 
         for chat_id in chat_ids:
-            is_owner = chat_id == Telegram.OWNER_ID
+            is_owner = CustomFilters.is_owner(chat_id)
             try:
                 if main:
                     await main.set_bot_commands(

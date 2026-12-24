@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v4.3.1-0ea5e9?style=for-the-badge" alt="Version v4.3.1" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.0.0-0ea5e9?style=for-the-badge" alt="Version v5.0.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -22,7 +22,7 @@
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (Telegram thumbnails first, generated 5-second frames when missing), playback duration probing for document videos, action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
 - **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 55-theme picker (**18 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **TGStream Brand** in graphite, amber, and cyan), automatic LAN or configured `BASE_URL` banner, and mobile-safe clipboard fallback.
-- **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels** (comma-separated channel add, CSS grid responsive layout, and channel-aware bulk controls), **Playlists** (contextual empty state when no channels are configured), **Workers & Access Matrix**, **Live Logs**, and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion); enhanced with state-aware status borders (`live` emerald, `buffering` cyan, `paused` amber, `idle` dim), toast notification alerts (`success`, `error`, `info`, `warning`), global keyboard shortcuts (`r` to refresh, `c` / `s` / `w` / `l` for tabs, `Escape` for modals), and owner shortcuts displaying the owner's first name and link to their Telegram username.
+- **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels** (comma-separated channel add, live channel search filter, uniform CSS grid card alignment, channel-aware bulk controls, and **🔁 Restart App** with 2-step randomized 4+4 Telegram bot verification sent to `OWNER_ID`), **Playlists** (contextual empty state when no channels are configured), **Workers & Access Matrix**, **Live Logs** (search filter, copy, & download), and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion); enhanced with state-aware status borders (`live` emerald, `buffering` cyan, `paused` amber, `idle` dim), toast notification alerts (`success`, `error`, `info`, `warning`), global keyboard shortcuts (`r` to refresh, `c` / `s` / `w` / `l` for tabs, `Escape` for modals), and owner shortcuts displaying the owner's first name and link to their Telegram username.
 - **📐 Responsive Channel Cards** — Channel card rows resize independently when breakdowns are opened or closed, preventing empty vertical gaps; Size, Speed, Ends, and Bot Access remain readable, while long filenames use a middle ellipsis.
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, displays channel names with CID fallbacks and truncates long names in runtime logs, and truncates `log.txt` cleanly on every app startup.
 
@@ -182,6 +182,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/seek` | — | Authorized | Seek active track (`/seek [channel_id] <05:30 \| 1:10:00 \| 1:2:3 \| 90s \| 2m \| 1.5h \| +30s \| -30s \| 50%>`) |
 | `/addchannel` | — | Owner | Dynamically add, check & start a channel in one live-edited message (`/addchannel <channel_id>`) |
 | `/removechannel` | — | Owner | Stop & remove a persisted channel (`/removechannel <channel_id>`) |
+| `/restart` | — | Owner | Confirmed full-process application restart with `.restartmessage` status update on recovery |
 | `/check` | — | Authorized | Check if Main, Helper & Worker bots are present in channel(s) (`/check [channel_id]`) |
 
 ### Helper Bot (Workers, Diagnostics & Logs)
@@ -193,6 +194,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/load` | Owner | Worker client load & DC dashboard with 3s auto-refresh |
 | `/speed` | Owner | Benchmark worker download speeds (`/speed <cid> <msg_id>`) |
 | `/log` | Owner | Paginated RichText log viewer with `Errors Only`, 3s live auto-refresh, and `Send File` (`log.txt`) |
+| `/restart` | Owner | Confirmed full-process application restart with `.restartmessage` status update on recovery |
 | `/check` | Owner | Verify Main, Helper & Worker membership across channels (`/check [channel_id]`) |
 | `/ask` | Authorized | Interactive name prompt utility |
 | `/upload` | Authorized | Interactive document upload utility |
@@ -242,7 +244,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 130 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks and preview-transfer load accounting, `/check` & `/addchannel` commands, role-based `/start` & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 145 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks and preview-transfer load accounting, `/check`, `/addchannel`, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -254,7 +256,7 @@ Includes 130 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v4.3.1), loop & controller init
+│   ├── __init__.py                 # Version metadata (v5.0.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image
@@ -276,6 +278,7 @@ TgStream3.0Code/
 │   │   ├── jump_picker.py          # Interactive Jump To picker, ranges & track preview
 │   │   ├── seek_handlers.py        # /seek, /seekpreview & interactive seek prompts
 │   │   ├── log_viewer.py           # /log viewer & live refresh callbacks
+│   │   ├── restart.py              # /restart confirmation & full-process restart handler
 │   │   └── channel_check.py        # /addchannel, /removechannel & /check inspector
 │   ├── helpers/
 │   │   ├── admin_web.py            # Session-authenticated /admin API, Jump preview/thumb, auth rate limit & setup routes
@@ -289,6 +292,7 @@ TgStream3.0Code/
 │   │   ├── hls_session.py          # Sliding-window m3u8 publisher, PTS continuity & cleanup
 │   │   ├── playlist_manager.py     # Channel scanner, alerts & playlist/channels JSON persistence
 │   │   ├── playlist_player.py      # Always-loop track cursor & navigation
+│   │   ├── restart.py              # .restartmessage persistence, process relaunch & startup verification
 │   │   ├── stream_controller.py    # Pre-buffering, job lifecycle, ETA & channel controls
 │   │   ├── tgstream_client.py      # Main, Helper, worker pool & channel membership checker
 │   │   └── web_server.py           # FastAPI server, root `/` & `/hls` UI, LAN/public URLs & segments
@@ -317,6 +321,7 @@ TgStream3.0Code/
 │   ├── test_logger.py
 │   ├── test_playback_eta.py
 │   ├── test_playlist.py
+│   ├── test_restart.py
 │   ├── test_rich_styles.py
 │   ├── test_speed_test.py
 │   ├── test_start_roles.py

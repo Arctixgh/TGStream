@@ -539,6 +539,14 @@ td {
     gap: 5px;
   }
 
+  #tab-channels .workspace-heading {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
   .stats-grid {
     gap: 8px;
   }

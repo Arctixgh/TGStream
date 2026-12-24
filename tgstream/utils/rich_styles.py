@@ -362,6 +362,26 @@ async def edit_rich(message, content, reply_markup=object):
         return None
 
 
+async def edit_rich_by_id(client, chat_id, message_id, content, reply_markup=object):
+    """Edit a message by chat_id and message_id with an InputRichMessage (or plain HTML)."""
+    try:
+        if isinstance(content, types.InputRichMessage):
+            return await client.edit_message_text(
+                chat_id,
+                message_id,
+                rich_text=content,
+                reply_markup=reply_markup,
+            )
+        return await client.edit_message_text(
+            chat_id,
+            message_id,
+            content,
+            reply_markup=reply_markup,
+        )
+    except MessageNotModified:
+        return None
+
+
 async def send_rich(client, chat_id, content, reply_markup=None):
     """Send an InputRichMessage (or plain HTML string) via client."""
     if isinstance(content, types.InputRichMessage):

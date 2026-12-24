@@ -43,6 +43,10 @@ ACTIVE_PORT: int = Telegram.PORT
 web_server_ready = asyncio.Event()
 _media_sources: Dict[str, Any] = {}
 
+
+def is_web_server_running() -> bool:
+    return bool(_server is not None and getattr(_server, "started", False))
+
 _RANGE_RE = re.compile(r"bytes=(\d+)-(\d*)")
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 _ASSET_MIME = {
@@ -240,12 +244,10 @@ async def internal_media_stream(job_id: str, request: Request):
         try:
             async for chunk in raw_gen:
                 if source.stopped:
-                    await asyncio.sleep(0.3)
                     return
                 if not getattr(source, "_probing", False):
                     await source.wait_buffer_slot()
                 if source.stopped:
-                    await asyncio.sleep(0.3)
                     return
                 n = len(chunk)
                 req_sent += n
@@ -257,6 +259,8 @@ async def internal_media_stream(job_id: str, request: Request):
                 )
                 yield chunk
         except asyncio.CancelledError:
+            if _server is None or _server.should_exit or source.stopped:
+                return
             raise
         finally:
             try:
@@ -573,26 +577,34 @@ async def start_web_server():
 
 async def stop_web_server():
     global _server, _server_task
+    import logging
+
     srv = _server
     task = _server_task
     if srv:
         LOGGER.info(LOG_MESSAGES["web_server_stopping"])
+        uvicorn_err_logger = logging.getLogger("uvicorn.error")
+        prev_level = uvicorn_err_logger.level
+        uvicorn_err_logger.setLevel(logging.CRITICAL)
         srv.should_exit = True
-        if task and not task.done():
-            try:
-                await asyncio.wait_for(task, timeout=3)
-            except asyncio.TimeoutError:
-                srv.force_exit = True
-                task.cancel()
+        try:
+            if task and not task.done():
                 try:
-                    await asyncio.wait_for(task, timeout=1)
-                except BaseException:
-                    pass
-                LOGGER.warning(LOG_MESSAGES["web_server_shutdown_timeout"])
-        elif srv.started:
-            try:
-                await asyncio.wait_for(srv.shutdown(), timeout=2)
-            except asyncio.TimeoutError:
-                LOGGER.warning("Web server shutdown timed out.")
+                    await asyncio.wait_for(task, timeout=3)
+                except asyncio.TimeoutError:
+                    srv.force_exit = True
+                    task.cancel()
+                    try:
+                        await asyncio.wait_for(task, timeout=1)
+                    except BaseException:
+                        pass
+                    LOGGER.warning(LOG_MESSAGES["web_server_shutdown_timeout"])
+            elif srv.started:
+                try:
+                    await asyncio.wait_for(srv.shutdown(), timeout=2)
+                except asyncio.TimeoutError:
+                    LOGGER.warning("Web server shutdown timed out.")
+        finally:
+            uvicorn_err_logger.setLevel(prev_level)
     _server = None
     _server_task = None

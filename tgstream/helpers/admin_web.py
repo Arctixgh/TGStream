@@ -19,6 +19,15 @@ from tgstream.helpers.seek_preview import (
     extract_seek_preview,
     probe_video_metadata,
 )
+from tgstream.helpers.restart import (
+    WEB_RESTART_TTL_SEC,
+    create_web_restart_challenge,
+    initiate_web_restart,
+    invalidate_web_restart_challenge,
+    is_restart_in_progress,
+    send_web_restart_codes,
+    verify_web_restart_challenge,
+)
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES, ERROR_MESSAGES
@@ -44,6 +53,11 @@ _MAX_LOG_READ_BYTES = 1024 * 1024
 _login_failures: Dict[str, List[float]] = {}
 _login_locked_until: Dict[str, float] = {}
 _admin_session_cookie = APIKeyCookie(name="tgstream_admin", auto_error=False)
+
+
+class RestartConfirmPayload(BaseModel):
+    challenge_id: str
+    code: str
 
 
 class LoginPayload(BaseModel):
@@ -1321,6 +1335,40 @@ async def admin_user_session_add_workers(
         **outcome,
         "overview": _build_overview(),
     })
+
+
+@admin_router.post("/restart/request")
+async def admin_restart_request(_: str = Depends(require_admin)):
+    if is_restart_in_progress():
+        raise HTTPException(status_code=409, detail="Application restart is already in progress.")
+    challenge_id, first_code, second_code, first_bot = create_web_restart_challenge()
+    try:
+        await send_web_restart_codes(first_code, second_code, first_bot=first_bot)
+    except Exception as exc:
+        invalidate_web_restart_challenge(challenge_id)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "ok": True,
+        "challenge_id": challenge_id,
+        "expires_in": WEB_RESTART_TTL_SEC,
+    }
+
+
+@admin_router.post("/restart/confirm")
+async def admin_restart_confirm(
+    payload: RestartConfirmPayload,
+    _: str = Depends(require_admin),
+):
+    if is_restart_in_progress():
+        raise HTTPException(status_code=409, detail="Application restart is already in progress.")
+    ok, reason = verify_web_restart_challenge(payload.challenge_id, payload.code)
+    if not ok:
+        raise HTTPException(status_code=403, detail=reason)
+    try:
+        await initiate_web_restart()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True, "restarting": True}
 
 
 @admin_router.get("/logs/download")
