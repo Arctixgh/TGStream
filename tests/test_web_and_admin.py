@@ -389,7 +389,7 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
             self.assertIn("overflow-wrap: anywhere;", console_html)
             self.assertIn('class="stat-card mobile-only-stat"', console_html)
             self.assertIn('id="st-channels"', console_html)
-            self.assertIn('document.getElementById("st-channels").textContent = String(chList.length)', console_html)
+            self.assertIn('document.getElementById("st-channels").textContent =', console_html)
             self.assertNotIn('id="workers-body"', console_html)
             for image in ("main_bot.jpg", "helper_bot.jpg", "worker_bot.jpg"):
                 self.assertIn(f"/assets/{image}?v=", console_html)

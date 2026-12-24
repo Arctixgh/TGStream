@@ -8,9 +8,9 @@
   <script>
     (() => {
       try {
+        const r = document.documentElement;
         const b = JSON.parse(localStorage.getItem("tgstream_theme_boot") || "null");
         if (b && b.id) {
-          const r = document.documentElement;
           r.setAttribute("data-theme", b.id);
           if (b.cls) r.classList.add(b.cls);
           if (b.scheme) r.style.colorScheme = b.scheme;
@@ -20,6 +20,10 @@
           if (b.primary) r.style.setProperty("--emerald", b.primary);
           if (b.accent) r.style.setProperty("--cyan", b.accent);
         }
+        const h = (location.hash || "").replace(/^#/, "").toLowerCase();
+        const s = (sessionStorage.getItem("tgstream.adminTab") || "").toLowerCase();
+        const t = /^(channels|playlists|workers|logs|setup)$/.test(h) ? h : (/^(channels|playlists|workers|logs|setup)$/.test(s) ? s : "");
+        if (t && t !== "channels") r.setAttribute("data-boot-tab", t);
       } catch (_) {}
     })();
   </script>
@@ -240,6 +244,28 @@
       flex-direction: column;
       gap: 14px;
     }
+    html[data-boot-tab]:not([data-boot-tab="channels"]) #tab-channels { display: none !important; }
+    html[data-boot-tab]:not([data-boot-tab="channels"]) .tab-btn[data-tab="channels"] {
+      border-color: transparent;
+      background: transparent;
+      color: var(--text-soft);
+    }
+    html[data-boot-tab="playlists"] .tab-btn[data-tab="playlists"],
+    html[data-boot-tab="workers"] .tab-btn[data-tab="workers"],
+    html[data-boot-tab="logs"] .tab-btn[data-tab="logs"],
+    html[data-boot-tab="setup"] .tab-btn[data-tab="setup"] {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+    html[data-boot-tab="playlists"] #tab-playlists,
+    html[data-boot-tab="workers"] #tab-workers,
+    html[data-boot-tab="logs"] #tab-logs,
+    html[data-boot-tab="setup"] #tab-setup {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
     .panel-section > .bar,
     .pl-shell > .bar { margin-bottom: 0; }
     .setup-shell > .card,
@@ -262,6 +288,8 @@
       min-width: 0;
       flex: 1 1 240px;
     }
+    .search-field[hidden],
+    #seek-confirm-btn[hidden] { display: none !important; }
     .search-field-icon {
       position: absolute;
       left: 11px;
@@ -722,7 +750,7 @@
       color: var(--emerald);
       font-size: 1rem;
     }
-    .worker-summary-copy { min-width: 0; }
+    .worker-summary-copy { min-width: 0; flex: 1 1 auto; text-align: center; }
     .worker-summary-label {
       color: var(--muted);
       font-size: 0.66rem;
@@ -913,6 +941,8 @@
       min-width: 0;
     }
     .access-channel-mark {
+      position: relative;
+      overflow: hidden;
       display: grid;
       place-items: center;
       width: 42px;
@@ -922,8 +952,47 @@
       border-radius: 13px;
       background: var(--accent-soft);
       color: var(--emerald);
-      font-size: 1.05rem;
+      font-size: 0.95rem;
+      font-weight: 800;
     }
+    .access-channel-mark img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      border-radius: inherit;
+    }
+    .access-details {
+      margin-top: 12px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: var(--surface-2);
+      padding: 8px 10px;
+    }
+    .access-details-sum {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--text-soft);
+      user-select: none;
+    }
+    .access-details-sum::-webkit-details-marker { display: none; }
+    .access-details-sum-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .access-details-arrow {
+      display: inline-block;
+      font-size: 0.72rem;
+      color: var(--muted);
+      transition: transform 0.16s ease;
+    }
+    .access-details[open] .access-details-arrow { transform: rotate(90deg); color: var(--emerald); }
+    .access-details .access-members { margin-top: 10px; }
     .access-channel-copy { min-width: 0; flex: 1 1 0%; }
     .access-channel-title {
       overflow: hidden;
@@ -1106,7 +1175,8 @@
       .workers-toolbar { align-items: stretch; flex-direction: column; }
       .workers-toolbar .btn-primary { width: 100%; }
       .worker-summary-grid { gap: 7px; }
-      .worker-summary-card { align-items: flex-start; flex-direction: column; gap: 8px; padding: 10px; }
+      .worker-summary-card { align-items: center; flex-direction: column; gap: 8px; padding: 10px; text-align: center; }
+      .worker-summary-copy { width: 100%; text-align: center; }
       .worker-summary-icon { width: 32px; height: 32px; flex-basis: 32px; border-radius: 10px; }
       .worker-summary-value { font-size: 1rem; }
       .worker-section-heading { align-items: flex-start; flex-direction: column; }
@@ -1937,12 +2007,12 @@
             <input id="add-cid" type="text" placeholder="Channel IDs, comma-separated" aria-label="Channel IDs, comma-separated" title="Enter one or more numeric channel IDs separated by commas" required style="flex:1 1 200px" />
             <button type="submit" class="btn-primary">➕ Add &amp; Start</button>
           </form>
-          <div class="search-field">
+          <div class="search-field" id="ch-search-wrap" hidden>
             <span class="search-field-icon" aria-hidden="true">🔍</span>
             <input id="ch-search" type="search" placeholder="Filter channels, ID, msg ID, or file..." aria-label="Filter channels" oninput="filterChannelsGrid()" />
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags">🛡 Seek Confirm: ON</button>
+            <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags" hidden>🛡 Seek Confirm: ON</button>
             <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
               <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)">▶ Start All</button>
               <button type="button" class="btn-warn" onclick="allStreams('pause_all', false, this)">⏸ Pause All</button>
@@ -2695,12 +2765,20 @@
       location.replace("/admin");
     }
 
+    const VALID_TABS = new Set(["channels", "playlists", "workers", "logs", "setup"]);
+
     function switchTab(tab, btn) {
+      if (!VALID_TABS.has(tab)) tab = "channels";
       activeTab = tab;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
       document.querySelectorAll(".panel-section").forEach(s => s.classList.remove("active"));
-      if (btn) btn.classList.add("active");
-      document.getElementById("tab-" + tab).classList.add("active");
+      const targetBtn = btn || document.querySelector(`.tab-btn[data-tab="${tab}"]`);
+      if (targetBtn) targetBtn.classList.add("active");
+      document.getElementById("tab-" + tab)?.classList.add("active");
+      try { sessionStorage.setItem("tgstream.adminTab", tab); } catch (_) {}
+      if (location.hash !== "#" + tab) {
+        try { history.replaceState(null, "", "#" + tab); } catch (_) {}
+      }
       if (tab === "playlists") loadPlaylistItems(0);
       if (tab === "logs") loadLogs();
       if (tab === "setup") loadSetupState();
@@ -2727,7 +2805,9 @@
       document.getElementById("st-main").textContent = "@" + sys.main_bot;
       document.getElementById("st-helper").textContent = "@" + sys.helper_bot;
       document.getElementById("st-workers").textContent = `${sys.worker_count} workers / ${sys.total_load} active`;
-      document.getElementById("st-channels").textContent = String(chList.length);
+      document.getElementById("st-channels").textContent = chList.length === 0
+        ? "No channels"
+        : `${chList.length} ${chList.length === 1 ? "channel" : "channels"}`;
       document.getElementById("st-net").textContent = (sys.network_base || sys.local_base) + "/";
       document.getElementById("st-uptime").textContent = fmtDuration(sys.uptime_sec);
 
@@ -2735,6 +2815,10 @@
       if (cntCh) cntCh.textContent = String(chList.length);
       const bulkActions = document.getElementById("channel-bulk-actions");
       if (bulkActions) bulkActions.hidden = chList.length === 0;
+      const seekConfirmBtn = document.getElementById("seek-confirm-btn");
+      if (seekConfirmBtn) seekConfirmBtn.hidden = chList.length === 0;
+      const chSearchWrap = document.getElementById("ch-search-wrap");
+      if (chSearchWrap) chSearchWrap.hidden = chList.length === 0;
       const cntWk = document.getElementById("nav-cnt-workers");
       if (cntWk) cntWk.textContent = String(sys.worker_count ?? 0);
       const railLoad = document.getElementById("rail-load");
@@ -3417,6 +3501,12 @@
         `;
     }
 
+    const accessDetailsOpen = new Map();
+
+    function setAccessDetailsState(cid, isOpen) {
+      accessDetailsOpen.set(String(cid), Boolean(isOpen));
+    }
+
     function renderAccessMatrix(channels) {
       const box = document.getElementById("access-grid");
       if (!box) return;
@@ -3426,7 +3516,7 @@
             if (!mem) {
               return `
                 <article class="access-unchecked">
-                  <span class="access-empty-icon" aria-hidden="true">◷</span>
+                  <span class="access-channel-mark" data-access-avatar="${esc(ch.cid)}" aria-hidden="true"></span>
                   <div>
                     <strong>${esc(ch.channel_name)}</strong>
                     <p>Access has not been checked yet. Use Re-check Channel Access to verify this channel.</p>
@@ -3439,6 +3529,7 @@
             const missingCount = Array.isArray(mem.missing) ? mem.missing.length : 0;
             const state = missingCount ? "missing" : "ready";
             const coverage = totalWorkers ? Math.min(100, Math.round(readyWorkers / totalWorkers * 100)) : 0;
+            const isOpen = accessDetailsOpen.get(String(ch.cid)) === true;
             const rows = [
               { name: "Main Bot", avatar: "main_bot.jpg", ...mem.main },
               { name: "Helper Bot", avatar: "helper_bot.jpg", ...mem.helper },
@@ -3447,7 +3538,7 @@
             return `
               <article class="access-card" data-state="${state}">
                 <div class="access-card-head">
-                  <span class="access-channel-mark" aria-hidden="true">◉</span>
+                  <span class="access-channel-mark" data-access-avatar="${esc(ch.cid)}" aria-hidden="true"></span>
                   <div class="access-channel-copy">
                     <div class="access-channel-title" title="${esc(mem.title || ch.channel_name)}">${esc(mem.title || ch.channel_name)}</div>
                     <div class="access-channel-id">${esc(ch.cid)}</div>
@@ -3461,19 +3552,25 @@
                   </div>
                   ${totalWorkers ? `<div class="access-coverage-track" role="progressbar" aria-label="Worker access coverage" aria-valuemin="0" aria-valuemax="${totalWorkers}" aria-valuenow="${Math.min(readyWorkers, totalWorkers)}"><div class="access-coverage-fill" style="width:${coverage}%"></div></div>` : ""}
                 </div>
-                <div class="access-members">
-                  ${rows.map(r => `
-                    <div class="access-member" data-state="${r.present ? "ready" : "missing"}">
-                      <img class="access-member-pfp" src="/assets/${r.avatar}?v=__ASSET_VER__" alt="" width="36" height="36" loading="lazy" decoding="async" />
-                      <span class="access-member-copy">
-                        <span class="access-member-name">${esc(r.name)}</span>
-                        <span class="access-member-username">${r.username ? `@${esc(r.username)}` : "Bot account"}</span>
-                        ${!r.present && r.status ? `<span class="access-member-reason">${esc(r.status)}</span>` : ""}
-                      </span>
-                      <span class="access-member-status" data-state="${r.present ? "ready" : "missing"}">${r.present ? (r.status === "administrator" ? "Admin" : r.status === "owner" ? "Owner" : "Member") : "Missing"}</span>
-                    </div>
-                  `).join("")}
-                </div>
+                <details class="access-details" ${isOpen ? "open" : ""} ontoggle="setAccessDetailsState(${ch.cid}, this.open)">
+                  <summary class="access-details-sum">
+                    <span class="access-details-sum-left"><span class="access-details-arrow">▸</span><span>🤖 Bot &amp; Worker Access</span></span>
+                    <span class="access-coverage-count">${rows.filter(r => r.present).length}/${rows.length} OK</span>
+                  </summary>
+                  <div class="access-members">
+                    ${rows.map(r => `
+                      <div class="access-member" data-state="${r.present ? "ready" : "missing"}">
+                        <img class="access-member-pfp" src="/assets/${r.avatar}?v=__ASSET_VER__" alt="" width="36" height="36" loading="lazy" decoding="async" />
+                        <span class="access-member-copy">
+                          <span class="access-member-name">${esc(r.name)}</span>
+                          <span class="access-member-username">${r.username ? `@${esc(r.username)}` : "Bot account"}</span>
+                          ${!r.present && r.status ? `<span class="access-member-reason">${esc(r.status)}</span>` : ""}
+                        </span>
+                        <span class="access-member-status" data-state="${r.present ? "ready" : "missing"}">${r.present ? (r.status === "administrator" ? "Admin" : r.status === "owner" ? "Owner" : "Member") : "Missing"}</span>
+                      </div>
+                    `).join("")}
+                  </div>
+                </details>
               </article>
             `;
           }).join("")
@@ -3486,6 +3583,11 @@
             </div>
           </div>
         `;
+      for (const ch of channels) {
+        const markEl = box.querySelector(`[data-access-avatar="${ch.cid}"]`);
+        const chTitle = (ch.membership && ch.membership.title) || ch.channel_name;
+        syncChannelAvatar(markEl, ch.cid, chTitle, ch.logo_url);
+      }
     }
 
     async function withBtnLoading(btn, fn) {
@@ -5464,7 +5566,20 @@
       box.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
-    refreshAll(true);
+    (() => {
+      let initialTab = (location.hash || "").replace(/^#/, "").toLowerCase();
+      if (!VALID_TABS.has(initialTab)) {
+        try { initialTab = (sessionStorage.getItem("tgstream.adminTab") || "").toLowerCase(); } catch (_) {}
+      }
+      if (VALID_TABS.has(initialTab) && initialTab !== "channels") {
+        switchTab(initialTab);
+      }
+      document.documentElement.removeAttribute("data-boot-tab");
+    })();
+
+    refreshAll(true).then(() => {
+      if (activeTab === "playlists") loadPlaylistItems(0);
+    });
     setInterval(updateSeekCooldownUI, 1000);
     setInterval(() => {
       refreshAll(false);
