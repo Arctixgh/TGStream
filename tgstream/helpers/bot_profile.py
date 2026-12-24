@@ -88,18 +88,6 @@ class BotProfileConfigurator:
     def _bot_username(client: Client) -> str:
         return getattr(getattr(client, "me", None), "username", None) or "unknown"
 
-    async def _has_profile_photo(self, client: Client) -> bool:
-        try:
-            photos = client.get_chat_photos("me", limit=1)
-            if hasattr(photos, "__aiter__"):
-                async for _ in photos:
-                    return True
-                return False
-            resolved = await photos
-            return len(resolved) > 0
-        except Exception:
-            return False
-
     async def _get_current_profile(
         self, client: Client
     ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[bool]]:
@@ -109,13 +97,12 @@ class BotProfileConfigurator:
         or Nones on error.
         """
         try:
-            current_name, current_bio, current_description, has_photo = await asyncio.gather(
+            current_name, current_bio, current_description = await asyncio.gather(
                 client.get_bot_name(language_code=""),
                 client.get_bot_info_short_description(language_code=""),
                 client.get_bot_info_description(language_code=""),
-                self._has_profile_photo(client),
             )
-            return current_name, current_bio, current_description, has_photo
+            return current_name, current_bio, current_description, False
         except Exception as e:
             LOGGER.warning(
                 BOT_PROFILE["get_profile_failed"].format(
@@ -225,12 +212,8 @@ class BotProfileConfigurator:
         image_path: Path,
         has_photo: Optional[bool],
     ) -> Optional[bool]:
-        """Update bot profile photo. Returns True if updated, False if skipped, None on failure."""
+        """Update bot profile photo. Returns True if updated, None on failure."""
         username = self._bot_username(client)
-        if has_photo:
-            LOGGER.debug(BOT_PROFILE["photo_already_exists"].format(username=username))
-            return False
-
         try:
             await client.set_profile_photo(photo=str(image_path))
             LOGGER.debug(BOT_PROFILE["photo_updated"].format(username=username, image_name=image_path.name))
