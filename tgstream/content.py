@@ -166,6 +166,7 @@ ALERT_TITLES = {
     "ffmpeg_fallback": "FFmpeg Transcode Fallback",
     "ffmpeg_failed": "FFmpeg Job Failed",
     "stream_seeked": "Stream Seeked",
+    "stream_resumed_position": "Playback Resumed",
     "consecutive_failures": "Channel Consecutive Failures",
     "unreadable_video_skipped": "Unreadable Video Skipped",
     "deleted_video_removed": "Deleted Video Removed",

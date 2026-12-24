@@ -569,6 +569,11 @@ class PlaylistManager:
             finally:
                 self._scanning = False
 
+    def set_elapsed_sec(self, elapsed_sec: float, save_now: bool = False) -> None:
+        self.saved_elapsed_sec = round(max(0.0, float(elapsed_sec or 0.0)), 1)
+        if save_now:
+            self.save()
+
     def save(self):
         current_id = (
             self.playlist[self.current_index]
@@ -583,6 +588,7 @@ class PlaylistManager:
             "player": {
                 "current_index": self.current_index,
                 "current_id": current_id,
+                "elapsed_sec": round(max(0.0, float(getattr(self, "saved_elapsed_sec", 0.0) or 0.0)), 1),
             },
         }
         try:
@@ -615,12 +621,14 @@ class PlaylistManager:
             saved_id = player_data.get("current_id")
             if saved_id is not None and saved_id in self.playlist:
                 self.current_index = self.playlist.index(saved_id)
+                self.saved_elapsed_sec = round(max(0.0, float(player_data.get("elapsed_sec", 0.0) or 0.0)), 1)
             else:
                 raw_idx = int(player_data.get("current_index", 0) or 0)
                 if self.playlist:
                     self.current_index = max(0, min(raw_idx, len(self.playlist) - 1))
                 else:
                     self.current_index = 0
+                self.saved_elapsed_sec = 0.0
             LOGGER.debug(
                 f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist loaded — {len(self.playlist)} video(s) → {self.save_path}",
             )

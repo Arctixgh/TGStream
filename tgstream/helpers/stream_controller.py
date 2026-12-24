@@ -257,12 +257,42 @@ class StreamController:
                 "running": True,
                 "paused": False,
             }
+            if target_cid not in self.pending_seek:
+                saved_elapsed = float(
+                    getattr(self.playlist_managers[target_cid], "saved_elapsed_sec", 0.0) or 0.0
+                )
+                if saved_elapsed > 0.05:
+                    self.pending_seek[target_cid] = saved_elapsed
+                    msg_id = self.playlist_players[target_cid].get_current() if target_cid in self.playlist_players else None
+                    schedule_log_alert(
+                        ALERT_TITLES["stream_resumed_position"],
+                        [
+                            ("Channel", target_cid),
+                            ("Msg ID", msg_id if msg_id is not None else "—"),
+                            ("Resume At", format_seek_ts(saved_elapsed)),
+                        ],
+                        level="INFO",
+                        key=f"resume_pos:{target_cid}",
+                        cooldown=5.0,
+                    )
             running_loop = asyncio.get_running_loop()
             self.runners[target_cid] = running_loop.create_task(self._runner(target_cid))
 
             LOGGER.info(f"[{format_channel_label(target_cid)}] {LOG_MESSAGES['controller_started']}")
 
+    def _persist_playback_position(self, cid: int, elapsed_sec: Optional[float] = None) -> None:
+        pm = self.playlist_managers.get(cid)
+        if not pm or not hasattr(pm, "set_elapsed_sec"):
+            return
+        if elapsed_sec is None:
+            try:
+                elapsed_sec = float((self.status(cid).get("playback") or {}).get("elapsed_sec") or 0.0)
+            except Exception:
+                return
+        pm.set_elapsed_sec(elapsed_sec, save_now=True)
+
     async def _stop_channel(self, target_cid: int) -> None:
+        self._persist_playback_position(target_cid)
         self.pending_seek.pop(target_cid, None)
         if target_cid in self.states:
             self.states[target_cid]["running"] = False
@@ -325,6 +355,7 @@ class StreamController:
             )
 
     def pause(self, cid: int):
+        self._persist_playback_position(cid)
         if cid in self.states:
             self.states[cid]["paused"] = True
         hls = self.hls_sessions.get(cid)
@@ -555,6 +586,7 @@ class StreamController:
 
         self.manual_jump[cid] = True
         self.pending_seek[cid] = target
+        self._persist_playback_position(cid, elapsed_sec=target)
         self._trigger_skip(cid)
 
         playing_file = self._known_file_name(cid, msg_id)
@@ -873,6 +905,7 @@ class StreamController:
                 is_first_segment_of_video = True
                 skipped = False
                 had_error = False
+                last_saved_at = time()
 
                 try:
                     while self.states[cid]["running"]:
@@ -983,6 +1016,10 @@ class StreamController:
                         is_first_segment_of_video = False
                         first_video_of_session = False
                         consecutive_failures = 0
+                        now_ts = time()
+                        if now_ts - last_saved_at >= 10.0:
+                            last_saved_at = now_ts
+                            self._persist_playback_position(cid)
 
                 except asyncio.CancelledError:
                     raise
