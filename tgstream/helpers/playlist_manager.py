@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import threading
 from traceback import format_exc
 from typing import AsyncGenerator, Dict, List, Optional
 from pyrogram.errors import FloodWait, MessageIdInvalid
@@ -40,6 +41,7 @@ class PlaylistManager:
         self._task: Optional[asyncio.Task] = None
 
         self._lock = asyncio.Lock()
+        self._save_lock = threading.Lock()
         self.batch_size = 200
 
         self._paused = False
@@ -574,34 +576,39 @@ class PlaylistManager:
         if save_now:
             self.save()
 
+    async def save_async(self) -> None:
+        """Persist playlist JSON off the asyncio event loop."""
+        await asyncio.to_thread(self.save)
+
     def save(self):
-        current_id = (
-            self.playlist[self.current_index]
-            if 0 <= self.current_index < len(self.playlist)
-            else None
-        )
-        data = {
-            "chat_id": self.chat_id,
-            "channel_name": self.channel_name,
-            "latest_id": self.latest_id,
-            "playlist": self.playlist,
-            "player": {
-                "current_index": self.current_index,
-                "current_id": current_id,
-                "elapsed_sec": round(max(0.0, float(getattr(self, "saved_elapsed_sec", 0.0) or 0.0)), 1),
-            },
-        }
-        try:
-            os.makedirs(self.save_dir, exist_ok=True)
-            tmp_path = f"{self.save_path}.tmp"
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(data, f)
-            os.replace(tmp_path, self.save_path)
-            LOGGER.debug(
-                f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist saved — {len(self.playlist)} video(s) → {self.save_path}",
+        with self._save_lock:
+            current_id = (
+                self.playlist[self.current_index]
+                if 0 <= self.current_index < len(self.playlist)
+                else None
             )
-        except OSError as e:
-            LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to save playlist: {e}")
+            data = {
+                "chat_id": self.chat_id,
+                "channel_name": self.channel_name,
+                "latest_id": self.latest_id,
+                "playlist": self.playlist,
+                "player": {
+                    "current_index": self.current_index,
+                    "current_id": current_id,
+                    "elapsed_sec": round(max(0.0, float(getattr(self, "saved_elapsed_sec", 0.0) or 0.0)), 1),
+                },
+            }
+            try:
+                os.makedirs(self.save_dir, exist_ok=True)
+                tmp_path = f"{self.save_path}.tmp"
+                with open(tmp_path, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                os.replace(tmp_path, self.save_path)
+                LOGGER.debug(
+                    f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist saved — {len(self.playlist)} video(s) → {self.save_path}",
+                )
+            except OSError as e:
+                LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to save playlist: {e}")
 
     def load(self) -> bool:
         if not os.path.exists(self.save_path):

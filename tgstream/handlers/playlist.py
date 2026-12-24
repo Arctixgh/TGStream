@@ -9,6 +9,7 @@ from pyrogram.types import (
     Message,
 )
 from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.logger import get_logger
 from tgstream.content import (
     FOOTER_CHANNEL_PLAYLIST,
     UI_LABELS,
@@ -19,6 +20,8 @@ from tgstream.content import (
 )
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.pro import SetInterval, delete_message, new_task
+
+LOGGER = get_logger("tgstream.handlers.playlist")
 from tgstream.utils.rich_styles import (
     B,
     CELL,
@@ -279,7 +282,8 @@ async def _bg_attach_panel_logo(
     except asyncio.CancelledError:
         _unlink_logo_quiet(tmp_path)
         return
-    except Exception:
+    except Exception as exc:
+        LOGGER.debug("Channel panel logo task failed for %s: %s", channel_id, exc)
         _unlink_logo_quiet(tmp_path)
         return
     finally:

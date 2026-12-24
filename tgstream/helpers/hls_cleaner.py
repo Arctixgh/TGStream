@@ -20,7 +20,7 @@ from tgstream.helpers.web_server import (
     unregister_media_source,
     web_server_ready,
 )
-from tgstream.helpers.seek_preview import _METADATA_CACHE, probe_video_metadata
+from tgstream.helpers.seek_preview import _METADATA_CACHE, cache_video_metadata, probe_video_metadata
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES
 from tgstream.content import LOG_SEGMENT_JOB_STARTED
@@ -307,12 +307,12 @@ class VideoSegmentJob:
         if duration > 0 or (width > 0 and height > 0):
             cache_key = getattr(self.file_id, "unique_id", None)
             if cache_key:
-                prev = _METADATA_CACHE.get(cache_key) or {}
-                _METADATA_CACHE[cache_key] = {
-                    "duration": duration if duration > 0 else float(prev.get("duration") or 0.0),
-                    "width": width if width > 0 else int(prev.get("width") or 0),
-                    "height": height if height > 0 else int(prev.get("height") or 0),
-                }
+                cache_video_metadata(
+                    cache_key,
+                    duration=duration,
+                    width=width,
+                    height=height,
+                )
         return codec, pix_fmt, max(0.0, duration)
 
     async def _needs_video_transcode(self, input_url: str) -> bool:

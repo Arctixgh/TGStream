@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v4.2.2-0ea5e9?style=for-the-badge" alt="Version v4.2.2" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v4.3.0-0ea5e9?style=for-the-badge" alt="Version v4.3.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -254,7 +254,7 @@ Includes 130 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v4.2.1), loop & controller init
+│   ├── __init__.py                 # Version metadata (v4.3.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image
@@ -271,7 +271,11 @@ TgStream3.0Code/
 │   │   ├── playlist.py             # /panel playlist manager UI
 │   │   ├── speed.py                # /speed worker download benchmark
 │   │   ├── start.py                # Role-based /start & /help views (Owner / Authorized / Guest)
-│   │   └── status.py               # /status, /control, Jump picker & ranges, /streams, /log, /check & channel commands
+│   │   ├── status.py               # /status, /control, Jump picker & ranges, /streams & callbacks
+│   │   ├── status_formatters.py    # Duration, ETA, size & progress formatters
+│   │   ├── seek_handlers.py        # /seek, /seekpreview & interactive seek prompts
+│   │   ├── log_viewer.py           # /log viewer & live refresh callbacks
+│   │   └── channel_check.py        # /addchannel, /removechannel & /check inspector
 │   ├── helpers/
 │   │   ├── admin_web.py            # Session-authenticated /admin API, Jump preview/thumb, auth rate limit & setup routes
 │   │   ├── alerts.py               # Cooldown-deduplicated RichText alerts to LOG_CHANNEL
@@ -290,7 +294,6 @@ TgStream3.0Code/
 │   ├── utils/
 │   │   ├── button.py               # Smart ButtonStyle inference wrapper
 │   │   ├── button_build.py         # ButtonBuilder (url_button, user_button, data_button)
-│   │   ├── database.py             # Database module placeholder
 │   │   ├── filter_code.py          # Owner & authorized user filters
 │   │   ├── pro.py                  # Task decorators, SetInterval & file ID helpers
 │   │   ├── qr_svg.py               # Pure-Python ISO/IEC 18004 QR SVG generator

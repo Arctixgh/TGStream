@@ -4,7 +4,10 @@ from pyrogram.types import Message
 from tgstream.utils.pro import new_task
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.client_speed import run_speed_test
+from tgstream.logger import get_logger
 from tgstream.content import ALERT_TITLES
+
+LOGGER = get_logger("tgstream.handlers.speed")
 from tgstream.content import UI_TITLES, UI_MESSAGES, UI_LABELS
 from tgstream.utils.rich_styles import (
     B,
@@ -106,8 +109,8 @@ async def speed_test_cmd(_, message: Message):
                     TABLE(UI_TITLES["live_worker_throughput"], rows, bordered=True, striped=True, compact=True),
                 ),
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Speed test progress edit skipped: %s", exc)
 
     results = await run_speed_test(
         chat_id=chat_id,

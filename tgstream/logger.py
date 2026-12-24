@@ -186,7 +186,6 @@ _file_handler = RotatingFileHandler(
     encoding="utf-8",
 )
 _file_handler.setFormatter(_formatter)
-_file_handler.addFilter(_WarningVisibilityFilter())
 
 _stream_handler = StreamHandler()
 _stream_handler.setFormatter(_console_formatter)

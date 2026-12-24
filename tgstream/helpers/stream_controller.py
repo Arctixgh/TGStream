@@ -1032,7 +1032,14 @@ class StreamController:
                         now_ts = time()
                         if now_ts - last_saved_at >= 10.0:
                             last_saved_at = now_ts
-                            self._persist_playback_position(cid)
+                            pm = self.playlist_managers.get(cid)
+                            if pm and hasattr(pm, "set_elapsed_sec"):
+                                elapsed_val = float((self.status(cid).get("playback") or {}).get("elapsed_sec") or 0.0)
+                                pm.set_elapsed_sec(elapsed_val, save_now=False)
+                                if hasattr(pm, "save_async"):
+                                    await pm.save_async()
+                                else:
+                                    pm.save()
 
                 except asyncio.CancelledError:
                     raise

@@ -119,8 +119,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "HEAD", "OPTIONS"],
+    allow_headers=["Range", "Accept", "Content-Type"],
 )
 app.include_router(admin_router, prefix="/api", include_in_schema=False)
 app.include_router(admin_router, prefix="/api/v1")

@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 import json
 import logging
 import os
@@ -35,8 +36,32 @@ _PREVIEW_STREAMER_IDLE_TASKS: Dict[int, asyncio.Task] = {}
 _PREVIEW_STREAMER_LOCK = asyncio.Lock()
 _PREVIEW_CLEANER_TASK: Optional[asyncio.Task] = None
 
-# Metadata cache: file_unique_id -> {duration, width, height}
-_METADATA_CACHE: dict[str, dict] = {}
+# Metadata cache: file_unique_id -> {duration, width, height} (bounded LRU)
+_METADATA_CACHE_MAX = 1000
+_METADATA_CACHE: OrderedDict[str, dict] = OrderedDict()
+
+
+def cache_video_metadata(
+    cache_key: Optional[str],
+    *,
+    duration: float = 0.0,
+    width: int = 0,
+    height: int = 0,
+) -> dict:
+    """Merge and store video metadata in a bounded LRU cache."""
+    if not cache_key:
+        return {"duration": max(0.0, float(duration or 0.0)), "width": int(width or 0), "height": int(height or 0)}
+    prev = _METADATA_CACHE.get(cache_key) or {}
+    merged = {
+        "duration": float(duration) if float(duration or 0.0) > 0 else float(prev.get("duration") or 0.0),
+        "width": int(width) if int(width or 0) > 0 else int(prev.get("width") or 0),
+        "height": int(height) if int(height or 0) > 0 else int(prev.get("height") or 0),
+    }
+    _METADATA_CACHE[cache_key] = merged
+    _METADATA_CACHE.move_to_end(cache_key)
+    while len(_METADATA_CACHE) > _METADATA_CACHE_MAX:
+        _METADATA_CACHE.popitem(last=False)
+    return merged
 
 
 class PreviewMediaSource:
@@ -500,14 +525,12 @@ async def probe_video_metadata(
             "height": height,
         }
         if cache_key:
-            prev = _METADATA_CACHE.get(cache_key) or {}
-            merged = {
-                "duration": duration if duration > 0 else float(prev.get("duration") or 0.0),
-                "width": width if width > 0 else int(prev.get("width") or 0),
-                "height": height if height > 0 else int(prev.get("height") or 0),
-            }
-            _METADATA_CACHE[cache_key] = merged
-            return merged
+            return cache_video_metadata(
+                cache_key,
+                duration=duration,
+                width=width,
+                height=height,
+            )
         return result
     finally:
         if process is not None and process.returncode is None:

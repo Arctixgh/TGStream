@@ -11,7 +11,6 @@ from . import (
     __author__,
     __license__,
     __copyright__,
-    # db,
     loop,
     controller,
 )
