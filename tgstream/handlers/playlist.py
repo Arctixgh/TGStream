@@ -527,10 +527,6 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         await refresh_panel(f"🔍 {UI_TOASTS['scan_triggered']}")
 
     elif action == "refresh":
-        ClientManager.channel_logos.pop(int(channel_id), None)
-        old_logo = panel_logo_cache.pop(int(channel_id), None)
-        if old_logo and (os.sep in str(old_logo) or str(old_logo).endswith(".jpg")):
-            _unlink_logo_quiet(str(old_logo))
         await refresh_panel("🔄 Refreshed.")
 
     elif action == "auto":

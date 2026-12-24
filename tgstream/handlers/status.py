@@ -328,13 +328,13 @@ def build_status_text(
             raw_fname = f"Switching to #{cur_mid_int}…" if switching else (stream.get("file_name") or f"Msg #{cur_mid_int}")
             cover_caption = fmt_name(f"#{cur_mid_int} • {raw_fname}", 64)
             if cover_ref:
-                blocks.append(DETAILS(f"🎬 {UI_TITLES['now_playing_cover']}", [PHOTO(cover_ref, caption=cover_caption)], is_open=False))
+                blocks.append(DETAILS(f"🎬 {UI_TITLES['now_playing_cover']}", [PHOTO(cover_ref, caption=cover_caption)], is_open=None))
             elif loading_cids and cid in loading_cids:
                 blocks.append(
                     DETAILS(
                         f"⏳ {UI_TITLES['loading_video_cover']}",
                         [P(I(f"⏳ {UI_MESSAGES['fetching_cover']}"))],
-                        is_open=False,
+                        is_open=None,
                     )
                 )
             else:
@@ -342,7 +342,7 @@ def build_status_text(
                     DETAILS(
                         f"🎬 {UI_TITLES['now_playing_cover']}",
                         [P(I(f"🎞 {UI_MESSAGES['no_cover_thumbnail']}"))],
-                        is_open=False,
+                        is_open=None,
                     )
                 )
 
@@ -725,18 +725,18 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
 
     cover_caption = fmt_name(f"#{cur_mid_int} • {fname}", 64) if cur_mid_int > 0 else fmt_name(fname, 64)
     if cover_ref:
-        details_block = DETAILS("🎬 Now Playing Cover", [PHOTO(cover_ref, caption=cover_caption)], is_open=False)
+        details_block = DETAILS("🎬 Now Playing Cover", [PHOTO(cover_ref, caption=cover_caption)], is_open=None)
     elif loading_cover:
         details_block = DETAILS(
             "⏳ Loading Video Cover…",
             [P(I("⏳ Fetching cover thumbnail in background…"))],
-            is_open=False,
+            is_open=None,
         )
     else:
         details_block = DETAILS(
             "🎬 Now Playing Cover",
             [P(I("🎞 No cover thumbnail available for this track."))],
-            is_open=False,
+            is_open=None,
         )
 
     return MESSAGE(
