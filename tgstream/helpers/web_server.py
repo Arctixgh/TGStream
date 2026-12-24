@@ -242,7 +242,8 @@ async def internal_media_stream(job_id: str, request: Request):
                 if source.stopped:
                     await asyncio.sleep(0.3)
                     return
-                await source.wait_buffer_slot()
+                if not getattr(source, "_probing", False):
+                    await source.wait_buffer_slot()
                 if source.stopped:
                     await asyncio.sleep(0.3)
                     return

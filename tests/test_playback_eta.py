@@ -179,6 +179,28 @@ class TestPlaybackETA(unittest.TestCase):
         self.assertEqual(worker_id, 1)
         self.assertIs(client, workers[1])
 
+    def test_stream_worker_selection_distributes_evenly_across_idle_workers(self):
+        cid = -100555
+        ctrl = StreamController(loop=None, channels_file="unused.json")
+        ctrl.last_client[cid] = 6
+        ctrl.active_jobs[-100111] = SimpleNamespace(client_index=6)
+        ctrl.prebuffer_jobs[-100111] = SimpleNamespace(client_index=7)
+        workers = {i: SimpleNamespace(name=f"w{i}") for i in range(1, 8)}
+        with (
+            patch.object(ClientManager, "multi_clients", workers),
+            patch.object(ClientManager, "work_loads", {i: 0 for i in range(1, 8)}),
+            patch.object(ClientManager, "channel_membership", {}),
+            patch.object(ClientManager, "_least_loaded_cursor", 0),
+        ):
+            picked = []
+            for idx in range(5):
+                w_id, _ = ctrl._get_next_client(cid)
+                ctrl.active_jobs[-100200 - idx] = SimpleNamespace(client_index=w_id)
+                picked.append(w_id)
+
+        # Workers 6 and 7 already have active/prebuffer jobs, so all 5 idle workers 1..5 are picked once each.
+        self.assertEqual(sorted(picked), [1, 2, 3, 4, 5])
+
     def test_playback_uses_video_stream_duration_when_format_duration_missing(self):
         class _FakeProbe:
             returncode = 0
@@ -219,7 +241,7 @@ class TestPlaybackETA(unittest.TestCase):
 
                 probe_args = mock_exec.await_args.args
                 entries = probe_args[probe_args.index("-show_entries") + 1]
-                self.assertEqual(entries, "format=duration:stream=codec_name,pix_fmt,duration")
+                self.assertEqual(entries, "format=duration:stream=codec_name,pix_fmt,width,height,duration")
                 mock_metadata_fallback.assert_not_awaited()
                 return transcode, job.duration, job.streamer._status["duration"]
 

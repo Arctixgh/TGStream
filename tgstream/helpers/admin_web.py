@@ -520,6 +520,21 @@ async def admin_channel_seek(cid: int, payload: SeekPayload, _: str = Depends(re
     duration_sec = float(pb.get("duration_sec") or 0.0)
 
     pos_text = (payload.position or "").strip()
+    if pos_text and "%" in pos_text and duration_sec <= 0:
+        active_msg_id = int((st.get("stream") or {}).get("msg_id") or (st.get("player") or {}).get("current_id") or 0)
+        if active_msg_id > 0:
+            msg, dl_client = await _fetch_admin_channel_message(cid, active_msg_id)
+            if msg is not None and dl_client is not None and is_video_document(msg):
+                try:
+                    probed = await probe_video_metadata(
+                        dl_client,
+                        cid,
+                        active_msg_id,
+                        client_index=_client_worker_index(dl_client),
+                    )
+                    duration_sec = float(probed.get("duration") or 0.0)
+                except Exception:
+                    pass
     try:
         if pos_text:
             target_sec = parse_seek_spec(pos_text, current_sec=cur_elapsed, duration_sec=duration_sec)
@@ -570,6 +585,19 @@ async def admin_channel_seek_preview(
     media = is_media(msg)
     if position is not None:
         duration_sec = float(getattr(media, "duration", 0) or 0)
+        if duration_sec <= 0:
+            duration_sec = float((st.get("playback") or {}).get("duration_sec") or 0.0)
+        if duration_sec <= 0 and "%" in position and is_video_document(msg):
+            try:
+                probed = await probe_video_metadata(
+                    dl_client,
+                    cid,
+                    active_msg_id,
+                    client_index=_client_worker_index(dl_client),
+                )
+                duration_sec = float(probed.get("duration") or 0.0)
+            except Exception:
+                pass
         try:
             seconds = parse_seek_spec(position, current_sec=0.0, duration_sec=duration_sec)
         except ValueError as e:

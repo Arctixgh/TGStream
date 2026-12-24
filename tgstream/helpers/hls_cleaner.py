@@ -20,7 +20,7 @@ from tgstream.helpers.web_server import (
     unregister_media_source,
     web_server_ready,
 )
-from tgstream.helpers.seek_preview import probe_video_metadata
+from tgstream.helpers.seek_preview import _METADATA_CACHE, probe_video_metadata
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES
 from tgstream.content import LOG_SEGMENT_JOB_STARTED
@@ -225,10 +225,10 @@ class VideoSegmentJob:
         cmd = [
             "ffprobe",
             "-v", "error",
-            "-analyzeduration", "2000000",
-            "-probesize", "2000000",
+            "-analyzeduration", "5000000",
+            "-probesize", "5000000",
             "-select_streams", "v:0",
-            "-show_entries", "format=duration:stream=codec_name,pix_fmt,duration",
+            "-show_entries", "format=duration:stream=codec_name,pix_fmt,width,height,duration",
             "-of", "json",
             input_url,
         ]
@@ -240,7 +240,7 @@ class VideoSegmentJob:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await asyncio.wait_for(self._probe_proc.communicate(), timeout=8)
+            stdout, stderr = await asyncio.wait_for(self._probe_proc.communicate(), timeout=20)
             if self._probe_proc.returncode != 0:
                 detail = stderr.decode("utf-8", errors="replace").strip()
                 LOGGER.warning(
@@ -292,10 +292,27 @@ class VideoSegmentJob:
             duration = float(fmt.get("duration") or stream0.get("duration") or 0.0)
         except (TypeError, ValueError):
             duration = 0.0
+        try:
+            width = int(stream0.get("width") or 0)
+        except (TypeError, ValueError):
+            width = 0
+        try:
+            height = int(stream0.get("height") or 0)
+        except (TypeError, ValueError):
+            height = 0
         if duration <= 0:
             LOGGER.warning(
                 f"[{format_channel_label(self.cid)}] FFprobe found no duration for msg_id={self.msg_id}"
             )
+        if duration > 0 or (width > 0 and height > 0):
+            cache_key = getattr(self.file_id, "unique_id", None)
+            if cache_key:
+                prev = _METADATA_CACHE.get(cache_key) or {}
+                _METADATA_CACHE[cache_key] = {
+                    "duration": duration if duration > 0 else float(prev.get("duration") or 0.0),
+                    "width": width if width > 0 else int(prev.get("width") or 0),
+                    "height": height if height > 0 else int(prev.get("height") or 0),
+                }
         return codec, pix_fmt, max(0.0, duration)
 
     async def _needs_video_transcode(self, input_url: str) -> bool:
@@ -306,20 +323,25 @@ class VideoSegmentJob:
 
         codec, pix_fmt, probed_dur = await self._probe_media(input_url)
         if self.duration <= 0 and probed_dur <= 0:
-            try:
-                details = await probe_video_metadata(
-                    self.client,
-                    self.cid,
-                    self.msg_id,
-                    client_index=self.client_index,
-                )
-            except Exception as exc:
-                LOGGER.warning(
-                    f"[{format_channel_label(self.cid)}] Playback metadata fallback failed "
-                    f"for msg_id={self.msg_id}: {exc}"
-                )
+            cache_key = getattr(self.file_id, "unique_id", None)
+            cached = _METADATA_CACHE.get(cache_key) if cache_key else None
+            if cached and float(cached.get("duration") or 0.0) > 0:
+                probed_dur = float(cached["duration"])
             else:
-                probed_dur = float(details.get("duration") or 0.0)
+                try:
+                    details = await probe_video_metadata(
+                        self.client,
+                        self.cid,
+                        self.msg_id,
+                        client_index=self.client_index,
+                    )
+                except Exception as exc:
+                    LOGGER.warning(
+                        f"[{format_channel_label(self.cid)}] Playback metadata fallback failed "
+                        f"for msg_id={self.msg_id}: {exc}"
+                    )
+                else:
+                    probed_dur = float(details.get("duration") or 0.0)
 
         if self.duration <= 0 and probed_dur > 0:
             self.duration = probed_dur

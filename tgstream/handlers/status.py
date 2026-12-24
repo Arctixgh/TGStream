@@ -16,8 +16,10 @@ from tgstream.config import Telegram
 from tgstream.helpers import web_server
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.seek_preview import (
+    _METADATA_CACHE,
     VIDEO_COVER_SEEK_SECONDS,
     extract_seek_preview,
+    probe_video_metadata,
 )
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import enrich_log_channel_ids, get_logger
@@ -1726,10 +1728,39 @@ async def _fetch_video_preview(client, cid: int, target_id: int) -> dict:
         size_val = getattr(media, "file_size", 0) or 0
         meta["file_size"] = fmt_size(size_val) if size_val else "Unknown"
         dur_val = getattr(media, "duration", 0) or 0
-        meta["duration"] = fmt_duration(dur_val) if dur_val else "—"
-        meta["duration_sec"] = float(dur_val or 0.0)
         w = getattr(media, "width", 0) or 0
         h = getattr(media, "height", 0) or 0
+        if is_video_document(msg) and (not dur_val or not w or not h):
+            unique_id = getattr(media, "file_unique_id", None)
+            cached_meta = _METADATA_CACHE.get(unique_id) if unique_id else None
+            if cached_meta:
+                dur_val = float(cached_meta.get("duration") or dur_val or 0.0)
+                w = int(cached_meta.get("width") or w or 0)
+                h = int(cached_meta.get("height") or h or 0)
+            if not dur_val or not w or not h:
+                client_index = next(
+                    (index for index, worker in ClientManager.multi_clients.items() if worker is dl_client),
+                    -1,
+                )
+                try:
+                    probed = await probe_video_metadata(
+                        dl_client,
+                        int(cid),
+                        int(target_id),
+                        client_index=client_index,
+                    )
+                    dur_val = float(probed.get("duration") or dur_val or 0.0)
+                    w = int(probed.get("width") or w or 0)
+                    h = int(probed.get("height") or h or 0)
+                except Exception as exc:
+                    LOGGER.debug(
+                        "Could not probe document video metadata for jump preview %s/%s: %s",
+                        cid,
+                        target_id,
+                        exc,
+                    )
+        meta["duration"] = fmt_duration(dur_val) if dur_val else "—"
+        meta["duration_sec"] = float(dur_val or 0.0)
         if w and h:
             meta["resolution"] = f"{w}×{h}"
         meta["mime_type"] = getattr(media, "mime_type", None) or "video/*"
@@ -2613,8 +2644,24 @@ async def seek_cmd(_, message: Message):
 
     st = controller.status(cid)
     pb = st.get("playback") or {}
+    stream = st.get("stream") or {}
+    player = st.get("player") or {}
     cur_elapsed = float(pb.get("elapsed_sec") or 0.0)
     duration_sec = float(pb.get("duration_sec") or 0.0)
+    if duration_sec <= 0 and "%" in raw_pos:
+        active_msg_id = _status_channel_msg_id(stream, player)
+        probe_client, probe_worker = _pick_preview_client()
+        if active_msg_id > 0 and probe_client is not None:
+            try:
+                probed = await probe_video_metadata(
+                    probe_client,
+                    cid,
+                    active_msg_id,
+                    client_index=probe_worker,
+                )
+                duration_sec = float(probed.get("duration") or 0.0)
+            except Exception:
+                pass
 
     try:
         target_sec = parse_seek_spec(raw_pos, current_sec=cur_elapsed, duration_sec=duration_sec)
@@ -2873,6 +2920,20 @@ async def seekpreview_cmd(client, message: Message):
                 f"No active video is available for channel {cid}.",
             ),
         )
+
+    if duration_sec <= 0 and "%" in raw_pos:
+        probe_client, probe_worker = _pick_preview_client(client)
+        if probe_client is not None:
+            try:
+                probed = await probe_video_metadata(
+                    probe_client,
+                    cid,
+                    active_msg_id,
+                    client_index=probe_worker,
+                )
+                duration_sec = float(probed.get("duration") or 0.0)
+            except Exception:
+                pass
 
     try:
         target_sec = parse_seek_spec(raw_pos, current_sec=cur_elapsed, duration_sec=duration_sec)

@@ -308,6 +308,11 @@ async def extract_seek_preview(
                     raise RuntimeError("Telegram returned an empty or unknown file size")
 
                 duration = float(metadata.get("duration") or 0.0)
+                if duration <= 0:
+                    meta_cache_key = getattr(file_id, "unique_id", None)
+                    cached_meta = _METADATA_CACHE.get(meta_cache_key) if meta_cache_key else None
+                    if cached_meta:
+                        duration = float(cached_meta.get("duration") or 0.0)
                 target = target_seconds
                 if duration > 0:
                     duration_limit = max(0.0, duration - 0.5) if exact_seek else duration
@@ -325,43 +330,53 @@ async def extract_seek_preview(
                 )
                 tmp_path = output_path.with_name(output_path.stem + f".{uuid.uuid4().hex}.part.jpg")
 
-                command = [
-                    ffmpeg,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-ss",
-                    f"{target:.3f}",
-                    "-i",
-                    input_url,
-                    "-map",
-                    "0:v:0",
-                    "-frames:v",
-                    "1",
-                    "-q:v",
-                    "2",
-                    "-an",
-                    "-y",
-                    str(tmp_path),
-                ]
-
-                async with _PREVIEW_FFMPEG_SEM:
-                    process = await asyncio.create_subprocess_exec(
-                        *command,
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.PIPE,
-                    )
-                    try:
-                        _, stderr = await asyncio.wait_for(
-                            process.communicate(), timeout=timeout
+                async def _run_ffmpeg_frame(seek_at: float):
+                    command = [
+                        ffmpeg,
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-ss",
+                        f"{seek_at:.3f}",
+                        "-i",
+                        input_url,
+                        "-map",
+                        "0:v:0",
+                        "-frames:v",
+                        "1",
+                        "-q:v",
+                        "2",
+                        "-an",
+                        "-y",
+                        str(tmp_path),
+                    ]
+                    async with _PREVIEW_FFMPEG_SEM:
+                        proc = await asyncio.create_subprocess_exec(
+                            *command,
+                            stdout=asyncio.subprocess.DEVNULL,
+                            stderr=asyncio.subprocess.PIPE,
                         )
-                    except asyncio.TimeoutError:
-                        with suppress(ProcessLookupError):
-                            process.kill()
-                        await process.wait()
-                        raise
+                        try:
+                            _, err = await asyncio.wait_for(
+                                proc.communicate(), timeout=timeout
+                            )
+                        except asyncio.TimeoutError:
+                            with suppress(ProcessLookupError):
+                                proc.kill()
+                            await proc.wait()
+                            raise
+                    return proc.returncode, err
 
-                if process.returncode != 0:
+                rc, stderr = await _run_ffmpeg_frame(target)
+                if (
+                    target > 0.0
+                    and (rc != 0 or not tmp_path.is_file() or tmp_path.stat().st_size <= 0)
+                ):
+                    with suppress(OSError):
+                        tmp_path.unlink(missing_ok=True)
+                    rc, stderr = await _run_ffmpeg_frame(0.0)
+
+                if rc != 0:
                     raise RuntimeError(
                         stderr.decode("utf-8", "replace").strip()
                         or "FFmpeg frame extraction failed"
@@ -387,7 +402,7 @@ async def probe_video_metadata(
     client: Client,
     cid: int,
     msg_id: int,
-    timeout: float = 8.0,
+    timeout: float = 20.0,
     client_index: int = -1,
 ) -> dict:
     # First, fetch the media info to get the file_unique_id for cache lookup
@@ -395,10 +410,16 @@ async def probe_video_metadata(
     file_id, metadata = await _get_media_info(streamer, cid, msg_id)
     cache_key = getattr(file_id, "unique_id", None)
 
-    # Return cached metadata if available
+    # Return cached metadata only when complete (duration, width, height)
     if cache_key and cache_key in _METADATA_CACHE:
-        await _release_preview_streamer(streamer, client_index, client)
-        return _METADATA_CACHE[cache_key]
+        cached = _METADATA_CACHE[cache_key]
+        if (
+            float(cached.get("duration") or 0.0) > 0
+            and int(cached.get("width") or 0) > 0
+            and int(cached.get("height") or 0) > 0
+        ):
+            await _release_preview_streamer(streamer, client_index, client)
+            return cached
 
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
@@ -430,8 +451,8 @@ async def probe_video_metadata(
         command = [
             ffprobe,
             "-v", "error",
-            "-analyzeduration", "2000000",
-            "-probesize", "2000000",
+            "-analyzeduration", "5000000",
+            "-probesize", "5000000",
             "-select_streams", "v:0",
             "-show_entries", "format=duration:stream=width,height,duration",
             "-of", "json",
@@ -479,7 +500,14 @@ async def probe_video_metadata(
             "height": height,
         }
         if cache_key:
-            _METADATA_CACHE[cache_key] = result
+            prev = _METADATA_CACHE.get(cache_key) or {}
+            merged = {
+                "duration": duration if duration > 0 else float(prev.get("duration") or 0.0),
+                "width": width if width > 0 else int(prev.get("width") or 0),
+                "height": height if height > 0 else int(prev.get("height") or 0),
+            }
+            _METADATA_CACHE[cache_key] = merged
+            return merged
         return result
     finally:
         if process is not None and process.returncode is None:

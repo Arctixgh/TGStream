@@ -192,6 +192,15 @@ class StreamController:
         )
         return True
 
+    def _effective_worker_loads(self, worker_ids: list[int]) -> dict[int, int]:
+        loads = {w: ClientManager.work_loads.get(w, 0) for w in worker_ids}
+        for pool in (self.active_jobs, self.prebuffer_jobs):
+            for job in pool.values():
+                w_idx = getattr(job, "client_index", None)
+                if w_idx in loads:
+                    loads[w_idx] += 1
+        return loads
+
     def _get_next_client(self, cid: int):
         all_workers = list(ClientManager.multi_clients.keys())
         membership = ClientManager.channel_membership.get(cid)
@@ -204,25 +213,18 @@ class StreamController:
         if not worker_ids:
             raise RuntimeError("No worker clients available")
 
-        # If ready workers are all busy but other workers are idle, expand pool
+        all_loads = self._effective_worker_loads(all_workers)
+
+        # If ready workers are all busy but other workers have lower load, expand pool
         if worker_ids != all_workers:
-            ready_min_load = min(ClientManager.work_loads.get(w, 0) for w in worker_ids)
-            global_min_load = min(ClientManager.work_loads.get(w, 0) for w in all_workers)
+            ready_min_load = min(all_loads[w] for w in worker_ids)
+            global_min_load = min(all_loads[w] for w in all_workers)
             if ready_min_load > global_min_load:
-                # There are idle workers outside ready set - use all workers
                 worker_ids = all_workers
 
-        # Stable sticky assignment: if previous client is valid and has zero load or min load, keep it
-        previous = self.last_client.get(cid)
-        if previous in worker_ids:
-            prev_load = ClientManager.work_loads.get(previous, 0)
-            least_load = min(ClientManager.work_loads.get(w, 0) for w in worker_ids)
-            if prev_load == 0 or prev_load == least_load:
-                self.last_client[cid] = previous
-                return previous, ClientManager.multi_clients[previous]
-
-        chosen, client = ClientManager.get_least_loaded(worker_ids)
-        self.last_client[cid] = chosen
+        min_load = min(all_loads[w] for w in worker_ids)
+        least_loaded_ids = [w for w in worker_ids if all_loads[w] == min_load]
+        chosen, client = ClientManager.get_least_loaded(least_loaded_ids)
         return chosen, client
 
     async def init_hls(self, cid: int):
@@ -513,6 +515,7 @@ class StreamController:
         prev = self._player_snap(cid)
         self.pending_seek.pop(cid, None)
         self.playlist_players[cid].next()
+        self._persist_playback_position(cid, elapsed_sec=0.0)
         self.manual_jump[cid] = True
         self._trigger_skip(cid)
         cur = self._player_snap(cid)
@@ -523,6 +526,7 @@ class StreamController:
         prev = self._player_snap(cid)
         self.pending_seek.pop(cid, None)
         self.playlist_players[cid].previous()
+        self._persist_playback_position(cid, elapsed_sec=0.0)
         self.manual_jump[cid] = True
         self._trigger_skip(cid)
         cur = self._player_snap(cid)
@@ -540,6 +544,7 @@ class StreamController:
                 self.pending_seek[cid] = round(offset, 1)
             else:
                 self.pending_seek.pop(cid, None)
+            self._persist_playback_position(cid, elapsed_sec=round(offset, 1))
             self.manual_jump[cid] = True
             self._trigger_skip(cid)
             LOGGER.info(
@@ -647,6 +652,14 @@ class StreamController:
         if current_job is None and cid in self.pending_seek:
             start_offset = float(self.pending_seek.get(cid) or 0.0)
         duration_sec = float(stream.get("duration") or 0.0)
+        if duration_sec <= 0 and current_job is not None:
+            from tgstream.helpers.seek_preview import _METADATA_CACHE
+            cache_key = getattr(getattr(current_job, "file_id", None), "unique_id", None)
+            cached = _METADATA_CACHE.get(cache_key) if cache_key else None
+            if cached and float(cached.get("duration") or 0.0) > 0:
+                duration_sec = float(cached["duration"])
+                stream = dict(stream)
+                stream["duration"] = duration_sec
         current_job_is_active = current_job is not None and current_job is active
         published_sec = (
             float(hls.current_job_published_sec)
@@ -1060,6 +1073,7 @@ class StreamController:
                     self.manual_jump[cid] = False
                 else:
                     player.next()
+                    self._persist_playback_position(cid, elapsed_sec=0.0)
 
         except asyncio.CancelledError:
             raise
