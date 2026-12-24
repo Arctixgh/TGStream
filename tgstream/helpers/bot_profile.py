@@ -7,9 +7,8 @@ across all bots.
 """
 
 import asyncio
-import os
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Awaitable, Callable, Optional, Tuple
 
 from pyrogram import Client
 from pyrogram.errors import FloodWait, BadRequest
@@ -85,6 +84,22 @@ class BotProfileConfigurator:
             return False
         return True
 
+    @staticmethod
+    def _bot_username(client: Client) -> str:
+        return getattr(getattr(client, "me", None), "username", None) or "unknown"
+
+    async def _has_profile_photo(self, client: Client) -> bool:
+        try:
+            photos = client.get_chat_photos("me", limit=1)
+            if hasattr(photos, "__aiter__"):
+                async for _ in photos:
+                    return True
+                return False
+            resolved = await photos
+            return len(resolved) > 0
+        except Exception:
+            return False
+
     async def _get_current_profile(
         self, client: Client
     ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[bool]]:
@@ -94,20 +109,57 @@ class BotProfileConfigurator:
         or Nones on error.
         """
         try:
-            current_name = await client.get_bot_name(language_code="")
-            current_bio = await client.get_bot_info_short_description(language_code="")
-            current_description = await client.get_bot_info_description(language_code="")
-            # Check if bot has a profile photo
-            has_photo = False
-            try:
-                photos = await client.get_chat_photos("me", limit=1)
-                has_photo = len(photos) > 0
-            except Exception:
-                pass
+            current_name, current_bio, current_description, has_photo = await asyncio.gather(
+                client.get_bot_name(language_code=""),
+                client.get_bot_info_short_description(language_code=""),
+                client.get_bot_info_description(language_code=""),
+                self._has_profile_photo(client),
+            )
             return current_name, current_bio, current_description, has_photo
         except Exception as e:
-            LOGGER.warning(BOT_PROFILE["get_profile_failed"].format(username=getattr(client.me, 'username', 'unknown'), error=e))
+            LOGGER.warning(
+                BOT_PROFILE["get_profile_failed"].format(
+                    username=self._bot_username(client),
+                    error=e,
+                )
+            )
             return None, None, None, None
+
+    async def _update_text_field(
+        self,
+        client: Client,
+        field_label: str,
+        target_value: str,
+        current_value: Optional[str],
+        setter: Callable[[], Awaitable[bool]],
+        already_key: str,
+        no_confirm_key: str,
+        updated_key: str,
+        failed_key: str,
+        **format_extra,
+    ) -> Optional[bool]:
+        """Update a bot text field if it differs from the target value."""
+        username = self._bot_username(client)
+        if current_value == target_value:
+            LOGGER.debug(BOT_PROFILE[already_key].format(username=username))
+            return False
+
+        try:
+            updated = await setter()
+            if not updated:
+                LOGGER.warning(BOT_PROFILE[no_confirm_key].format(username=username))
+                return None
+            LOGGER.debug(BOT_PROFILE[updated_key].format(username=username, **format_extra))
+            return True
+        except FloodWait as e:
+            LOGGER.warning(f"FloodWait updating {field_label} for @{username}: {e.value}s")
+            return None
+        except BadRequest as e:
+            LOGGER.warning(f"BadRequest updating {field_label} for @{username}: {e}")
+            return None
+        except Exception as e:
+            LOGGER.error(BOT_PROFILE[failed_key].format(username=username, error=e))
+            return None
 
     async def _update_bot_name(
         self,
@@ -115,31 +167,19 @@ class BotProfileConfigurator:
         target_name: str,
         current_name: Optional[str],
     ) -> Optional[bool]:
-        """
-        Update bot name if different from target.
-        Returns True if updated, False if skipped or failed.
-        """
-        if current_name == target_name:
-            LOGGER.debug(BOT_PROFILE["name_already_correct"].format(username=client.me.username))
-            return False  # Skipped - already correct
-
-        try:
-            updated = await client.set_bot_name(target_name, language_code="")
-            if not updated:
-                LOGGER.warning(BOT_PROFILE["telegram_no_confirm_name"].format(username=client.me.username))
-                return None
-            LOGGER.debug(BOT_PROFILE["name_updated"].format(username=client.me.username, target_name=target_name))
-            return True
-        except FloodWait as e:
-            LOGGER.warning(f"FloodWait updating name for @{client.me.username}: {e.value}s")
-            # Don't retry on startup - just log and continue
-            return None
-        except BadRequest as e:
-            LOGGER.warning(f"BadRequest updating name for @{client.me.username}: {e}")
-            return None
-        except Exception as e:
-            LOGGER.error(BOT_PROFILE["name_update_failed"].format(username=client.me.username, error=e))
-            return None
+        """Update bot name if different from target."""
+        return await self._update_text_field(
+            client,
+            "name",
+            target_name,
+            current_name,
+            lambda: client.set_bot_name(target_name, language_code=""),
+            "name_already_correct",
+            "telegram_no_confirm_name",
+            "name_updated",
+            "name_update_failed",
+            target_name=target_name,
+        )
 
     async def _update_bot_description(
         self,
@@ -148,29 +188,17 @@ class BotProfileConfigurator:
         current_description: Optional[str],
     ) -> Optional[bool]:
         """Update the bot description if it differs from the target."""
-        if current_description == target_description:
-            LOGGER.debug(BOT_PROFILE["description_already_correct"].format(username=client.me.username))
-            return False
-
-        try:
-            updated = await client.set_bot_info_description(
-                target_description,
-                language_code="",
-            )
-            if not updated:
-                LOGGER.warning(BOT_PROFILE["telegram_no_confirm_description"].format(username=client.me.username))
-                return None
-            LOGGER.debug(BOT_PROFILE["description_updated"].format(username=client.me.username))
-            return True
-        except FloodWait as e:
-            LOGGER.warning(f"FloodWait updating description for @{client.me.username}: {e.value}s")
-            return None
-        except BadRequest as e:
-            LOGGER.warning(f"BadRequest updating description for @{client.me.username}: {e}")
-            return None
-        except Exception as e:
-            LOGGER.error(BOT_PROFILE["description_update_failed"].format(username=client.me.username, error=e))
-            return None
+        return await self._update_text_field(
+            client,
+            "description",
+            target_description,
+            current_description,
+            lambda: client.set_bot_info_description(target_description, language_code=""),
+            "description_already_correct",
+            "telegram_no_confirm_description",
+            "description_updated",
+            "description_update_failed",
+        )
 
     async def _update_bot_bio(
         self,
@@ -179,29 +207,17 @@ class BotProfileConfigurator:
         current_bio: Optional[str],
     ) -> Optional[bool]:
         """Update the short profile bio if it differs from the target."""
-        if current_bio == target_bio:
-            LOGGER.debug(BOT_PROFILE["bio_already_correct"].format(username=client.me.username))
-            return False
-
-        try:
-            updated = await client.set_bot_info_short_description(
-                target_bio,
-                language_code="",
-            )
-            if not updated:
-                LOGGER.warning(BOT_PROFILE["telegram_no_confirm_bio"].format(username=client.me.username))
-                return None
-            LOGGER.debug(BOT_PROFILE["bio_updated"].format(username=client.me.username))
-            return True
-        except FloodWait as e:
-            LOGGER.warning(f"FloodWait updating bio for @{client.me.username}: {e.value}s")
-            return None
-        except BadRequest as e:
-            LOGGER.warning(f"BadRequest updating bio for @{client.me.username}: {e}")
-            return None
-        except Exception as e:
-            LOGGER.error(BOT_PROFILE["bio_update_failed"].format(username=client.me.username, error=e))
-            return None
+        return await self._update_text_field(
+            client,
+            "bio",
+            target_bio,
+            current_bio,
+            lambda: client.set_bot_info_short_description(target_bio, language_code=""),
+            "bio_already_correct",
+            "telegram_no_confirm_bio",
+            "bio_updated",
+            "bio_update_failed",
+        )
 
     async def _update_bot_photo(
         self,
@@ -209,26 +225,24 @@ class BotProfileConfigurator:
         image_path: Path,
         has_photo: Optional[bool],
     ) -> Optional[bool]:
-        """
-        Update bot profile photo.
-        Returns True if updated, False if skipped or failed.
-        """
+        """Update bot profile photo. Returns True if updated, False if skipped, None on failure."""
+        username = self._bot_username(client)
         if has_photo:
-            LOGGER.debug(BOT_PROFILE["photo_already_exists"].format(username=client.me.username))
-            return False  # Skipped - already has photo
+            LOGGER.debug(BOT_PROFILE["photo_already_exists"].format(username=username))
+            return False
 
         try:
             await client.set_profile_photo(photo=str(image_path))
-            LOGGER.debug(BOT_PROFILE["photo_updated"].format(username=client.me.username, image_name=image_path.name))
+            LOGGER.debug(BOT_PROFILE["photo_updated"].format(username=username, image_name=image_path.name))
             return True
         except FloodWait as e:
-            LOGGER.warning(f"FloodWait updating photo for @{client.me.username}: {e.value}s")
+            LOGGER.warning(f"FloodWait updating photo for @{username}: {e.value}s")
             return None
         except BadRequest as e:
-            LOGGER.warning(f"BadRequest updating photo for @{client.me.username}: {e}")
+            LOGGER.warning(f"BadRequest updating photo for @{username}: {e}")
             return None
         except Exception as e:
-            LOGGER.error(BOT_PROFILE["photo_update_failed"].format(username=client.me.username, error=e))
+            LOGGER.error(BOT_PROFILE["photo_update_failed"].format(username=username, error=e))
             return None
 
     async def _configure_single_bot(self, role: str, config: dict) -> dict:
