@@ -6,6 +6,7 @@ from traceback import format_exc
 from typing import AsyncGenerator, Dict, List, Optional
 from pyrogram.errors import FloodWait, MessageIdInvalid
 from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.helpers.storage import get_storage
 from tgstream.helpers.tgstream_client import ClientManager, USER_FLOOD_LOCKS
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES, LOG_PLAYLIST_UPDATED
@@ -119,8 +120,7 @@ class PlaylistManager:
     async def restart(self):
         LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Restarting PlaylistManager", chat_id=self.chat_id)
         await self.stop()
-        if os.path.exists(self.save_path):
-            os.remove(self.save_path)
+        get_storage().delete_playlist(self.chat_id, save_path=self.save_path)
         self.playlist = []
         self.latest_id = 0
         self.current_index = 0
@@ -167,12 +167,8 @@ class PlaylistManager:
         self.playlist = []
         self.latest_id = 0
         self.current_index = 0
-        try:
-            if os.path.exists(self.save_path):
-                os.remove(self.save_path)
+        if get_storage().delete_playlist(self.chat_id, save_path=self.save_path):
             LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist cleared", chat_id=self.chat_id)
-        except OSError as e:
-            LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to delete playlist file: {e}")
 
     def remove_id(self, message_id: int) -> bool:
         if message_id in self.playlist:
@@ -598,24 +594,16 @@ class PlaylistManager:
                     "elapsed_sec": round(max(0.0, float(getattr(self, "saved_elapsed_sec", 0.0) or 0.0)), 1),
                 },
             }
-            try:
-                os.makedirs(self.save_dir, exist_ok=True)
-                tmp_path = f"{self.save_path}.tmp"
-                with open(tmp_path, "w", encoding="utf-8") as f:
-                    json.dump(data, f)
-                os.replace(tmp_path, self.save_path)
+            if get_storage().save_playlist(self.chat_id, data, save_path=self.save_path):
                 LOGGER.debug(
-                    f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist saved — {len(self.playlist)} video(s) → {self.save_path}",
+                    f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist saved — {len(self.playlist)} video(s)",
                 )
-            except OSError as e:
-                LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] Failed to save playlist: {e}")
 
     def load(self) -> bool:
-        if not os.path.exists(self.save_path):
+        data = get_storage().load_playlist(self.chat_id, save_path=self.save_path)
+        if not data:
             return False
         try:
-            with open(self.save_path, "r") as f:
-                data = json.load(f)
             if data.get("chat_id") != self.chat_id:
                 LOGGER.warning(
                     f"[{format_channel_label(self.chat_id, self.channel_name)}] chat_id mismatch in saved file — rebuilding playlist."
@@ -637,7 +625,7 @@ class PlaylistManager:
                     self.current_index = 0
                 self.saved_elapsed_sec = 0.0
             LOGGER.debug(
-                f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist loaded — {len(self.playlist)} video(s) → {self.save_path}",
+                f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist loaded — {len(self.playlist)} video(s)",
             )
             return True
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:

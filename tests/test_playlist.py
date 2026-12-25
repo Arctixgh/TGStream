@@ -3,11 +3,22 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from tgstream.config import Telegram
+from tgstream.helpers import storage
 from tgstream.helpers.playlist_manager import PlaylistManager
 from tgstream.helpers.playlist_player import PlaylistPlayer
 
 
 class TestPlaylistPersistence(unittest.TestCase):
+    def setUp(self):
+        self._orig_db_mode = Telegram.DB_MODE
+        Telegram.DB_MODE = "json"
+        storage.reset_storage_cache()
+
+    def tearDown(self):
+        Telegram.DB_MODE = self._orig_db_mode
+        storage.reset_storage_cache()
+
     def test_save_and_load_restores_current_id_even_after_shift(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             pm = PlaylistManager(chat_id=-100999, playlist_dir=tmpdir)

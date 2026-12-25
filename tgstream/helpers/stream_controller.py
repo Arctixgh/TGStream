@@ -7,6 +7,7 @@ from pyrogram.errors import MessageIdInvalid
 
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.helpers.storage import get_storage
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.helpers.byteStreamer import ByteStreamer
 from tgstream.helpers.playlist_manager import PlaylistManager
@@ -59,14 +60,13 @@ class StreamController:
         saved_channels: List[int] = []
         self._removed_env = set()
 
-        if os.path.isfile(self.channels_file):
+        data = get_storage().load_channels(channels_file=self.channels_file)
+        if data:
             try:
-                with open(self.channels_file, "r", encoding="utf-8") as f:
-                    data = json.load(f) or {}
                 saved_channels = [int(c) for c in data.get("channels", [])]
                 self._removed_env = {int(c) for c in data.get("removed_env", [])}
             except Exception as e:
-                LOGGER.warning(f"Failed loading {self.channels_file}: {e}")
+                LOGGER.warning(f"Failed parsing persisted channels: {e}")
 
         merged: List[int] = []
         seen: Set[int] = set()
@@ -81,17 +81,11 @@ class StreamController:
         return merged
 
     def _save_channels(self) -> None:
-        parent = os.path.dirname(self.channels_file)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
         payload = {
             "channels": [int(c) for c in self.playlist_managers.keys()],
             "removed_env": sorted(self._removed_env),
         }
-        tmp = f"{self.channels_file}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-        os.replace(tmp, self.channels_file)
+        get_storage().save_channels(payload, channels_file=self.channels_file)
 
     async def init_channels(self, channels):
         for raw_cid in channels:

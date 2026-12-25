@@ -200,6 +200,9 @@ ALERT_TITLES = {
     "startup_failed": "Startup Failed",
     "web_server_bind_failed": "Web Server Bind Failed",
     "segment_job_error": "Segment Job Error",
+    "storage_bridge_error": "Database Bridge Error",
+    "storage_mongo_error": "MongoDB Storage Error",
+    "storage_migration": "Database Migration Summary",
 }
 
 # Telegram bot command menu descriptions

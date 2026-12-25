@@ -1,0 +1,30 @@
+{
+  "name": "tgstream-db-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker HTTPS-to-MongoDB bridge for TGStream (for Termux and environments without direct MongoDB)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "mongodb": "^8.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "MONGODB_URI": {
+        "description": "Required secret. Enter your MongoDB Atlas non-SRV connection string."
+      },
+      "DB_BRIDGE_TOKEN": {
+        "description": "Required secret. Enter a secure random bearer token matching DB_BRIDGE_TOKEN in your TGStream .env file."
+      },
+      "DB_NAME": {
+        "description": "MongoDB database name. Default: tgstream."
+      }
+    }
+  }
+
+}

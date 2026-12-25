@@ -32,8 +32,11 @@ class Telegram:
     MULTI_TOKEN15 = os.getenv("MULTI_TOKEN15", "")
 
     BIN_CHANNEL = int(os.getenv("BIN_CHANNEL", 0))
-    DB_URI = os.getenv("DB_URI", "")
-    DB_NAME = os.getenv("DB_NAME", "tgstream")
+    DB_MODE = os.getenv("DB_MODE", "json").strip().lower() or "json"
+    DB_URI = os.getenv("DB_URI", "").strip()
+    DB_NAME = os.getenv("DB_NAME", "tgstream").strip() or "tgstream"
+    DB_BRIDGE_URL = os.getenv("DB_BRIDGE_URL", "").strip().rstrip("/")
+    DB_BRIDGE_TOKEN = os.getenv("DB_BRIDGE_TOKEN", "").strip()
 
     PORT = int(os.getenv("PORT", 8080))
     BASE_URL = os.getenv("BASE_URL", "").strip().rstrip("/")
@@ -84,8 +87,17 @@ _REQUIRED = {
     "API_HASH": Telegram.API_HASH,
     "BOT_TOKEN": Telegram.BOT_TOKEN,
     "HELPER_BOT_TOKEN": Telegram.HELPER_BOT_TOKEN,
-    "DB_URI": Telegram.DB_URI,
 }
+
+if Telegram.DB_MODE not in ("json", "mongodb", "bridge"):
+    raise EnvironmentError(
+        f"Invalid DB_MODE={Telegram.DB_MODE!r}; expected one of: json, mongodb, bridge"
+    )
+
+if Telegram.DB_MODE == "mongodb":
+    _REQUIRED["DB_URI"] = Telegram.DB_URI
+elif Telegram.DB_MODE == "bridge":
+    _REQUIRED["DB_BRIDGE_URL"] = Telegram.DB_BRIDGE_URL
 
 missing = [k for k, v in _REQUIRED.items() if not v]
 

@@ -44,6 +44,7 @@ from tgstream.helpers.bot_profile import (
     schedule_worker_webhook_cleanup,
     schedule_bot_profile_configuration,
 )
+from tgstream.helpers.storage import migrate_json_to_storage, reset_storage_cache
 from tgstream.utils.pro import SetInterval
 
 
@@ -90,6 +91,7 @@ async def start_services() -> None:
         )
         
         
+        await asyncio.to_thread(migrate_json_to_storage)
         active_channels = controller.load_channels(Telegram.CHANNELS)
         await controller.init_channels(active_channels)
         await ClientManager.check_channels_membership(active_channels)
@@ -166,6 +168,8 @@ async def stop_services() -> None:
                 await asyncio.wait_for(controller.stop(), timeout=10)
             except asyncio.TimeoutError:
                 LOGGER.warning(LOG_MESSAGES["timed_out_controller"])
+
+        reset_storage_cache()
 
         try:
             await asyncio.wait_for(close_all_user_sessions(), timeout=3)

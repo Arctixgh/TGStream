@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.1.0-0ea5e9?style=for-the-badge" alt="Version v5.1.0" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.2.1-0ea5e9?style=for-the-badge" alt="Version v5.2.1" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -17,6 +17,7 @@
 
 - **🎬 Gapless Live HLS Streaming** — Pre-buffers the next track in the background while the current track streams, seamlessly inserting `#EXT-X-DISCONTINUITY` and maintaining continuous MPEG-TS PTS continuity across tracks (`list_size = 10`, `2s` `.ts` segments).
 - **⚡ In-Memory Chunk Streaming & Bounded Disk Buffer** — `ByteStreamer` pulls `1 MB` chunks straight from Telegram into FFmpeg via `/_internal/media/{job_id}` without saving full videos to disk, keeping only the sliding live window + bounded staging queue (`max_buffered_segments = 8`); worker-indexed retry and connection logs identify the affected client.
+- **💾 Configurable Persistence (`json` / `mongodb` / `bridge`)** — Choose between local atomic JSON files (`DB_MODE=json`), direct MongoDB (`DB_MODE=mongodb`), or a Termux-friendly HTTPS Cloudflare Worker → MongoDB Atlas bridge (`DB_MODE=bridge`) with Keep-Alive connection reuse, retries, dirty-check/progress throttling, and idempotent batch migration on startup.
 - **🤖 Multi-Worker Client Pool** — Balances downloads across `MULTI_TOKEN1`–`MULTI_TOKEN15` by selecting the least-loaded ready worker, with pre-warmed DC media sessions, automatic startup webhook cleanup, role-based `/start` info with command reactions, and automatic skipping of expired/invalid worker tokens at startup.
 - **⏱ Progress Seek, Start-At & Resume Playback** — Seek live tracks with timestamps (`05:30`, `1:10:00`, `1:2:3`), durations (`90`, `90s`, `2m`, `1.5h`), relative offsets (`+30s`, `-30s`, `+2m`), or percentages (`50%`) via `/seek`, `/control` quick buttons, or `/admin` (clickable progress bar + seek input), and jump directly to tracks at a chosen start time using FFmpeg HTTP `Range` input seeking (`-ss` before `-i`) with seek-aligned `Size`, `Parts`, `Progress`, and `Ends` metrics. Playback position (`elapsed_sec`) is persisted in `playlist/<cid>.json` so streams automatically resume from where they stopped on restart (with a `Playback Resumed` alert).
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (Telegram thumbnails first, generated 5-second frames when missing), playback duration probing for document videos, action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
@@ -112,8 +113,11 @@ On startup, TG Stream truncates `log.txt` for a clean run, binds the web server 
 | `API_HASH` | Yes | — | Telegram API Hash |
 | `BOT_TOKEN` | Yes | — | Main Bot token (playlist & stream playback controls) |
 | `HELPER_BOT_TOKEN` | Yes | — | Helper Bot token (workers, speed test, logs, membership checks) |
-| `DB_URI` | Yes | — | Configured database URI (checked on startup) |
+| `DB_MODE` | No | `json` | Storage backend: `json` (local files), `mongodb` (direct `pymongo`), or `bridge` (Cloudflare Worker HTTPS bridge) |
+| `DB_URI` | When `DB_MODE=mongodb` | `""` | MongoDB connection string |
 | `DB_NAME` | No | `tgstream` | Database name |
+| `DB_BRIDGE_URL` | When `DB_MODE=bridge` | `""` | Deployed Cloudflare Worker URL (e.g. `https://tgstream-db-bridge.<subdomain>.workers.dev`) |
+| `DB_BRIDGE_TOKEN` | Recommended for `bridge` | `""` | Bearer secret token shared between `.env` and the Cloudflare Worker |
 | `MULTI_TOKEN1`..`15` | No | `""` | Additional bot tokens used as download workers |
 | `CHANNELS` | No | `""` | Comma-separated channel IDs (e.g. `-1001234567890`) |
 | `OWNER_ID` | No | `0` | Owner Telegram numeric user ID |
@@ -208,6 +212,51 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 
 ---
 
+## 💾 Storage Backends & Cloudflare Worker Bridge
+
+TGStream persists playlists and channel state via [storage.py](tgstream/helpers/storage.py) using one of three `DB_MODE` options:
+
+| Mode | Best For | Requirements |
+|---|---|---|
+| `json` *(default)* | Local PC / quick start | None (writes `playlist/*.json`) |
+| `mongodb` | VPS / Docker / PC | `pip install pymongo` + `DB_URI` |
+| `bridge` | **Termux (Android)** / restricted networks | Deployed `cf-worker/` + `DB_BRIDGE_URL` + `DB_BRIDGE_TOKEN` |
+
+### Setting Up `DB_MODE=bridge` (Cloudflare Worker → MongoDB Atlas)
+
+1. **MongoDB Atlas:**
+   - Allow `0.0.0.0/0` in **Security → Network Access** (Cloudflare Workers use dynamic edge IPs).
+   - In **Connect → Drivers → Node.js**, enable **Legacy URI String** (non-SRV `mongodb://...` with `:27017` shard hostnames).
+2. **Deploy the Worker (`cf-worker/`):**
+
+   [![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Arctixgh/TGStream/tree/main/cf-worker)
+
+   Click the button above for one-click Cloudflare Dashboard deployment and enter `MONGODB_URI` and `DB_BRIDGE_TOKEN` in the setup popup, **or** deploy via CLI:
+
+   ```bash
+   cd cf-worker
+   npm install
+   npx wrangler login
+   npx wrangler secret put MONGODB_URI      # Paste your non-SRV mongodb://... string
+   npx wrangler secret put DB_BRIDGE_TOKEN  # Any strong random secret token
+   npx wrangler deploy
+   ```
+   Verify with:
+   ```bash
+   curl -H "Authorization: Bearer <DB_BRIDGE_TOKEN>" \
+     "https://tgstream-db-bridge.<your-subdomain>.workers.dev/health?deep=1&db=tgstream"
+   ```
+3. **Configure TGStream (`.env`):**
+   ```env
+   DB_MODE=bridge
+   DB_BRIDGE_URL=https://tgstream-db-bridge.<your-subdomain>.workers.dev
+   DB_BRIDGE_TOKEN=<your-secret-token>
+   DB_NAME=tgstream
+   ```
+4. **Automatic Safe Migration:** On startup with `DB_MODE=bridge` or `mongodb`, `migrate_json_to_storage()` checks MongoDB and only uploads local `playlist/*.json` files that do **not** exist in MongoDB yet—existing remote playlists are never overwritten.
+
+---
+
 ## 🌐 Versioned API & Admin Console
 
 The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-documented JSON API; `/docs` and `/openapi.json` describe its available routes. Existing `/api/*` URLs remain as backwards-compatible aliases but are omitted from the schema. The web UI uses same-origin `/api/v1` endpoints.
@@ -250,7 +299,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 149 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, background worker webhook cleanup, and preview-transfer load accounting, `/check`, `/addchannel`, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` (Main, Helper, & Worker bots with reactions) & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 158 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, storage backends (`json`, `mongodb`, `bridge` keep-alive/retries/throttling/batch migration), ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, background worker webhook cleanup, and preview-transfer load accounting, `/check`, `/addchannel`, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` (Main, Helper, & Worker bots with reactions) & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -261,8 +310,13 @@ Includes 149 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 
 ```text
 TgStream3.0Code/
+├── cf-worker/                      # Cloudflare Worker HTTPS-to-MongoDB Atlas bridge (for Termux / DB_MODE=bridge)
+│   ├── src/index.js                # Worker REST API (/health, /playlists, /state, /batch)
+│   ├── package.json                # Worker dependencies (mongodb@^8.0.0, wrangler@^4.177.0)
+│   ├── wrangler.toml               # compatibility_date = "2026-01-01" & nodejs_compat
+│   └── README.md                   # Worker setup & deployment guide
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v5.1.0), loop & controller init
+│   ├── __init__.py                 # Version metadata (v5.2.1), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image
@@ -299,6 +353,7 @@ TgStream3.0Code/
 │   │   ├── playlist_manager.py     # Channel scanner, alerts & playlist/channels JSON persistence
 │   │   ├── playlist_player.py      # Always-loop track cursor & navigation
 │   │   ├── restart.py              # .restartmessage persistence, process relaunch & startup verification
+│   │   ├── storage.py              # Unified persistence layer (JsonStorage, MongoStorage, BridgeStorage)
 │   │   ├── stream_controller.py    # Pre-buffering, job lifecycle, ETA & channel controls
 │   │   ├── tgstream_client.py      # Main, Helper, worker pool & channel membership checker
 │   │   └── web_server.py           # FastAPI server, root `/` & `/hls` UI, LAN/public URLs & segments

@@ -1,0 +1,768 @@
+"""Unified storage backend supporting local JSON, direct MongoDB, and Cloudflare Worker HTTP bridge."""
+
+from __future__ import annotations
+
+import asyncio
+import http.client
+import json
+import os
+import ssl
+import threading
+import time
+import urllib.parse
+from abc import ABC, abstractmethod
+from typing import Any, Dict, List, Optional, Tuple
+
+from tgstream.config import Telegram
+from tgstream.content import ALERT_TITLES
+from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.logger import get_logger
+
+LOGGER = get_logger("tgstream.storage")
+
+VALID_DB_MODES = ("json", "mongodb", "bridge")
+_storage_instance: Optional["StorageBackend"] = None
+
+
+def _emit_storage_alert(
+    title: str,
+    details: List[Tuple[str, Any]],
+    *,
+    level: str = "ERROR",
+    key: str = "storage",
+    cooldown: float = 300.0,
+) -> None:
+    """Schedule a cooldown-deduplicated LOG_CHANNEL alert for storage events."""
+    try:
+        schedule_log_alert(title, details, level=level, key=key, cooldown=cooldown)
+    except Exception:
+        pass
+
+
+class BridgeError(RuntimeError):
+    """Base error for Cloudflare Worker bridge failures."""
+
+
+class BridgeAuthError(BridgeError):
+    """Raised when the bridge rejects authentication (HTTP 401/403)."""
+
+
+class BridgeValidationError(BridgeError):
+    """Raised when the bridge rejects a request payload (HTTP 400/413)."""
+
+
+class StorageBackend(ABC):
+    """Abstract persistence backend for channel playlists and controller state."""
+
+    mode: str = "json"
+
+    @abstractmethod
+    def load_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Load saved playlist data for a channel, or None if not found."""
+
+    @abstractmethod
+    def save_playlist(
+        self, chat_id: int, data: Dict[str, Any], save_path: Optional[str] = None
+    ) -> bool:
+        """Persist playlist data for a channel."""
+
+    @abstractmethod
+    def delete_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> bool:
+        """Delete saved playlist data for a channel."""
+
+    @abstractmethod
+    def load_channels(
+        self, channels_file: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Load persisted channel list and removed_env state."""
+
+    @abstractmethod
+    def save_channels(
+        self, data: Dict[str, Any], channels_file: Optional[str] = None
+    ) -> bool:
+        """Persist channel list and removed_env state."""
+
+    async def async_load_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        return await asyncio.to_thread(self.load_playlist, chat_id, save_path)
+
+    async def async_save_playlist(
+        self, chat_id: int, data: Dict[str, Any], save_path: Optional[str] = None
+    ) -> bool:
+        return await asyncio.to_thread(self.save_playlist, chat_id, data, save_path)
+
+    async def async_delete_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> bool:
+        return await asyncio.to_thread(self.delete_playlist, chat_id, save_path)
+
+    async def async_load_channels(
+        self, channels_file: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        return await asyncio.to_thread(self.load_channels, channels_file)
+
+    async def async_save_channels(
+        self, data: Dict[str, Any], channels_file: Optional[str] = None
+    ) -> bool:
+        return await asyncio.to_thread(self.save_channels, data, channels_file)
+
+    def close(self) -> None:
+        """Release any held connections."""
+
+
+class JsonStorage(StorageBackend):
+    """Local JSON file storage backend."""
+
+    mode = "json"
+
+    @staticmethod
+    def _resolve_playlist_path(chat_id: int, save_path: Optional[str]) -> str:
+        return save_path or os.path.join("playlist", f"{chat_id}.json")
+
+    @staticmethod
+    def _resolve_channels_path(channels_file: Optional[str]) -> str:
+        return channels_file or os.path.join("playlist", "channels.json")
+
+    @staticmethod
+    def _read_json(path: str) -> Optional[Dict[str, Any]]:
+        if not os.path.isfile(path):
+            return None
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+
+    @staticmethod
+    def _write_json(path: str, data: Dict[str, Any], indent: Optional[int] = None) -> None:
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp_path = f"{path}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=indent)
+        os.replace(tmp_path, path)
+
+    def load_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        path = self._resolve_playlist_path(chat_id, save_path)
+        try:
+            return self._read_json(path)
+        except Exception as e:
+            LOGGER.error(f"Failed to load playlist JSON {path}: {e}")
+            return None
+
+    def save_playlist(
+        self, chat_id: int, data: Dict[str, Any], save_path: Optional[str] = None
+    ) -> bool:
+        path = self._resolve_playlist_path(chat_id, save_path)
+        try:
+            self._write_json(path, data)
+            return True
+        except OSError as e:
+            LOGGER.error(f"Failed to save playlist JSON {path}: {e}")
+            return False
+
+    def delete_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> bool:
+        path = self._resolve_playlist_path(chat_id, save_path)
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+            return True
+        except OSError as e:
+            LOGGER.warning(f"Failed to delete playlist JSON {path}: {e}")
+            return False
+
+    def load_channels(
+        self, channels_file: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        path = self._resolve_channels_path(channels_file)
+        try:
+            return self._read_json(path)
+        except Exception as e:
+            LOGGER.warning(f"Failed loading {path}: {e}")
+            return None
+
+    def save_channels(
+        self, data: Dict[str, Any], channels_file: Optional[str] = None
+    ) -> bool:
+        path = self._resolve_channels_path(channels_file)
+        try:
+            self._write_json(path, data, indent=2)
+            return True
+        except OSError as e:
+            LOGGER.error(f"Failed saving {path}: {e}")
+            return False
+
+
+class MongoStorage(StorageBackend):
+    """Direct MongoDB storage backend using pymongo."""
+
+    mode = "mongodb"
+
+    def __init__(self, uri: str, db_name: str = "tgstream") -> None:
+        if not uri:
+            raise ValueError("DB_URI is required when DB_MODE=mongodb")
+        try:
+            from pymongo import MongoClient
+        except ImportError as exc:
+            raise RuntimeError(
+                "pymongo is required for DB_MODE=mongodb. "
+                "Install it with `pip install pymongo` or use DB_MODE=bridge on Termux."
+            ) from exc
+
+        self._client = MongoClient(uri, serverSelectionTimeoutMS=8000)
+        self._db = self._client[db_name or "tgstream"]
+        self._playlists = self._db["playlists"]
+        self._state = self._db["app_state"]
+
+    def load_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            doc = self._playlists.find_one({"_id": int(chat_id)}, {"_id": 0})
+            return doc if isinstance(doc, dict) else None
+        except Exception as e:
+            LOGGER.error(f"MongoDB load_playlist({chat_id}) failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_mongo_error"],
+                [("Operation", "load_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="mongo_err:load_playlist",
+            )
+            return None
+
+    def save_playlist(
+        self, chat_id: int, data: Dict[str, Any], save_path: Optional[str] = None
+    ) -> bool:
+        try:
+            payload = {"_id": int(chat_id), **data}
+            self._playlists.replace_one({"_id": int(chat_id)}, payload, upsert=True)
+            return True
+        except Exception as e:
+            LOGGER.error(f"MongoDB save_playlist({chat_id}) failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_mongo_error"],
+                [("Operation", "save_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="mongo_err:save_playlist",
+            )
+            return False
+
+    def delete_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> bool:
+        try:
+            self._playlists.delete_one({"_id": int(chat_id)})
+            return True
+        except Exception as e:
+            LOGGER.warning(f"MongoDB delete_playlist({chat_id}) failed: {e}")
+            return False
+
+    def load_channels(
+        self, channels_file: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            doc = self._state.find_one({"_id": "channels"}, {"_id": 0})
+            return doc if isinstance(doc, dict) else None
+        except Exception as e:
+            LOGGER.warning(f"MongoDB load_channels failed: {e}")
+            return None
+
+    def save_channels(
+        self, data: Dict[str, Any], channels_file: Optional[str] = None
+    ) -> bool:
+        try:
+            payload = {"_id": "channels", **data}
+            self._state.replace_one({"_id": "channels"}, payload, upsert=True)
+            return True
+        except Exception as e:
+            LOGGER.error(f"MongoDB save_channels failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_mongo_error"],
+                [("Operation", "save_channels"), ("Error", str(e)[:300])],
+                key="mongo_err:save_channels",
+            )
+            return False
+
+    def close(self) -> None:
+        try:
+            self._client.close()
+        except Exception:
+            pass
+
+
+class BridgeStorage(StorageBackend):
+    """Persistent HTTPS JSON bridge storage backend (Cloudflare Worker -> MongoDB)."""
+
+    mode = "bridge"
+
+    def __init__(
+        self,
+        base_url: str,
+        token: str = "",
+        db_name: str = "tgstream",
+        timeout: int = 12,
+        max_retries: int = 2,
+        progress_throttle_sec: float = 60.0,
+    ) -> None:
+        cleaned = (base_url or "").strip().rstrip("/")
+        if not cleaned:
+            raise ValueError("DB_BRIDGE_URL is required when DB_MODE=bridge")
+        parsed = urllib.parse.urlparse(cleaned)
+        if parsed.scheme not in ("https", "http") or not parsed.netloc:
+            raise ValueError("DB_BRIDGE_URL must be a valid http(s) URL")
+
+        self.base_url = cleaned
+        self._scheme = parsed.scheme
+        self._host = parsed.hostname or ""
+        self._port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        self._base_path = parsed.path.rstrip("/")
+        self.token = (token or "").strip()
+        self.db_name = (db_name or "tgstream").strip() or "tgstream"
+        self.timeout = timeout
+        self.max_retries = max(0, int(max_retries))
+        self.progress_throttle_sec = max(0.0, float(progress_throttle_sec))
+
+        self._local = threading.local()
+        self._conns_lock = threading.Lock()
+        self._conns: List[http.client.HTTPConnection] = []
+        self._ssl_ctx = ssl.create_default_context()
+
+        # Dirty-check & progress-save throttling caches
+        self._state_lock = threading.Lock()
+        self._last_saved_playlists: Dict[int, Dict[str, Any]] = {}
+        self._last_playlist_write_at: Dict[int, float] = {}
+        self._last_saved_channels: Optional[Dict[str, Any]] = None
+
+    def _get_connection(self) -> http.client.HTTPConnection:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
+        if self._scheme == "https":
+            conn = http.client.HTTPSConnection(
+                self._host,
+                self._port,
+                timeout=self.timeout,
+                context=self._ssl_ctx,
+            )
+        else:
+            conn = http.client.HTTPConnection(
+                self._host,
+                self._port,
+                timeout=self.timeout,
+            )
+        self._local.conn = conn
+        with self._conns_lock:
+            self._conns.append(conn)
+        return conn
+
+    def _reset_connection(self) -> None:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            self._local.conn = None
+            with self._conns_lock:
+                if conn in self._conns:
+                    self._conns.remove(conn)
+
+    def close(self) -> None:
+        self._local.conn = None
+        with self._conns_lock:
+            for conn in self._conns:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            self._conns.clear()
+
+    def _send_once(
+        self,
+        method: str,
+        target: str,
+        raw_body: Optional[bytes],
+        headers: Dict[str, str],
+    ) -> Tuple[int, bytes]:
+        conn = self._get_connection()
+        try:
+            conn.request(method, target, body=raw_body, headers=headers)
+            resp = conn.getresponse()
+            body = resp.read()
+            return resp.status, body
+        except Exception:
+            self._reset_connection()
+            raise
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: Optional[Dict[str, Any]] = None,
+        extra_query: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        params = {"db": self.db_name}
+        if extra_query:
+            params.update(extra_query)
+        query = urllib.parse.urlencode(params)
+        target = f"{self._base_path}{path}?{query}"
+
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": "TGStream-Bridge/1.0",
+            "Connection": "keep-alive",
+        }
+        raw_body = None
+        if body is not None:
+            raw_body = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+
+        last_exc: Optional[Exception] = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                status, raw = self._send_once(method, target, raw_body, headers)
+                if status in (401, 403):
+                    raise BridgeAuthError(
+                        f"Bridge authentication failed on {method} {path} (HTTP {status})"
+                    )
+                if status in (400, 413):
+                    raise BridgeValidationError(
+                        f"Bridge rejected payload on {method} {path} (HTTP {status})"
+                    )
+                if status >= 500:
+                    raise BridgeError(f"Bridge {method} {path} failed with HTTP {status}")
+                if status < 200 or status >= 300:
+                    raise BridgeError(f"Bridge {method} {path} returned HTTP {status}")
+
+                payload = json.loads(raw.decode("utf-8") or "{}")
+                if not isinstance(payload, dict) or payload.get("ok") is not True:
+                    raise BridgeError(
+                        f"Bridge {method} {path} returned an unsuccessful response"
+                    )
+                return payload
+            except (BridgeAuthError, BridgeValidationError):
+                raise
+            except Exception as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    time.sleep(0.3 * (2 ** attempt))
+
+        raise BridgeError(str(last_exc) if last_exc else f"Bridge {method} {path} failed")
+
+    def health_check(self, deep: bool = True) -> Dict[str, Any]:
+        """Check bridge reachability and (when deep=True) live MongoDB ping."""
+        try:
+            extra = {"deep": "1"} if deep else None
+            return self._request("GET", "/health", extra_query=extra)
+        except Exception as e:
+            LOGGER.warning(f"Bridge health_check failed: {e}")
+            return {"ok": False, "error": str(e)}
+
+    async def async_health_check(self, deep: bool = True) -> Dict[str, Any]:
+        return await asyncio.to_thread(self.health_check, deep)
+
+    def list_playlists(self) -> Optional[List[Dict[str, Any]]]:
+        """Fetch all playlist documents in a single request."""
+        try:
+            res = self._request("GET", "/playlists")
+            data = res.get("data")
+            return data if isinstance(data, list) else None
+        except Exception as e:
+            LOGGER.error(f"Bridge list_playlists failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_bridge_error"],
+                [("Operation", "list_playlists"), ("Error", str(e)[:300])],
+                key="bridge_err:list_playlists",
+            )
+            return None
+
+    def batch_upsert(
+        self,
+        playlists: Optional[List[Dict[str, Any]]] = None,
+        state: Optional[List[Dict[str, Any]]] = None,
+    ) -> bool:
+        """Upsert multiple playlists and/or state documents in a single Worker request."""
+        payload: Dict[str, Any] = {}
+        if playlists:
+            payload["playlists"] = playlists
+        if state:
+            payload["state"] = state
+        if not payload:
+            return True
+        try:
+            self._request("POST", "/batch", payload)
+            return True
+        except Exception as e:
+            LOGGER.error(f"Bridge batch_upsert failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_bridge_error"],
+                [("Operation", "batch_upsert"), ("Error", str(e)[:300])],
+                key="bridge_err:batch_upsert",
+            )
+            return False
+
+    def load_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            res = self._request("GET", f"/playlists/{int(chat_id)}")
+            data = res.get("data")
+            if isinstance(data, dict):
+                with self._state_lock:
+                    self._last_saved_playlists[int(chat_id)] = json.loads(json.dumps(data))
+                return data
+            return None
+        except Exception as e:
+            LOGGER.error(f"Bridge load_playlist({chat_id}) failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_bridge_error"],
+                [("Operation", "load_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="bridge_err:load_playlist",
+            )
+            return None
+
+    @staticmethod
+    def _is_progress_only_change(prev: Dict[str, Any], curr: Dict[str, Any]) -> bool:
+        if (
+            prev.get("chat_id") != curr.get("chat_id")
+            or prev.get("channel_name") != curr.get("channel_name")
+            or prev.get("latest_id") != curr.get("latest_id")
+            or prev.get("playlist") != curr.get("playlist")
+        ):
+            return False
+        prev_player = prev.get("player") or {}
+        curr_player = curr.get("player") or {}
+        return (
+            prev_player.get("current_index") == curr_player.get("current_index")
+            and prev_player.get("current_id") == curr_player.get("current_id")
+        )
+
+    def save_playlist(
+        self, chat_id: int, data: Dict[str, Any], save_path: Optional[str] = None
+    ) -> bool:
+        cid = int(chat_id)
+        now_ts = time.monotonic()
+        with self._state_lock:
+            prev = self._last_saved_playlists.get(cid)
+            if prev is not None:
+                if prev == data:
+                    return True
+                if (
+                    self.progress_throttle_sec > 0
+                    and self._is_progress_only_change(prev, data)
+                    and (now_ts - self._last_playlist_write_at.get(cid, 0.0)) < self.progress_throttle_sec
+                ):
+                    return True
+
+        try:
+            self._request("PUT", f"/playlists/{cid}", data)
+            with self._state_lock:
+                self._last_saved_playlists[cid] = json.loads(json.dumps(data))
+                self._last_playlist_write_at[cid] = time.monotonic()
+            return True
+        except Exception as e:
+            LOGGER.error(f"Bridge save_playlist({chat_id}) failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_bridge_error"],
+                [("Operation", "save_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="bridge_err:save_playlist",
+            )
+            return False
+
+    def delete_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> bool:
+        cid = int(chat_id)
+        try:
+            self._request("DELETE", f"/playlists/{cid}")
+            with self._state_lock:
+                self._last_saved_playlists.pop(cid, None)
+                self._last_playlist_write_at.pop(cid, None)
+            return True
+        except Exception as e:
+            LOGGER.warning(f"Bridge delete_playlist({chat_id}) failed: {e}")
+            return False
+
+    def load_channels(
+        self, channels_file: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            res = self._request("GET", "/state/channels")
+            data = res.get("data")
+            if isinstance(data, dict):
+                with self._state_lock:
+                    self._last_saved_channels = json.loads(json.dumps(data))
+                return data
+            return None
+        except Exception as e:
+            LOGGER.warning(f"Bridge load_channels failed: {e}")
+            return None
+
+    def save_channels(
+        self, data: Dict[str, Any], channels_file: Optional[str] = None
+    ) -> bool:
+        with self._state_lock:
+            if self._last_saved_channels == data:
+                return True
+        try:
+            self._request("PUT", "/state/channels", data)
+            with self._state_lock:
+                self._last_saved_channels = json.loads(json.dumps(data))
+            return True
+        except Exception as e:
+            LOGGER.error(f"Bridge save_channels failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_bridge_error"],
+                [("Operation", "save_channels"), ("Error", str(e)[:300])],
+                key="bridge_err:save_channels",
+            )
+            return False
+
+
+def create_storage_backend() -> StorageBackend:
+    """Instantiate the configured storage backend from Telegram config."""
+    mode = (getattr(Telegram, "DB_MODE", "json") or "json").strip().lower()
+    if mode == "json":
+        return JsonStorage()
+    if mode == "mongodb":
+        return MongoStorage(Telegram.DB_URI, Telegram.DB_NAME)
+    if mode == "bridge":
+        return BridgeStorage(
+            Telegram.DB_BRIDGE_URL,
+            Telegram.DB_BRIDGE_TOKEN,
+            Telegram.DB_NAME,
+        )
+    raise ValueError(
+        f"Unsupported DB_MODE={mode!r}; expected one of {', '.join(VALID_DB_MODES)}"
+    )
+
+
+def get_storage() -> StorageBackend:
+    """Return the cached StorageBackend instance."""
+    global _storage_instance
+    if _storage_instance is None:
+        _storage_instance = create_storage_backend()
+    return _storage_instance
+
+
+def reset_storage_cache() -> None:
+    """Clear the cached StorageBackend (primarily for tests)."""
+    global _storage_instance
+    if _storage_instance is not None:
+        _storage_instance.close()
+    _storage_instance = None
+
+
+def migrate_json_to_storage(
+    playlist_dir: str = "playlist",
+    channels_file: str = "playlist/channels.json",
+) -> Dict[str, Any]:
+    """Sync local JSON playlist/channel files to the active remote backend when different."""
+    backend = get_storage()
+    summary = {"mode": backend.mode, "migrated": 0, "unchanged": 0, "errors": 0}
+    if backend.mode == "json":
+        return summary
+
+    json_backend = JsonStorage()
+
+    local_channels = (
+        json_backend.load_channels(channels_file=channels_file)
+        if os.path.isfile(channels_file)
+        else None
+    )
+    local_playlists: List[Tuple[int, Dict[str, Any], str]] = []
+    if os.path.isdir(playlist_dir):
+        for entry in sorted(os.listdir(playlist_dir)):
+            if not entry.endswith(".json") or entry == os.path.basename(channels_file):
+                continue
+            try:
+                chat_id = int(entry[:-5])
+            except ValueError:
+                continue
+            local_path = os.path.join(playlist_dir, entry)
+            local_pl = json_backend.load_playlist(chat_id, save_path=local_path)
+            if local_pl is not None:
+                local_playlists.append((chat_id, local_pl, local_path))
+
+    # Fast batch path for BridgeStorage (2 GETs + 1 POST /batch instead of 2N requests)
+    if hasattr(backend, "list_playlists") and hasattr(backend, "batch_upsert"):
+        batch_playlists: List[Dict[str, Any]] = []
+        batch_state: List[Dict[str, Any]] = []
+
+        if local_channels is not None:
+            remote_channels = backend.load_channels(channels_file=channels_file)
+            if remote_channels is None:
+                batch_state.append({"key": "channels", "data": local_channels})
+            else:
+                summary["unchanged"] += 1
+
+        remote_list = backend.list_playlists()
+        remote_map: Dict[int, Dict[str, Any]] = {}
+        if isinstance(remote_list, list):
+            for doc in remote_list:
+                if isinstance(doc, dict) and doc.get("chat_id") is not None:
+                    remote_map[int(doc["chat_id"])] = doc
+
+        for chat_id, local_pl, _ in local_playlists:
+            if chat_id not in remote_map:
+                batch_playlists.append({"chat_id": chat_id, "data": local_pl})
+            else:
+                summary["unchanged"] += 1
+
+        total_pending = len(batch_playlists) + len(batch_state)
+        if total_pending > 0:
+            if backend.batch_upsert(playlists=batch_playlists, state=batch_state):
+                summary["migrated"] += total_pending
+            else:
+                summary["errors"] += total_pending
+    else:
+        if local_channels is not None:
+            remote_channels = backend.load_channels(channels_file=channels_file)
+            if remote_channels is None:
+                if backend.save_channels(local_channels, channels_file=channels_file):
+                    summary["migrated"] += 1
+                else:
+                    summary["errors"] += 1
+            else:
+                summary["unchanged"] += 1
+
+        for chat_id, local_pl, local_path in local_playlists:
+            remote_pl = backend.load_playlist(chat_id, save_path=local_path)
+            if remote_pl is None:
+                if backend.save_playlist(chat_id, local_pl, save_path=local_path):
+                    summary["migrated"] += 1
+                else:
+                    summary["errors"] += 1
+            else:
+                summary["unchanged"] += 1
+
+    if summary["migrated"] or summary["errors"]:
+        LOGGER.info(
+            f"Storage migration ({backend.mode}): "
+            f"{summary['migrated']} updated, {summary['unchanged']} unchanged, {summary['errors']} errors"
+        )
+        _emit_storage_alert(
+            ALERT_TITLES["storage_migration"],
+            [
+                ("Backend", backend.mode),
+                ("Migrated", summary["migrated"]),
+                ("Unchanged", summary["unchanged"]),
+                ("Errors", summary["errors"]),
+            ],
+            level="WARNING" if summary["errors"] else "INFO",
+            key="storage_migration",
+            cooldown=60.0,
+        )
+    else:
+        LOGGER.debug(
+            f"Storage migration ({backend.mode}): all {summary['unchanged']} item(s) up to date"
+        )
+    return summary
