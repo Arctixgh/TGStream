@@ -1,0 +1,35 @@
+<section id="tab-logs" class="panel-section">
+  <div class="workspace-heading">
+    <div>
+      <div class="eyebrow">04 / ACTIVITY</div>
+      <h2>System Log</h2>
+      <p>Review recent events, warnings, and errors.</p>
+    </div>
+  </div>
+  <div class="log-toolbar">
+    <div class="log-toolbar-top">
+      <div class="log-toolbar-group">
+        <button type="button" id="log-mode-btn" onclick="toggleLogMode()">⚠️ Errors Only</button>
+        <button type="button" id="log-auto-btn" onclick="toggleLogAuto()">⏱ Auto OFF</button>
+      </div>
+      <div class="log-toolbar-group">
+        <button type="button" onclick="loadLogs(this)">🔄 Refresh</button>
+        <button type="button" onclick="copyVisibleLogs(this)">📋 Copy</button>
+        <button type="button" id="log-scroll-btn" onclick="jumpToLatestLog()" hidden>⬇ Latest</button>
+        <a class="btn btn-success" href="/api/v1/admin/logs/download">📥 Download</a>
+      </div>
+    </div>
+    <div class="search-field" style="width:100%">
+      <span class="search-field-icon" aria-hidden="true">🔍</span>
+      <input id="log-search" type="search" placeholder="Filter log lines..." aria-label="Filter log lines" oninput="renderLogLines()" />
+    </div>
+    <div class="log-toolbar-meta">
+      <span class="ch-sub" id="log-stats">—</span>
+      <div class="log-pager-btns">
+        <button type="button" onclick="changeLogPage(logPage + 1)">⬅️ Older</button>
+        <button type="button" onclick="changeLogPage(Math.max(0, logPage - 1))">➡️ Newer</button>
+      </div>
+    </div>
+  </div>
+  <pre id="log-box" class="log-box">Loading logs...</pre>
+</section>

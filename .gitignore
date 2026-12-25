@@ -21,6 +21,9 @@ log.txt
 *.log
 *.log.*
 
+# Backups
+backups/
+
 # Python Bytecode & Caches
 __pycache__/
 *.py[cod]

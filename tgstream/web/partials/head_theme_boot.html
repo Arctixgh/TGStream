@@ -1,0 +1,22 @@
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<link rel="icon" type="image/png" href="/assets/tgstream-icon.png?v=__ASSET_VER__" />
+<script>
+  (() => {
+    try {
+      const b = JSON.parse(localStorage.getItem("tgstream_theme_boot") || "null");
+      if (b && b.id) {
+        const r = document.documentElement;
+        r.setAttribute("data-theme", b.id);
+        if (b.cls) r.classList.add(b.cls);
+        if (b.scheme) r.style.colorScheme = b.scheme;
+        if (b.bg) r.style.setProperty("--bg", b.bg);
+        if (b.text) r.style.setProperty("--text", b.text);
+        if (b.card) r.style.setProperty("--surface-solid", b.card);
+        if (b.primary) r.style.setProperty("--emerald", b.primary);
+        if (b.accent) r.style.setProperty("--cyan", b.accent);
+      }
+    } catch (_) {}
+  })();
+</script>
+<link rel="stylesheet" href="/assets/styles/theme.css?v=__ASSET_VER__" />

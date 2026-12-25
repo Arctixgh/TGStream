@@ -1,0 +1,17 @@
+<section class="stats-grid" aria-label="System Health Telemetry">
+  <div class="stat-card bot-stat">
+    <img class="bot-pfp" src="/assets/main_bot.jpg?v=__ASSET_VER__" alt="" width="40" height="40" decoding="async" />
+    <div class="bot-stat-copy"><div class="stat-label">Main Bot</div><div class="stat-val" id="st-main">—</div></div>
+  </div>
+  <div class="stat-card bot-stat">
+    <img class="bot-pfp" src="/assets/helper_bot.jpg?v=__ASSET_VER__" alt="" width="40" height="40" decoding="async" />
+    <div class="bot-stat-copy"><div class="stat-label">Helper Bot</div><div class="stat-val" id="st-helper">—</div></div>
+  </div>
+  <div class="stat-card bot-stat">
+    <img class="bot-pfp" src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="40" height="40" decoding="async" />
+    <div class="bot-stat-copy"><div class="stat-label">Workers / Load</div><div class="stat-val" id="st-workers">—</div></div>
+  </div>
+  <div class="stat-card mobile-only-stat"><div class="stat-label">Configured Channels</div><div class="stat-val" id="st-channels">0</div></div>
+  <div class="stat-card"><div class="stat-label">Network URL (tap copy)</div><div class="stat-val clickable" id="st-net" onclick="copyText(this.textContent, 'Network HLS URL')">—</div></div>
+  <div class="stat-card"><div class="stat-label">Uptime</div><div class="stat-val" id="st-uptime">—</div></div>
+</section>

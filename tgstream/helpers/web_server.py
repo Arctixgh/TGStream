@@ -153,16 +153,27 @@ async def api_v1_index():
 os.makedirs(HLS_PATH, exist_ok=True)
 
 
-@app.get("/assets/{file_name}")
-async def web_asset(file_name: str):
-    if not _SAFE_SEGMENT_RE.match(file_name):
+@app.get("/assets/{file_path:path}")
+async def web_asset(file_path: str):
+    parts = [p for p in file_path.split("/") if p]
+    if (
+        not parts
+        or file_path.startswith("/")
+        or "\\" in file_path
+        or any(p in (".", "..") or not _SAFE_SEGMENT_RE.match(p) for p in parts)
+    ):
         raise HTTPException(status_code=400, detail=ERROR_MESSAGES["invalid_asset_name"])
-    ext = Path(file_name).suffix.lower()
+    ext = Path(parts[-1]).suffix.lower()
     media_type = _ASSET_MIME.get(ext)
     if not media_type:
         raise HTTPException(status_code=404, detail=ERROR_MESSAGES["asset_not_found"])
-    asset_root = ASSETS_DIR if file_name in WEB_IMAGE_ASSETS else WEB_DIR
-    asset_path = asset_root / file_name
+    is_root_image = len(parts) == 1 and parts[0] in WEB_IMAGE_ASSETS
+    asset_root = (ASSETS_DIR if is_root_image else WEB_DIR).resolve()
+    asset_path = (asset_root / Path(*parts)).resolve()
+    try:
+        asset_path.relative_to(asset_root)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=ERROR_MESSAGES["invalid_asset_name"])
     if not asset_path.is_file():
         raise HTTPException(status_code=404, detail="Asset not found")
     data = await asyncio.to_thread(asset_path.read_bytes)

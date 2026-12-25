@@ -1,0 +1,45 @@
+<div id="restart-modal" class="modal-backdrop" onclick="if(event.target===this)closeRestartModal()">
+  <div class="modal-card" style="max-width:480px" role="dialog" aria-modal="true" aria-labelledby="restart-modal-title">
+    <div class="modal-head">
+      <div style="min-width:0">
+        <div class="modal-title" id="restart-modal-title">🔁 Restart Application</div>
+        <div class="ch-sub" id="restart-modal-sub">Two-step Telegram verification required</div>
+      </div>
+      <button type="button" onclick="closeRestartModal()">✖ Close</button>
+    </div>
+
+    <div id="restart-step-1" style="display:flex;flex-direction:column;gap:12px">
+      <p class="ch-sub" style="margin:0;font-size:0.84rem;line-height:1.5;color:var(--text-soft)">
+        Clicking <b>Send Verification Codes</b> will send two 4-digit codes to the Owner's Telegram:
+      </p>
+      <div class="kv-list">
+        <div class="kv"><span class="kv-key">Part 1 &amp; 2</span><span class="kv-val">Main Bot &amp; Helper Bot (random order)</span></div>
+        <div class="kv"><span class="kv-key">Format</span><span class="kv-val">4 + 4 digits (8 digits total)</span></div>
+      </div>
+      <p class="ch-sub" style="margin:0;font-size:0.78rem">
+        All active streams, clients, queues, and the web server will stop and restart completely.
+      </p>
+      <div class="modal-actions" style="justify-content:flex-end">
+        <button type="button" class="btn-primary" id="restart-send-btn" onclick="requestRestartCodes(this)">📨 Send Verification Codes</button>
+      </div>
+    </div>
+
+    <div id="restart-step-2" style="display:none;flex-direction:column;gap:12px">
+      <p class="ch-sub" style="margin:0;font-size:0.84rem;line-height:1.5;color:var(--text-soft)">
+        Check your Main &amp; Helper bots on Telegram and enter <b>Part 1 (First 4 digits)</b> followed by <b>Part 2 (Last 4 digits)</b>:
+      </p>
+      <input id="restart-code-input" type="text" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="8-digit code (Part 1 + Part 2)" style="font-family:var(--font-mono);font-size:1.05rem;letter-spacing:0.18em;text-align:center" onkeydown="if(event.key==='Enter')confirmRestartCodes(document.getElementById('restart-confirm-btn'))" />
+      <div class="ch-sub" id="restart-status-msg" style="min-height:1.2em" aria-live="polite"></div>
+      <div class="modal-actions">
+        <button type="button" onclick="requestRestartCodes(this)">🔁 Resend</button>
+        <button type="button" class="btn-danger" id="restart-confirm-btn" onclick="confirmRestartCodes(this)">✅ Confirm &amp; Restart</button>
+      </div>
+    </div>
+
+    <div id="restart-step-3" style="display:none;flex-direction:column;gap:12px;align-items:center;text-align:center;padding:12px 4px">
+      <span class="spinner" style="width:28px;height:28px;border-width:3px"></span>
+      <div style="font-weight:700">Application Restarting…</div>
+      <div class="ch-sub" id="restart-reconnect-msg">Waiting for the server to come back online…</div>
+    </div>
+  </div>
+</div>

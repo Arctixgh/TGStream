@@ -1,0 +1,254 @@
+<section id="tab-setup" class="panel-section">
+  <div class="workspace-heading">
+    <div>
+      <div class="eyebrow">05 / CONFIGURATION</div>
+      <h2>Telegram Setup</h2>
+      <p>Connect an account, choose or create a channel, and configure worker permissions.</p>
+    </div>
+  </div>
+  <div class="setup-shell">
+    <div class="setup-stepper" id="setup-stepper">
+      <div class="step-pill active" id="step-pill-1">
+        <span class="step-num">1</span>
+        <div class="step-meta">
+          <div class="step-label">Connect Account</div>
+          <div class="step-hint" id="step-hint-1">Manual shared session</div>
+        </div>
+      </div>
+      <div class="step-pill" id="step-pill-2">
+        <span class="step-num">2</span>
+        <div class="step-meta">
+          <div class="step-label">Target Channel</div>
+          <div class="step-hint" id="step-hint-2">Pick or create</div>
+        </div>
+      </div>
+      <div class="step-pill" id="step-pill-3">
+        <span class="step-num">3</span>
+        <div class="step-meta">
+          <div class="step-label">Workers &amp; Rights</div>
+          <div class="step-hint" id="step-hint-3">Promote &amp; start</div>
+        </div>
+      </div>
+    </div>
+
+    <article class="card">
+      <div class="card-head">
+        <div style="min-width:0;flex:1 1 0%">
+          <div class="ch-title">1. Telegram User Session</div>
+          <div class="ch-sub">Connects only when clicked • Shared across all open admin tabs</div>
+        </div>
+        <span class="badge idle" id="setup-user-badge">OFFLINE</span>
+      </div>
+
+      <div class="session-hero" id="setup-session-hero">
+        <div class="session-user">
+          <div class="session-avatar" id="setup-user-avatar">👤</div>
+          <div style="min-width:0;flex:1 1 0%">
+            <div class="ch-title" id="setup-user-name" style="font-size:0.94rem">Not connected</div>
+            <div class="ch-sub" id="setup-user-sub">Click below to connect on demand when you need channel setup</div>
+          </div>
+        </div>
+        <div class="session-actions">
+          <button type="button" class="btn-success" id="setup-env-btn" style="display:none" onclick="connectUserSession(null, true)">⚡ Connect .env Session</button>
+          <button type="button" class="btn-primary" id="setup-qr-btn" onclick="startQrLogin()">📱 Login via QR</button>
+          <button type="button" id="setup-alt-toggle" onclick="toggleAltSessionBox()">🔑 Custom String</button>
+          <button type="button" id="setup-refresh-ch-btn" style="display:none" title="Scan the next batch of Telegram dialogs" onclick="refreshSetupChannels()">🔄 Scan More Channels</button>
+          <button type="button" class="btn-danger" id="setup-disconnect-btn" style="display:none" onclick="disconnectUserSession()">🔌 Disconnect</button>
+        </div>
+      </div>
+
+      <div id="setup-qr-panel" class="qr-panel">
+        <div class="qr-layout" id="setup-qr-scan-view">
+          <div class="qr-box" id="setup-qr-svg">
+            <span class="spinner"></span>
+          </div>
+          <div class="qr-info">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <span class="ch-title" style="font-size:0.92rem">Scan with Telegram Mobile App</span>
+              <span class="badge buffering" id="setup-qr-timer">WAITING</span>
+            </div>
+            <ol class="qr-steps">
+              <li>Open <b>Telegram</b> on your phone.</li>
+              <li>Go to <b>Settings → Devices → Link Desktop Device</b>.</li>
+              <li>Point your camera at this QR code (session saves to Saved Messages automatically).</li>
+            </ol>
+            <div class="qr-actions">
+              <button type="button" id="setup-qr-refresh-btn" onclick="startQrLogin()">🔄 New QR</button>
+              <button type="button" class="btn-danger" onclick="cancelQrLogin()">✖ Cancel</button>
+            </div>
+          </div>
+        </div>
+
+        <form id="setup-qr-2fa-form" class="inline-form" style="display:none" onsubmit="submitQrPassword(event)">
+          <div style="width:100%;font-size:0.8rem;color:var(--text-soft)" id="setup-qr-2fa-hint">
+            🔒 Two-Step Verification password required
+          </div>
+          <input id="setup-qr-2fa-input" type="password" placeholder="Enter Telegram 2FA cloud password..." style="flex:1 1 220px" autocomplete="current-password" />
+          <button type="submit" class="btn-primary" id="setup-qr-2fa-btn">🔓 Verify Password</button>
+          <button type="button" class="btn-danger" onclick="cancelQrLogin()">✖ Cancel</button>
+        </form>
+      </div>
+
+      <form id="setup-alt-form" class="inline-form" style="display:none" onsubmit="connectUserSession(event, false)">
+        <input id="setup-session-input" type="password" placeholder="Paste a Pyrogram USER_SESSION string..." style="flex:1 1 240px" autocomplete="off" />
+        <button type="submit" class="btn-primary" id="setup-connect-btn">🔗 Connect Session</button>
+      </form>
+    </article>
+
+    <article class="card">
+      <div class="card-head" style="flex-wrap:wrap;align-items:center">
+        <div style="min-width:0;flex:1 1 200px">
+          <div class="ch-title">2. Target Channel</div>
+          <div class="ch-sub" id="setup-ch-subtitle">Choose an existing admin channel or create a brand-new one</div>
+        </div>
+        <div class="ch-head-controls">
+          <span class="badge buffering" id="setup-selected-badge">NONE SELECTED</span>
+          <div class="seg-tabs" role="tablist">
+            <button type="button" class="seg-btn active" id="ch-mode-select" onclick="setChannelMode('select')">📋 Existing (<span id="setup-ch-count">0</span>)</button>
+            <button type="button" class="seg-btn" id="ch-mode-create" onclick="setChannelMode('create')">➕ Create New</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="setup-ch-offline" class="setup-empty">
+        Connect a Telegram user session in <b>Step 1</b> to browse your admin channels or create a new channel.
+      </div>
+
+      <div id="setup-ch-select-pane" style="display:none;flex-direction:column;gap:9px">
+        <input id="setup-ch-filter" type="search" placeholder="Search admin channels by title, @username, or ID..." oninput="renderSetupChannels()" />
+        <div id="setup-channels-list" class="ch-pick-list"></div>
+      </div>
+
+      <form id="setup-ch-create-pane" class="create-ch-panel" onsubmit="createSetupChannel(event)">
+        <div class="field-grid">
+          <div class="choice-split">
+            <div class="field-group">
+              <span class="field-label"><span>Channel Type</span></span>
+              <div class="choice-grid">
+                <button type="button" class="choice-btn active" id="new-type-channel" onclick="setCreateChannelType('channel')">
+                  <span class="choice-title">📢 Channel</span>
+                  <span class="choice-sub">Broadcast stream</span>
+                </button>
+                <button type="button" class="choice-btn" id="new-type-supergroup" onclick="setCreateChannelType('supergroup')">
+                  <span class="choice-title">👥 Supergroup</span>
+                  <span class="choice-sub">Group discussion</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label"><span>Privacy</span></span>
+              <div class="choice-grid">
+                <button type="button" class="choice-btn active" id="new-vis-private" onclick="setCreateChannelVis('private')">
+                  <span class="choice-title">🔒 Private</span>
+                  <span class="choice-sub">Invite link only</span>
+                </button>
+                <button type="button" class="choice-btn" id="new-vis-public" onclick="setCreateChannelVis('public')">
+                  <span class="choice-title">🌐 Public</span>
+                  <span class="choice-sub">Custom @username</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <label class="field-group" id="new-ch-uname-wrap" style="display:none">
+            <span class="field-label">
+              <span>Public Username</span>
+              <span class="field-req">Required (5-32 chars)</span>
+            </span>
+            <div class="at-input-wrap">
+              <span class="at-prefix">@</span>
+              <input id="new-ch-username" type="text" maxlength="32" placeholder="my_stream_channel" autocomplete="off" autocapitalize="none" />
+            </div>
+          </label>
+
+          <label class="field-group">
+            <span class="field-label">
+              <span>Channel Name</span>
+              <span class="field-req">Required</span>
+            </span>
+            <input id="new-ch-title" type="text" maxlength="128" placeholder="e.g. TGStream Movies HD" autocomplete="off" />
+          </label>
+          <label class="field-group">
+            <span class="field-label">
+              <span>Description</span>
+              <span class="field-opt">Optional</span>
+            </span>
+            <textarea id="new-ch-desc" rows="2" maxlength="255" placeholder="Optional channel bio or stream notes..."></textarea>
+          </label>
+        </div>
+        <div class="create-ch-footer">
+          <span class="create-ch-hint" id="create-ch-hint">Creates a private broadcast channel using your connected account and auto-selects it for Step 3.</span>
+          <button type="submit" class="btn-primary" id="create-ch-btn">➕ Create &amp; Select Channel</button>
+        </div>
+      </form>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <div style="min-width:0;flex:1 1 0%">
+          <div class="ch-title">3. Add Bots / Workers &amp; Permissions</div>
+          <div class="ch-sub" id="setup-target-sub">Select a target channel in Step 2, then pick bots &amp; admin rights</div>
+        </div>
+      </div>
+
+      <div class="setup-grid">
+        <div class="setup-subpanel">
+          <div class="subpanel-head">
+            <span class="kv-key">Configured Bots &amp; Workers</span>
+            <div class="chip-row">
+              <button type="button" class="chip-btn" onclick="selectSetupBots('all')">All</button>
+              <button type="button" class="chip-btn" onclick="selectSetupBots('workers')">Workers</button>
+              <button type="button" class="chip-btn" onclick="selectSetupBots('core')">Core</button>
+              <button type="button" class="chip-btn" onclick="selectSetupBots('none')">None</button>
+            </div>
+          </div>
+          <div id="setup-bots-list" class="check-grid"></div>
+          <div id="setup-custom-bots-list" class="check-grid" style="display:none"></div>
+
+          <details class="setup-details" id="setup-custom-details">
+            <summary>
+              <span>➕ Custom Bot Token(s)</span>
+              <span class="badge idle" id="custom-tokens-badge">0 added</span>
+            </summary>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <textarea id="setup-custom-tokens" rows="2" placeholder="Paste bot token(s), one per line:&#10;123456789:AAH..." oninput="updateCustomTokenHint()"></textarea>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <span class="ch-sub" id="custom-tok-hint" style="margin-top:0">Paste token(s) then verify or click Add &amp; Promote below</span>
+                <button type="button" class="btn-success" id="add-custom-bot-btn" onclick="addCustomBotTokens()">✅ Verify &amp; Add Bot</button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="setup-subpanel">
+          <div class="subpanel-head">
+            <span class="kv-key">Admin Permissions</span>
+            <div class="chip-row">
+              <button type="button" class="chip-btn" onclick="applyPrivPreset('stream')">Stream Default</button>
+              <button type="button" class="chip-btn" onclick="applyPrivPreset('post')">Post Only</button>
+              <button type="button" class="chip-btn" onclick="applyPrivPreset('all')">Full Admin</button>
+            </div>
+          </div>
+          <div id="setup-privs-list" class="check-grid"></div>
+        </div>
+      </div>
+
+      <div class="setup-footer">
+        <div class="setup-flags">
+          <label class="setup-flag">
+            <input type="checkbox" id="setup-notify-user" checked />
+            <span>📩 Send channel ID &amp; .env keys to Saved Messages</span>
+          </label>
+          <label class="setup-flag">
+            <input type="checkbox" id="setup-register-stream" />
+            <span>▶ Start stream in TGStream immediately</span>
+          </label>
+        </div>
+        <button type="button" class="btn-primary" id="setup-submit-btn" onclick="submitAddWorkers()">🚀 Add &amp; Promote to Channel</button>
+      </div>
+
+      <div id="setup-result" style="display:none;flex-direction:column;gap:10px"></div>
+    </article>
+  </div>
+</section>

@@ -1,0 +1,53 @@
+<section id="tab-workers" class="panel-section">
+  <div class="workspace-heading">
+    <div>
+      <div class="eyebrow">03 / INFRASTRUCTURE</div>
+      <h2>Worker Fleet</h2>
+      <p>Live capacity, activity, and channel permissions for your Telegram workers.</p>
+    </div>
+  </div>
+  <div class="workers-toolbar">
+    <div class="workers-toolbar-copy">
+      <div class="eyebrow">LIVE WORKER POOL</div>
+      <div class="ch-sub">Connected workers update automatically with the dashboard.</div>
+    </div>
+    <button type="button" class="btn-primary" onclick="refreshChannelAccess()">🔎 Re-check Channel Access</button>
+  </div>
+  <div class="worker-summary-grid" aria-label="Worker pool summary">
+    <article class="worker-summary-card">
+      <span class="worker-summary-icon" aria-hidden="true">◉</span>
+      <div class="worker-summary-copy">
+        <div class="worker-summary-label">Connected</div>
+        <div class="worker-summary-value" id="worker-connected-count">—</div>
+      </div>
+    </article>
+    <article class="worker-summary-card">
+      <span class="worker-summary-icon" aria-hidden="true">↗</span>
+      <div class="worker-summary-copy">
+        <div class="worker-summary-label">Busy now</div>
+        <div class="worker-summary-value" id="worker-busy-count">—</div>
+      </div>
+    </article>
+    <article class="worker-summary-card">
+      <span class="worker-summary-icon" aria-hidden="true">⇄</span>
+      <div class="worker-summary-copy">
+        <div class="worker-summary-label">Active load</div>
+        <div class="worker-summary-value" id="worker-load-total">—</div>
+      </div>
+    </article>
+  </div>
+  <div class="worker-section-heading">
+    <div>
+      <h3>Connected workers</h3>
+      <p>Data center and current workload</p>
+    </div>
+  </div>
+  <div id="workers-grid" class="worker-grid"></div>
+  <div class="worker-section-heading worker-access-heading">
+    <div>
+      <h3>Channel access</h3>
+      <p>Bot and worker permissions in configured channels</p>
+    </div>
+  </div>
+  <div id="access-grid" aria-live="polite"></div>
+</section>

@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.3.0-0ea5e9?style=for-the-badge" alt="Version v5.3.0" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.0.0-0ea5e9?style=for-the-badge" alt="Version v6.0.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -22,8 +22,8 @@
 - **⏱ Progress Seek, Start-At & Resume Playback** — Seek live tracks with timestamps (`05:30`, `1:10:00`, `1:2:3`), durations (`90`, `90s`, `2m`, `1.5h`), relative offsets (`+30s`, `-30s`, `+2m`), or percentages (`50%`) via `/seek`, `/control` quick buttons, or `/admin` (clickable progress bar + seek input), and jump directly to tracks at a chosen start time using FFmpeg HTTP `Range` input seeking (`-ss` before `-i`) with seek-aligned `Size`, `Parts`, `Progress`, and `Ends` metrics. Playback position (`elapsed_sec`) is persisted in `playlist/<cid>.json` so streams automatically resume from where they stopped on restart (with a `Playback Resumed` alert).
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (Telegram thumbnails first, generated 5-second frames when missing), playback duration probing for document videos, action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
-- **📺 Root Live Web Player (`/`)** — Responsive `hls.js` studio player served directly at `/` (with `/hls` alias), live track ETA / `Ends` telemetry, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 55-theme picker (**18 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **TGStream Brand** in graphite, amber, and cyan), automatic LAN or configured `BASE_URL` banner, and mobile-safe clipboard fallback.
-- **🔐 Authenticated Web Admin Console (`/admin`)** — Cookie-session dashboard (with brute-force rate limiting) featuring 5 mobile-ready tabs: **Channels** (comma-separated channel add, live channel search filter, uniform CSS grid card alignment, channel-aware bulk controls, and **🔁 Restart App** with 2-step randomized 4+4 Telegram bot verification sent to `OWNER_ID`), **Playlists** (contextual empty state when no channels are configured), **Workers & Access Matrix**, **Live Logs** (search filter, copy, & download), and **Setup** (Telegram QR Login with 2FA + Saved Messages `InputRichMessage` session export, Channel/Supergroup creation, and custom bot token promotion); enhanced with state-aware status borders (`live` emerald, `buffering` cyan, `paused` amber, `idle` dim), toast notification alerts (`success`, `error`, `info`, `warning`), global keyboard shortcuts (`r` to refresh, `c` / `s` / `w` / `l` for tabs, `Escape` for modals), and owner shortcuts displaying the owner's first name and link to their Telegram username.
+- **📺 Root Live Broadcast Hub (`/`)** — Redesigned responsive `hls.js` theater player served directly at `/` (with `/hls` alias), split-docked channel switcher on desktop when watching, 16:9 player stage, live track ETA / `Ends` telemetry, equal-height channel cards, search & state filters (`All`, `Live`, `Buffering`, `Paused`), searchable 55-theme picker (**18 Dark / AMOLED**, **22 Deep / Soft Dark**, **15 Light / Soft Light**, default **TGStream Brand** in graphite, amber, and cyan), automatic LAN or configured `BASE_URL` banner, PWA manifest/service worker, and mobile-safe clipboard fallback.
+- **🔐 Authenticated Admin Studio (`/admin`)** — Redesigned cookie-session command console (with brute-force rate limiting) featuring a left navigation rail on desktop, icon rail on tablet, and bottom tab bar on mobile across 5 workspaces: **Channels** (full-width comma-separated channel add, live search filter, 3×2 mobile bulk-action bar, touch-friendly timeline scrubber with 16:9 seek frame preview, and **🔁 Restart App** with 2-step randomized 4+4 Telegram bot verification sent to `OWNER_ID`), **Playlists** (channel picker with logos, instant hero updates, 3×2 mobile scanner controls, track queue cards & range-jump popover), **Workers & Access Matrix** (3-column KPI summary bar and expandable bot coverage), **Live Logs** (2-tier terminal toolbar, search filter, copy, pagination, & download), and **Setup** (3-step wizard with QR/2FA login, Channel/Supergroup creation, highlighted `Streaming` channel cards, and compact 2-column bot/permission grids).
 - **📐 Responsive Channel Cards** — Channel card rows resize independently when breakdowns are opened or closed, preventing empty vertical gaps; Size, Speed, Ends, and Bot Access remain readable, while long filenames use a middle ellipsis.
 - **📱 Adaptive Console & Clean Startup Logs** — Automatically switches between compact Termux-friendly terminal logs (`< 70` columns, no ANSI color clutter) and full desktop logs, displays channel names with CID fallbacks and truncates long names in runtime logs, and truncates `log.txt` cleanly on every app startup.
 
@@ -274,7 +274,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 | `GET /hls/{cid}/{file_name}` | Live `.m3u8` playlist and `.ts` media segments |
 | `GET /health` | Backwards-compatible liveness alias |
 | `GET /status` | Backwards-compatible diagnostic alias; requires an admin session |
-| `GET /assets/{file_name}` | Shared theme, studio styles, and UI utilities |
+| `GET /assets/{file_path}` | Grouped frontend stylesheets (`styles/`), scripts (`scripts/`), and brand image assets |
 
 ### Authenticated Admin Console (`/admin`)
 
@@ -316,7 +316,7 @@ TgStream3.0Code/
 │   ├── wrangler.toml               # compatibility_date = "2026-01-01" & nodejs_compat
 │   └── README.md                   # Worker setup & deployment guide
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v5.3.0), loop & controller init
+│   ├── __init__.py                 # Version metadata (v6.0.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image
@@ -365,13 +365,15 @@ TgStream3.0Code/
 │   │   ├── qr_svg.py               # Pure-Python ISO/IEC 18004 QR SVG generator
 │   │   └── rich_styles.py          # InputRichMessage, RichButton & Saved Messages helpers
 │   └── web/
-│       ├── admin_console.html      # 5-tab /admin console UI (Channels, Playlists, Workers, Logs, Setup)
-│       ├── admin_login.html        # /admin login screen
-│       ├── common.js               # 55 theme presets (TGStream Brand default), formatting & clipboard utilities
-│       ├── hls.html                # Root `/` Live HLS Studio Player UI
-│       ├── studio.css              # Responsive broadcast-console UI system
-│       ├── theme.css               # Shared CSS design tokens, theme picker & UI components
-│       └── sw.js                   # Web app service worker
+│       ├── __init__.py             # Template @include composer & asset mtime versioner
+│       ├── admin_console.html      # 5-tab /admin Studio shell
+│       ├── admin_login.html        # /admin Broadcast Command Gate login screen
+│       ├── hls.html                # Root `/` Live Broadcast Hub shell
+│       ├── manifest.json           # PWA web app manifest
+│       ├── sw.js                   # Web app service worker (network-first app shell/assets)
+│       ├── partials/               # Modular HTML partials (head_theme_boot, hls/, admin/)
+│       ├── scripts/                # Modular JS (common.js, hls.js, admin/{core,channels,playlists,workers_logs,setup}.js)
+│       └── styles/                 # Modular CSS (theme.css, studio.css, hls.css, login.css, admin.css)
 ├── tests/
 │   ├── test_alerts.py
 │   ├── test_channel_setup.py

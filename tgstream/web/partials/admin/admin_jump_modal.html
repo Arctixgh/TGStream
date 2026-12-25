@@ -1,0 +1,62 @@
+<div id="jump-modal" class="modal-backdrop" onclick="if (event.target === this) closeJumpModal()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="jm-title">
+    <div class="card-head" style="align-items:center">
+      <div style="min-width:0;flex:1 1 0%">
+        <div class="ch-title" id="jm-title">🎯 Select Video to Jump</div>
+        <div class="ch-sub" id="jm-sub">—</div>
+      </div>
+      <button type="button" class="mini-copy" onclick="closeJumpModal()" title="Close (Esc)">✖ Close</button>
+    </div>
+
+    <div id="jm-picker-view" style="display:none;flex-direction:column;gap:10px">
+      <div class="jm-toolbar">
+        <input id="jm-search" type="search" placeholder="Search Msg ID or #track (e.g. #500)..." oninput="jmRangesOpen=false;loadJumpPage(0)" style="flex:1 1 170px" />
+        <div class="jm-quick-row">
+          <button type="button" class="chip-btn" id="jm-jump-cur-btn" style="display:none" onclick="previewQuickTrack('cur')">▶ Now</button>
+          <button type="button" class="chip-btn" id="jm-jump-next-btn" style="display:none" onclick="previewQuickTrack('next')">⏭ Next</button>
+        </div>
+      </div>
+      <div id="jm-grid" class="id-pick-grid"></div>
+      <div class="modal-actions">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <button type="button" id="jm-prev-btn" onclick="jmRangesOpen=false;loadJumpPage(Math.max(0, jmOffset - JM_LIMIT))">⬅️ Prev</button>
+          <div class="jm-range-wrap">
+            <button type="button" id="jm-page-btn" class="chip-btn" onclick="toggleJumpRanges()" title="Click to choose a range" aria-expanded="false" aria-controls="jm-ranges-menu">📄 1/1</button>
+            <div id="jm-ranges-menu" class="jm-ranges-menu" role="menu" aria-label="Playlist ID ranges" hidden></div>
+          </div>
+          <button type="button" id="jm-next-btn" onclick="jmRangesOpen=false;loadJumpPage(jmOffset + JM_LIMIT)">➡️ Next</button>
+        </div>
+        <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
+      </div>
+    </div>
+
+    <div id="jm-preview-view" style="display:none;flex-direction:column;gap:12px">
+      <div class="preview-split">
+        <div class="preview-cover-wrap" id="jm-cover-box">
+          <span class="ch-sub">Loading video cover…</span>
+        </div>
+        <div class="preview-info-col">
+          <div class="preview-filename" id="jm-file-name">—</div>
+          <div class="preview-stats-grid" id="jm-stats-grid"></div>
+        </div>
+      </div>
+      <div id="jm-caption" class="preview-caption-box" style="display:none"></div>
+      <div class="jm-start-row">
+        <label for="jm-start-at">⏱ Start At (optional):</label>
+        <input id="jm-start-at" type="text" placeholder="e.g. 05:30, 90s, or 50%" />
+        <button type="button" class="btn-primary" id="jm-seek-preview-btn" onclick="previewJumpFrame()" disabled>🖼 Seek Preview</button>
+      </div>
+      <div id="jm-seek-preview-output" class="jm-seek-preview-output">
+        <div class="ch-sub" id="jm-seek-preview-status" aria-live="polite"></div>
+        <img id="jm-seek-preview-img" alt="Seek preview frame" style="display:none" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="jm-back-btn" onclick="backToJumpPicker()">⬅️ Back to IDs</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
+          <button type="button" class="btn-primary" id="jm-play-btn" onclick="playJumpPreview()">▶ Play It</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,401 @@
+    function setPlaylistChannelPickerOpen(open, focusSelected = false) {
+      const picker = document.getElementById("pl-channel-picker");
+      const trigger = document.getElementById("pl-channel-trigger");
+      const menu = document.getElementById("pl-channel-menu");
+      if (!picker || !trigger || !menu) return;
+      picker.classList.toggle("is-open", open);
+      trigger.setAttribute("aria-expanded", String(open));
+      menu.hidden = !open;
+      if (open && focusSelected) {
+        const selected = Array.from(menu.children).find(option => option.getAttribute("aria-selected") === "true");
+        (selected || menu.firstElementChild || trigger).focus();
+      }
+    }
+
+    function togglePlaylistChannelPicker() {
+      const menu = document.getElementById("pl-channel-menu");
+      setPlaylistChannelPickerOpen(Boolean(menu && menu.hidden), true);
+    }
+
+    function focusPlaylistPickerOption(step, current) {
+      const menu = document.getElementById("pl-channel-menu");
+      const options = menu ? Array.from(menu.children) : [];
+      if (!options.length) return;
+      const currentIndex = options.indexOf(current);
+      const nextIndex = currentIndex < 0
+        ? (step < 0 ? options.length - 1 : 0)
+        : (currentIndex + step + options.length) % options.length;
+      options[nextIndex].focus();
+    }
+
+    function handlePlaylistPickerTriggerKeydown(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPlaylistChannelPickerOpen(false);
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) return;
+      event.preventDefault();
+      const menu = document.getElementById("pl-channel-menu");
+      if (menu && menu.hidden) {
+        setPlaylistChannelPickerOpen(true);
+        const step = event.key === "ArrowUp" ? -1 : 1;
+        focusPlaylistPickerOption(step);
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        focusPlaylistPickerOption(event.key === "ArrowUp" ? -1 : 1, event.target);
+      }
+    }
+
+    function handlePlaylistPickerMenuKeydown(event) {
+      const option = event.target.closest("[role='option']");
+      if (!option) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        focusPlaylistPickerOption(event.key === "ArrowUp" ? -1 : 1, option);
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        const menu = document.getElementById("pl-channel-menu");
+        const options = menu ? Array.from(menu.children) : [];
+        (event.key === "Home" ? options[0] : options[options.length - 1])?.focus();
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        option.click();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        setPlaylistChannelPickerOpen(false);
+        document.getElementById("pl-channel-trigger")?.focus();
+      } else if (event.key === "Tab") {
+        setPlaylistChannelPickerOpen(false);
+      }
+    }
+
+    function selectPlaylistChannel(cid) {
+      const sel = document.getElementById("pl-cid");
+      const nextCid = String(cid);
+      const changed = sel.value !== nextCid;
+      sel.value = nextCid;
+      plRangesOpen = false;
+      setPlaylistChannelPickerOpen(false);
+      document.getElementById("pl-channel-trigger")?.focus();
+      if (changed) {
+        if (overviewData && Array.isArray(overviewData.channels)) {
+          renderPlaylistSelector(overviewData.channels);
+        }
+        const itemsBox = document.getElementById("pl-items");
+        if (itemsBox) {
+          itemsBox.innerHTML = '<div class="pl-empty-state">⏳ Loading playlist…</div>';
+        }
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+
+    function renderPlaylistChannelPicker(channels, selectedCid) {
+      const trigger = document.getElementById("pl-channel-trigger");
+      const menu = document.getElementById("pl-channel-menu");
+      const avatar = document.getElementById("pl-channel-selected-avatar");
+      const name = document.getElementById("pl-channel-selected-name");
+      const id = document.getElementById("pl-channel-selected-id");
+      if (!trigger || !menu || !avatar || !name || !id) return;
+
+      const selected = channels.find(ch => String(ch.cid) === String(selectedCid));
+      trigger.disabled = !channels.length;
+      if (selected) {
+        name.textContent = selected.channel_name || `Channel ${selected.cid}`;
+        id.textContent = selected.cid;
+        syncChannelAvatar(avatar, selected.cid, selected.channel_name, selected.logo_url);
+      } else {
+        name.textContent = channels.length ? "Select a channel" : "No channels";
+        id.textContent = "";
+        avatar.dataset.avatarState = "";
+        avatar.textContent = "📺";
+        setPlaylistChannelPickerOpen(false);
+      }
+
+      const signature = JSON.stringify(channels.map(ch => [
+        String(ch.cid), String(ch.channel_name || ""), String(ch.logo_url || "")
+      ]));
+      if (menu.dataset.signature !== signature) {
+        const focusedCid = menu.contains(document.activeElement)
+          ? document.activeElement.dataset.channelId
+          : null;
+        menu.innerHTML = channels.map(ch => `
+          <div class="channel-picker-option" role="option" tabindex="-1" data-channel-id="${esc(ch.cid)}"
+            onclick="selectPlaylistChannel(this.dataset.channelId)">
+            <span class="channel-picker-avatar" data-channel-avatar aria-hidden="true"></span>
+            <span class="channel-picker-text">
+              <span class="channel-picker-name">${esc(ch.channel_name || `Channel ${ch.cid}`)}</span>
+              <span class="channel-picker-id">${esc(ch.cid)}</span>
+            </span>
+          </div>
+        `).join("");
+        menu.dataset.signature = signature;
+        channels.forEach((ch, index) => {
+          const optionAvatar = menu.children[index]?.querySelector("[data-channel-avatar]");
+          syncChannelAvatar(optionAvatar, ch.cid, ch.channel_name, ch.logo_url);
+        });
+        if (focusedCid && !menu.hidden) {
+          Array.from(menu.children).find(option => option.dataset.channelId === focusedCid)?.focus();
+        }
+      }
+
+      Array.from(menu.children).forEach(option => {
+        option.setAttribute("aria-selected", String(option.dataset.channelId === String(selectedCid)));
+      });
+    }
+
+    document.addEventListener("click", event => {
+      const picker = document.getElementById("pl-channel-picker");
+      if (picker && !picker.contains(event.target)) setPlaylistChannelPickerOpen(false);
+      const plRangeWrap = event.target.closest(".pl-pager-wrap");
+      if (!plRangeWrap && typeof plRangesOpen !== "undefined" && plRangesOpen) {
+        plRangesOpen = false;
+        document.getElementById("pl-ranges-panel")?.classList.remove("open");
+        document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", "false");
+      }
+      const jmRangeWrap = event.target.closest(".jm-range-wrap");
+      if (!jmRangeWrap && typeof jmRangesOpen !== "undefined" && jmRangesOpen) {
+        jmRangesOpen = false;
+        const menu = document.getElementById("jm-ranges-menu");
+        if (menu) menu.hidden = true;
+        document.getElementById("jm-page-btn")?.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    function renderPlaylistSelector(channels) {
+      const sel = document.getElementById("pl-cid");
+      const prev = sel.value;
+      const hasChannels = channels.length > 0;
+      document.getElementById("pl-no-channels").hidden = hasChannels;
+      document.getElementById("pl-shell").hidden = !hasChannels;
+      sel.innerHTML = channels.map(ch => `<option value="${ch.cid}">${esc(ch.channel_name)} (${ch.cid})</option>`).join("");
+      if (prev && channels.some(c => String(c.cid) === String(prev))) sel.value = prev;
+      renderPlaylistChannelPicker(channels, sel.value);
+
+      const cid = sel.value;
+      const ch = channels.find(c => String(c.cid) === String(cid));
+      const box = document.getElementById("pl-actions");
+      const pageBtn = document.getElementById("pl-page-btn");
+      const plAvatar = document.getElementById("pl-avatar");
+      const badge = document.getElementById("pl-state-badge");
+      if (ch) {
+        syncChannelAvatar(plAvatar, ch.cid, ch.channel_name, ch.logo_url);
+      } else if (plAvatar) {
+        plAvatar.dataset.avatarState = "";
+        plAvatar.textContent = "📋";
+      }
+      if (!ch) {
+        box.innerHTML = "";
+        document.getElementById("pl-items").innerHTML = "";
+        const ranges = document.getElementById("pl-ranges-panel");
+        ranges.innerHTML = "";
+        ranges.classList.remove("open");
+        plLastRanges = [];
+        plRangesOpen = false;
+        if (pageBtn) {
+          pageBtn.disabled = true;
+          pageBtn.setAttribute("aria-expanded", "false");
+        }
+        document.getElementById("pl-title").textContent = "Playlist Studio";
+        document.getElementById("pl-meta").textContent = "Add a channel to manage its playlist";
+        document.getElementById("pl-search").value = "";
+        if (badge) {
+          badge.className = "badge idle";
+          badge.textContent = "IDLE";
+        }
+        document.getElementById("pl-stat-total").textContent = "—";
+        document.getElementById("pl-stat-playing").textContent = "—";
+        document.getElementById("pl-stat-scan").textContent = "—";
+        document.getElementById("pl-stat-latest").textContent = "—";
+        return;
+      }
+
+      const plist = ch.playlist || {};
+      const pState = String(plist.state || "stopped").toLowerCase();
+      const isRunning = pState === "running";
+      const isPaused = pState === "paused";
+      if (badge) {
+        badge.className = `badge ${isRunning ? "live" : (isPaused ? "paused" : "idle")}`;
+        badge.textContent = pState.toUpperCase();
+      }
+      const statTotal = document.getElementById("pl-stat-total");
+      if (statTotal) statTotal.textContent = String((ch.player && ch.player.playlist_size) ?? plist.total ?? "0");
+      const statPlay = document.getElementById("pl-stat-playing");
+      if (statPlay) {
+        const curIdx = (ch.player && ch.player.current_index) || 0;
+        const curMid = (ch.player && ch.player.current_id) || (ch.stream && ch.stream.msg_id) || "—";
+        statPlay.textContent = curMid !== "—" ? `#${curIdx} · Msg ${curMid}` : "—";
+      }
+      const statScan = document.getElementById("pl-stat-scan");
+      if (statScan) {
+        const scanIn = plist.next_scan_in;
+        statScan.textContent = scanIn != null ? `${pState} (${scanIn}s)` : pState;
+      }
+      const statLatest = document.getElementById("pl-stat-latest");
+      if (statLatest) statLatest.textContent = plist.latest_id ? `Msg ${plist.latest_id}` : "—";
+
+      box.innerHTML = `
+        ${isRunning || isPaused
+          ? `<button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'stop', true)">🛑 Stop Scanner</button>`
+          : `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'start')">▶ Start Scanner</button>`
+        }
+        ${isPaused
+          ? `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'resume')">▶ Resume</button>`
+          : `<button type="button" onclick="playlistAction(${ch.cid}, 'pause')">⏸ Pause</button>`
+        }
+        <button type="button" class="btn-primary" onclick="playlistAction(${ch.cid}, 'scan')">🔍 Scan Now</button>
+        <button type="button" onclick="playlistAction(${ch.cid}, 'restart', true)">🔄 Restart</button>
+        <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'clear', true)">🧹 Clear All</button>
+        <button type="button" onclick="openJumpBrowser(${ch.cid})">🗂 Full Browser</button>
+      `;
+    }
+
+    async function playlistAction(cid, action, needConfirm = false) {
+      if (needConfirm && !confirm(`Confirm playlist ${action.toUpperCase()} for ${cid}?`)) return;
+      try {
+        const res = await api(`/api/v1/admin/channel/${cid}/playlist/${action}`, { method: "POST" });
+        overviewData = res.overview;
+        renderOverview();
+        loadPlaylistItems(0);
+        showToast(`✅ Playlist ${action} executed`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    function togglePlaylistAuto() {
+      plAuto = !plAuto;
+      const btn = document.getElementById("pl-auto-btn");
+      if (btn) {
+        btn.textContent = plAuto ? "⏱ Auto ON (3s)" : "⏱ Auto OFF";
+        btn.className = plAuto ? "btn-success" : "";
+      }
+      if (plAuto) loadPlaylistItems(plOffset, true);
+    }
+
+    function togglePlaylistRanges() {
+      if (!plLastRanges.length) return;
+      plRangesOpen = !plRangesOpen;
+      const box = document.getElementById("pl-ranges-panel");
+      if (box) box.classList.toggle("open", plRangesOpen);
+      document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", String(plRangesOpen));
+      if (plRangesOpen) {
+        positionPlaylistRangeMenu(box, document.getElementById("pl-page-btn"));
+        box?.querySelector("button")?.focus();
+      }
+    }
+
+    function jumpToCurrentPlaylistPage() {
+      const cid = document.getElementById("pl-cid").value;
+      const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
+      const idx = Math.max(0, Number((chObj && chObj.player && chObj.player.current_index) || 1) - 1);
+      const pageOffset = Math.floor(idx / 60) * 60;
+      const searchInp = document.getElementById("pl-search");
+      if (searchInp && searchInp.value) searchInp.value = "";
+      plRangesOpen = false;
+      loadPlaylistItems(pageOffset);
+    }
+
+    async function loadPlaylistItems(offset = 0, silent = false) {
+      const cid = document.getElementById("pl-cid").value;
+      const q = document.getElementById("pl-search").value || "";
+      if (!cid) return;
+      const rangesPanel = document.getElementById("pl-ranges-panel");
+      if (rangesPanel) rangesPanel.classList.toggle("open", plRangesOpen);
+      document.getElementById("pl-page-btn")?.setAttribute("aria-expanded", String(plRangesOpen));
+      const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(cid));
+      if (chObj) {
+        syncChannelAvatar(document.getElementById("pl-avatar"), chObj.cid, chObj.channel_name, chObj.logo_url);
+      }
+      plOffset = Math.max(0, offset);
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/playlist/items?offset=${plOffset}&limit=60&q=${encodeURIComponent(q)}`);
+        plOffset = Number(data.offset || 0);
+        const total = Number(data.total || 0);
+        const totalPages = Math.max(1, Math.ceil(total / 60));
+        const curPage = Math.min(totalPages, Math.floor(plOffset / 60) + 1);
+        const rangeStart = total ? plOffset + 1 : 0;
+        const rangeEnd = plOffset + data.items.length;
+
+        document.getElementById("pl-title").textContent = data.channel_name || `Playlist (${cid})`;
+        document.getElementById("pl-meta").textContent = `Channel ${cid} • Showing ${rangeStart}–${rangeEnd} of ${total}${q ? ` (filtered from ${data.full_total})` : ""}`;
+        const rangeSub = document.getElementById("pl-range-sub");
+        if (rangeSub) {
+          rangeSub.textContent = data.items.length
+            ? `Page ${curPage} of ${totalPages} • ${total} track(s)`
+            : "No tracks found • Clear filter to retry";
+        }
+        const statTotal = document.getElementById("pl-stat-total");
+        if (statTotal && data.full_total !== undefined) statTotal.textContent = String(data.full_total);
+
+        const prevBtn = document.getElementById("pl-prev-btn");
+        const nextBtn = document.getElementById("pl-next-btn");
+        const pageBtn = document.getElementById("pl-page-btn");
+        const pageCurrent = document.getElementById("pl-page-current");
+        if (prevBtn) prevBtn.disabled = plOffset <= 0;
+        if (nextBtn) nextBtn.disabled = plOffset + 60 >= total;
+        if (pageCurrent) pageCurrent.textContent = `${curPage}/${totalPages}`;
+
+        plLastRanges = q ? [] : (data.ranges || []);
+        const rangesBox = document.getElementById("pl-ranges-panel");
+        if (rangesBox) {
+          if (!plLastRanges.length) {
+            plRangesOpen = false;
+            rangesBox.classList.remove("open");
+            rangesBox.innerHTML = "";
+          } else {
+            rangesBox.classList.toggle("open", plRangesOpen);
+            rangesBox.innerHTML = plLastRanges.map(r => {
+              const isActiveRange = plOffset >= r.offset && plOffset < r.end;
+              return `<button type="button" class="${isActiveRange ? "btn-primary" : ""}" onclick="plRangesOpen=false;loadPlaylistItems(${r.offset})">${esc(r.label)}</button>`;
+            }).join("");
+            if (plRangesOpen) {
+              positionPlaylistRangeMenu(rangesBox, pageBtn);
+            }
+          }
+        }
+        if (pageBtn) {
+          pageBtn.disabled = plLastRanges.length <= 1;
+          pageBtn.setAttribute("aria-expanded", String(plRangesOpen));
+        }
+
+        const box = document.getElementById("pl-items");
+        box.innerHTML = data.items.length
+          ? data.items.map(it => {
+              const stateCls = it.is_current ? " is-current" : (it.is_next ? " is-next" : "");
+              const badgeHtml = it.is_current
+                ? '<span class="badge live">▶ NOW</span>'
+                : (it.is_next ? '<span class="badge buffering">⏭ NEXT</span>' : "");
+              return `
+                <div class="pl-track-card${stateCls}">
+                  <div class="pl-track-top">
+                    <span class="pl-idx-pill">#${it.index}</span>
+                    <span style="display:flex;align-items:center;gap:6px">
+                      ${badgeHtml}
+                      <button type="button" class="btn-danger" style="padding:3px 7px;min-height:24px;font-size:0.72rem" onclick="removePlaylistItem(${cid}, ${it.msg_id})" title="Remove track">🗑</button>
+                    </span>
+                  </div>
+                  <div class="pl-track-mid">
+                    <span class="pl-track-mid-id">Msg ${it.msg_id}</span>
+                    <span class="ch-sub">Track ${it.index}</span>
+                  </div>
+                  <div class="pl-track-btns">
+                    <button type="button" onclick="previewJumpTrack(${cid}, ${it.msg_id})" title="Preview Cover & Details">👁 Details</button>
+                    <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id}, true)">▶ Play</button>
+                    <button type="button" onclick="copyText('${it.msg_id}', 'Msg ID')" title="Copy Msg ID">📋</button>
+                  </div>
+                </div>
+              `;
+            }).join("")
+          : '<div class="pl-empty-state">📭 No matching tracks found in this playlist.</div>';
+      } catch (e) { if (!silent) showToast("❌ " + e.message); }
+    }
+
+    async function removePlaylistItem(cid, msgId) {
+      if (!confirm(`Remove message ${msgId} from playlist?`)) return;
+      try {
+        const res = await api(`/api/v1/admin/channel/${cid}/playlist/${msgId}`, { method: "DELETE" });
+        overviewData = res.overview;
+        renderOverview();
+        loadPlaylistItems(plOffset);
+        showToast("🗑 Removed " + msgId);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+

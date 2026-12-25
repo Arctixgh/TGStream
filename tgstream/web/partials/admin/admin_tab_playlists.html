@@ -1,0 +1,86 @@
+<section id="tab-playlists" class="panel-section">
+  <div class="workspace-heading">
+    <div>
+      <div class="eyebrow">02 / LIBRARY</div>
+      <h2>Playlist Studio</h2>
+      <p>Inspect tracks, find message IDs, jump to any position, and manage scanner state.</p>
+    </div>
+  </div>
+  <div id="pl-no-channels" class="card pl-no-channels" role="status" aria-labelledby="pl-no-channels-title">
+    <div class="pl-no-channels-icon" aria-hidden="true">📋</div>
+    <h3 id="pl-no-channels-title">No channels configured yet</h3>
+    <p>Add a channel first, then its playlist, scanner controls, and track queue will appear here.</p>
+    <button type="button" class="btn-primary" onclick="openAddChannelForm()">➕ Add a channel</button>
+  </div>
+  <div id="pl-shell" class="pl-shell" hidden>
+    <div class="bar">
+      <div class="inline-form">
+        <div class="channel-picker" id="pl-channel-picker">
+          <button type="button" class="channel-picker-trigger" id="pl-channel-trigger" aria-haspopup="listbox" aria-controls="pl-channel-menu" aria-expanded="false" onclick="togglePlaylistChannelPicker()" onkeydown="handlePlaylistPickerTriggerKeydown(event)">
+            <span class="channel-picker-avatar" id="pl-channel-selected-avatar" aria-hidden="true">📺</span>
+            <span class="channel-picker-text">
+              <span class="channel-picker-name" id="pl-channel-selected-name">Select a channel</span>
+              <span class="channel-picker-id" id="pl-channel-selected-id"></span>
+            </span>
+            <span class="channel-picker-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="channel-picker-menu" id="pl-channel-menu" role="listbox" aria-labelledby="pl-channel-trigger" onkeydown="handlePlaylistPickerMenuKeydown(event)" hidden></div>
+          <select id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)" hidden aria-hidden="true" tabindex="-1"></select>
+        </div>
+        <input id="pl-search" type="search" placeholder="Filter Msg ID or #track..." oninput="loadPlaylistItems(0)" style="flex:1 1 160px" />
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+        <button type="button" onclick="jumpToCurrentPlaylistPage()" title="Jump to page with active track">🎯 Current</button>
+        <button type="button" onclick="refreshAll(true); loadPlaylistItems(plOffset);">🔄 Refresh</button>
+        <button type="button" id="pl-auto-btn" onclick="togglePlaylistAuto()">⏱ Auto OFF</button>
+      </div>
+    </div>
+
+    <article class="card">
+      <div class="pl-hero-head">
+        <div class="ch-ident">
+          <div class="ch-avatar" id="pl-avatar">📋</div>
+          <div style="min-width:0;flex:1 1 0%">
+            <div class="ch-title" id="pl-title">Playlist Studio</div>
+            <div class="ch-sub" id="pl-meta">Select a channel to manage tracks &amp; scanner</div>
+          </div>
+        </div>
+        <span class="badge idle" id="pl-state-badge">IDLE</span>
+      </div>
+
+      <div class="pl-stats-grid" id="pl-stats-grid">
+        <div class="pl-stat-box"><div class="pl-stat-lbl">Total Tracks</div><div class="pl-stat-val" id="pl-stat-total">—</div></div>
+        <div class="pl-stat-box"><div class="pl-stat-lbl">Now Playing</div><div class="pl-stat-val" id="pl-stat-playing">—</div></div>
+        <div class="pl-stat-box"><div class="pl-stat-lbl">Scanner</div><div class="pl-stat-val" id="pl-stat-scan">—</div></div>
+        <div class="pl-stat-box"><div class="pl-stat-lbl">Latest ID</div><div class="pl-stat-val" id="pl-stat-latest">—</div></div>
+      </div>
+
+      <div id="pl-actions" class="pl-actions-row"></div>
+    </article>
+
+    <details class="card pl-track-queue" open>
+      <summary class="pl-track-header">
+        <div>
+          <div class="ch-title" style="font-size:0.95rem">🎞 Track Queue</div>
+          <div class="ch-sub" id="pl-range-sub">Tap to reveal tracks</div>
+        </div>
+        <span class="pl-track-queue-chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="pl-track-content">
+        <div class="pl-pager">
+          <button type="button" id="pl-prev-btn" onclick="plRangesOpen=false;loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
+          <div class="pl-pager-wrap">
+            <button type="button" id="pl-page-btn" class="chip-btn" onclick="togglePlaylistRanges()" title="Choose a track range to jump to" aria-expanded="false" aria-controls="pl-ranges-panel">
+              <span class="pl-page-label">Jump to page</span>
+              <span class="pl-page-current" id="pl-page-current">1/1</span>
+              <span class="pl-page-chevron" aria-hidden="true"></span>
+            </button>
+            <div id="pl-ranges-panel" class="pl-ranges-panel" role="menu" aria-label="Playlist ranges"></div>
+          </div>
+          <button type="button" id="pl-next-btn" onclick="plRangesOpen=false;loadPlaylistItems(plOffset + 60)">➡️ Next</button>
+        </div>
+        <div id="pl-items" class="playlist-list"></div>
+      </div>
+    </details>
+  </div>
+</section>

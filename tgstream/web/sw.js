@@ -1,15 +1,19 @@
 // TG Stream Service Worker - PWA Offline Support
-const CACHE_NAME = 'tgstream-v1';
-const ASSET_CACHE = 'tgstream-assets-v1';
-const API_CACHE = 'tgstream-api-v1';
+const CACHE_NAME = 'tgstream-v2';
+const ASSET_CACHE = 'tgstream-assets-v2';
+const API_CACHE = 'tgstream-api-v2';
 
 // Assets to cache on install (app shell)
 const PRECACHE_ASSETS = [
   '/',
   '/manifest.json',
-  '/assets/theme.css',
-  '/assets/studio.css',
-  '/assets/common.js',
+  '/assets/styles/theme.css',
+  '/assets/styles/studio.css',
+  '/assets/styles/hls.css',
+  '/assets/styles/login.css',
+  '/assets/styles/admin.css',
+  '/assets/scripts/common.js',
+  '/assets/scripts/hls.js',
   '/assets/tgstream-icon.png',
   '/assets/tgstream-wordmark.png',
   '/assets/main_bot.jpg',
@@ -99,8 +103,8 @@ self.addEventListener('fetch', event => {
 
   // Route by path
   if (url.pathname === '/' || url.pathname === '/hls' || url.pathname.startsWith('/assets/')) {
-    // App shell & static assets - cache first
-    event.respondWith(CACHE_STRATEGIES.cacheFirst(request, ASSET_CACHE));
+    // App shell & static assets - network first so updates apply immediately
+    event.respondWith(CACHE_STRATEGIES.networkFirst(request, ASSET_CACHE, 3600000));
   }
   else if (url.pathname.startsWith('/api/v1/streams') || url.pathname.startsWith('/api/v1/admin/overview')) {
     // API overview - network first (short TTL)

@@ -86,6 +86,10 @@ html, body {
   overflow-x: hidden;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--bg);
@@ -173,10 +177,23 @@ input, select, textarea {
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: var(--radius-sm);
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 0.92rem;
   outline: none;
   min-width: 0;
   max-width: 100%;
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--emerald);
+  cursor: pointer;
 }
 input:focus, select:focus, textarea:focus {
   border-color: var(--emerald);

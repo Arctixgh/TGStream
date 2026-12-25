@@ -1,0 +1,18 @@
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <img class="logo" src="/assets/tgstream-icon.png?v=__ASSET_VER__" alt="" />
+      <div class="brand-text">
+        <h1>__APP_TITLE__ <span class="brand-badge">STUDIO</span></h1>
+        <div class="sub">__APP_VERSION__ &bull; Signed in as <b>__ADMIN_USER__</b></div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a class="btn top-action-control" href="/" title="Live Viewer" aria-label="Live Viewer"><span aria-hidden="true">📡</span><span class="top-action-label">Live Viewer</span></a>
+      __OWNER_CONSOLE_BTN__
+      <button type="button" id="theme-btn" onclick="TgUI.toggleTheme('theme-btn')" title="Choose Theme (55 Presets)" aria-label="Toggle theme">🎨</button>
+      <button type="button" class="top-action-control" onclick="refreshAll(true)" title="Refresh dashboard" aria-label="Refresh dashboard"><span aria-hidden="true">🔄</span><span class="top-action-label">Refresh</span></button>
+      <button type="button" class="btn-danger top-action-control" onclick="logout()" title="Log out" aria-label="Log out"><span aria-hidden="true">🚪</span><span class="top-action-label">Logout</span></button>
+    </div>
+  </div>
+</header>

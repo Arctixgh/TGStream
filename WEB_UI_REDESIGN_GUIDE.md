@@ -6,23 +6,30 @@ Use this document when changing TG Stream's web UI without breaking its versione
 
 ## 1. Web Files & Architecture
 
-Frontend templates, styles, and scripts live in `tgstream/web/`; shared image assets live in `tgstream/assets/`. FastAPI loads these via `tgstream/web/__init__.py` (`load_template()` + `get_asset_version()`):
+Frontend templates, partials, styles, and scripts live in `tgstream/web/`; shared image assets live in `tgstream/assets/`. FastAPI loads these via `tgstream/web/__init__.py` (`load_template()` with `<!-- @include partials/... -->` composition + `get_asset_version()`) and serves assets via `GET /assets/{file_path:path}`:
 
-| File | Route(s) | Purpose |
+| Path | Route(s) | Purpose |
 |---|---|---|
-| `tgstream/web/theme.css` | `GET /assets/theme.css` | Shared theme tokens, base controls, status badges, progress bars, modal, toast, and theme-picker styles |
-| `tgstream/web/studio.css` | `GET /assets/studio.css` | Responsive broadcast-console presentation shared by the player, login, and admin pages |
-| `tgstream/web/common.js` | `GET /assets/common.js` | All 55 theme definitions (`THEMES`), instant boot-flash prevention (`tgstream_theme_boot`), theme picker popover, formatting helpers (`fmtBytes`, `fmtDuration`, `fmtEndsText`), toast, and HTTP-safe clipboard copy (`window.TgUI`) |
-| `tgstream/web/hls.html` | `GET /`, `GET /hls` | Public **Live HLS Studio Player** (`hls.js` video player, LAN banner, search/state filters, channel broadcast cards) |
-| `tgstream/web/admin_login.html` | `GET /admin` *(unauthenticated)* | Admin login screen (`/api/v1/admin/login`) |
-| `tgstream/web/admin_console.html` | `GET /admin` *(authenticated)* | 5-tab **Admin Console** (`Channels`, `Playlists`, `Workers`, `Logs`, `Setup`), Jump Browser modal, Seek controls, and Setup wizard |
+| `tgstream/web/styles/theme.css` | `GET /assets/styles/theme.css` | Shared theme tokens, `[hidden]` guard, base controls, status badges, progress bars, modal, toast, and 55-theme picker styles |
+| `tgstream/web/styles/studio.css` | `GET /assets/styles/studio.css` | Optional studio overrides |
+| `tgstream/web/styles/hls.css` | `GET /assets/styles/hls.css` | Live Broadcast Hub layout, 16:9 theater player, equal-height channel cards, and mobile responsive rules |
+| `tgstream/web/styles/login.css` | `GET /assets/styles/login.css` | Admin Gate asymmetric login console styles |
+| `tgstream/web/styles/admin.css` | `GET /assets/styles/admin.css` | Admin Studio shell (desktop rail, tablet icon rail, mobile bottom tab bar), 5 workspace tabs, scrubber, and modals |
+| `tgstream/web/scripts/common.js` | `GET /assets/scripts/common.js` | All 55 theme definitions (`THEMES`), instant boot-flash prevention (`tgstream_theme_boot`), theme picker popover, formatting helpers (`fmtBytes`, `fmtDuration`, `fmtEndsText`), toast, and HTTP-safe clipboard copy (`window.TgUI`) |
+| `tgstream/web/scripts/hls.js` | `GET /assets/scripts/hls.js` | Live Broadcast Hub logic (`hls.js` player, audio track selector, PiP, live edge snap, filters, PWA install) |
+| `tgstream/web/scripts/admin/*.js` | `GET /assets/scripts/admin/*.js` | Modular Admin Studio scripts: `core.js`, `channels.js`, `playlists.js`, `workers_logs.js`, `setup.js` |
+| `tgstream/web/partials/` | *(composed server-side)* | Reusable HTML partials: `head_theme_boot.html`, `partials/hls/*`, and `partials/admin/*` |
+| `tgstream/web/hls.html` | `GET /`, `GET /hls` | Public **Live Broadcast Hub** shell |
+| `tgstream/web/admin_login.html` | `GET /admin` *(unauthenticated)* | Admin Gate login screen (`/api/v1/admin/login`) |
+| `tgstream/web/admin_console.html` | `GET /admin` *(authenticated)* | 5-tab **Admin Studio** shell (`Channels`, `Playlists`, `Workers`, `Logs`, `Setup`) |
+| `tgstream/web/manifest.json` & `sw.js` | `GET /manifest.json`, `GET /sw.js` | PWA manifest and network-first service worker (`tgstream-v2`) |
 | `tgstream/assets/tgstream-icon.png` | `GET /assets/tgstream-icon.png` | Browser favicon and application icon |
 | `tgstream/assets/tgstream-wordmark.png` | `GET /assets/tgstream-wordmark.png` | Horizontal TGStream wordmark |
 | `tgstream/assets/main_bot.jpg` | `GET /assets/main_bot.jpg` | Default main bot profile photo |
 | `tgstream/assets/helper_bot.jpg` | `GET /assets/helper_bot.jpg` | Default helper bot profile photo |
 | `tgstream/assets/worker_bot.jpg` | `GET /assets/worker_bot.jpg` | Default worker profile photo |
 
-> **Important Cache Behavior**: `load_template()` uses `@lru_cache(maxsize=8)` in Python, so restart the server after editing HTML files. `get_asset_version()` computes a cache-busting query string (`?v=__ASSET_VER__`) from `theme.css`, `studio.css`, `common.js`, and the shared brand images.
+> **Important Cache Behavior**: `load_template()` uses `@lru_cache(maxsize=16)` in Python, so restart the server after editing HTML templates or partials. `get_asset_version()` computes a cache-busting query string (`?v=__ASSET_VER__`) across all `.css`, `.js`, `.html`, and shared brand image assets.
 
 ---
 
@@ -32,7 +39,7 @@ The Python backend injects these exact placeholders via `.replace(...)` before s
 
 ### `hls.html` (`web_server.py`)
 - `__APP_TITLE__` — App title (e.g. `TG Stream`)
-- `__APP_VERSION__` — Version string (e.g. `v3.3.0`)
+- `__APP_VERSION__` — Version string (e.g. `v6.0.0`)
 - `__ASSET_VER__` — Cache-busting asset version string
 - `__ADMIN_TG_LINK__` — Optional `<a class="btn btn-sm" href="tg://openmessage?user_id=...">👤 ...</a>` (or empty string if `OWNER_ID` is unset)
 
@@ -136,16 +143,16 @@ All `/api/v1/admin/*` routes except login and logout require a valid signed admi
 
 Any redesign **must preserve** these behaviors and identifiers checked by `tests/test_web_and_admin.py`:
 
-1. **Valid Inline JavaScript**: Every `<script>` block in `hls.html`, `admin_login.html`, and `admin_console.html` is extracted and syntax-checked with `node --check`.
-2. **Required Markers in `hls.html`**: Must include `"Live HLS Studio Player"` and `chLogoCache`.
+1. **Valid JavaScript**: Every `.js` module in `tgstream/web/scripts/` (and any inline `<script>` block) must pass `node --check`.
+2. **Required Markers in `hls.html` / `hls.js`**: Must include `"Live Broadcast Hub"` and `chLogoCache`.
 3. **Required Markers in `common.js`**: Must keep all 55 theme keys in `THEMES`.
-4. **Required Markers in `admin_console.html`**:
-   - `"Admin Console"`, `channels-grid`, `ch-breakdown`, `syncChannelCover`, `syncChannelAvatar`
+4. **Required Markers in `admin_console.html` / `partials/admin/` / `scripts/admin/`**:
+   - `"Admin Studio"`, `channels-grid`, `ch-breakdown`, `syncChannelCover`, `syncChannelAvatar`
    - `pl-avatar`, `pl-auto-btn`, `pl-stats-grid`, `pl-track-card`, `pl-ranges-panel`, `jumpToCurrentPlaylistPage`
    - `seekTo`, `seekDelta`, `startSeekDrag`, `toggleSeekConfirm`, `SEEK_COOLDOWN_MS`, `seek-thumb`, `jm-start-at`
 5. **UX Safeguards to Preserve**:
    - **3-second auto-refresh** must NOT steal focus while typing in an `<input>` or reset open/collapsed `<details class="ch-breakdown">` states.
-   - **Seek Bar**: Smooth pointer drag + floating timestamp bubble, optimistic UI hold after release, `15s` per-channel cooldown warning, `touch-action: pan-y` on mobile, and **Seek Confirm ON/OFF** toggle (`localStorage`).
+   - **Seek Bar**: Smooth pointer drag + floating timestamp bubble + 16:9 seek preview, optimistic UI hold after release, `15s` per-channel cooldown warning, `touch-action: none` on `.progress-track.seekable` for smooth mobile scrubbing, and **Seek Confirm ON/OFF** toggle (`localStorage`).
    - **HTTP Clipboard Fallback**: Copy buttons must use `TgUI.copyText(..., { onFallback })` so copying works on `http://<LAN_IP>` where `navigator.clipboard` is blocked.
    - **Mobile Responsiveness**: No horizontal page overflow (`overflow-x: hidden`), `16px` input font-size on mobile (`<= 640px`) to prevent iOS zoom, and all modals/drawers usable on `360px` viewports.
 
@@ -166,10 +173,10 @@ The full test suite must pass, including `test_templates_assets_and_js_syntax`, 
 
 Copy and paste this prompt when asking another AI to redesign your Web UI:
 
-> Redesign the TG Stream web UI (`tgstream/web/theme.css`, `tgstream/web/hls.html`, `tgstream/web/admin_login.html`, and `tgstream/web/admin_console.html`) into a **[describe desired style, e.g., sleek dark minimal broadcast studio / bento dashboard / neon cyberpunk console]** that looks great on both desktop and mobile (`360px+`).
+> Redesign the TG Stream web UI (`tgstream/web/styles/*`, `tgstream/web/partials/*`, `tgstream/web/*.html`, and `tgstream/web/scripts/*`) into a **[describe desired style, e.g., sleek dark minimal broadcast studio / bento dashboard / neon cyberpunk console]** that looks great on both desktop and mobile (`360px+`).
 >
 > **Strict rules:**
 > 1. Read `WEB_UI_REDESIGN_GUIDE.md` first and follow every API route, placeholder (`__APP_TITLE__`, `__APP_VERSION__`, `__ASSET_VER__`, etc.), CSS variable, `window.TgUI` helper, and test marker listed there.
-> 2. Keep all 55 themes in `tgstream/web/common.js` working via CSS variables (no hardcoded hex backgrounds/text that break light or dark themes).
+> 2. Keep all 55 themes in `tgstream/web/scripts/common.js` working via CSS variables (no hardcoded hex backgrounds/text that break light or dark themes).
 > 3. Preserve all features: `hls.js` player + audio track switcher + LAN banner, Admin login + 2FA QR setup wizard, Jump Browser with 10k+ range drill-down + cover preview + Start-At input, smooth draggable seek bar with `15s` cooldown + Seek Confirm toggle, Playlists Studio with range drawer + 3s auto-refresh, Workers matrix, and Live Logs.
 > 4. Run `.\myenv\Scripts\python.exe -m unittest discover -s tests -v` after editing and ensure the full suite (including `node --check`) passes.

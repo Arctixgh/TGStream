@@ -345,8 +345,8 @@
     const curId = resolveThemeId(document.documentElement.getAttribute("data-theme"));
     const matchMode = (t) =>
       themeModeFilter === "all" ||
-      (themeModeFilter === "dark" && t.dark) ||
-      (themeModeFilter === "light" && !t.dark);
+      (themeModeFilter === "dark" && t.is_dark) ||
+      (themeModeFilter === "light" && !t.is_dark);
     const match = (id, t) =>
       matchMode(t) && (!q || t.name.toLowerCase().includes(q) || id.toLowerCase().includes(q));
     const groups = [
@@ -455,11 +455,14 @@
     const btn = document.getElementById(btnId);
     if (btn) {
       const rect = btn.getBoundingClientRect();
-      const mw = Math.min(340, window.innerWidth - 20);
-      const left = Math.max(10, Math.min(rect.right - mw, window.innerWidth - mw - 10));
-      const top = Math.min(rect.bottom + 8, window.innerHeight - 140);
+      const vw = Math.min(document.documentElement.clientWidth || window.innerWidth, window.innerWidth);
+      const vh = window.innerHeight;
+      const mw = Math.min(340, vw - 20);
+      const left = Math.max(10, Math.min(rect.right - mw, vw - mw - 10));
+      const top = Math.max(10, Math.min(rect.bottom + 8, vh - 220));
       menu.style.left = `${left}px`;
       menu.style.top = `${top}px`;
+      menu.style.maxHeight = `${Math.max(200, vh - top - 16)}px`;
     }
   }
 

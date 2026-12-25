@@ -1,0 +1,31 @@
+<section id="tab-channels" class="panel-section active">
+  <div class="workspace-heading">
+    <div style="min-width:0;flex:1 1 auto">
+      <div class="eyebrow">01 / CHANNEL OPERATIONS</div>
+      <h2>Broadcast Control</h2>
+      <p>Monitor playback health, scrub timelines, control streams, and manage channel sources.</p>
+    </div>
+    <button type="button" class="btn-warn" id="admin-restart-btn" style="flex-shrink:0;white-space:nowrap" onclick="openRestartModal()" title="Restart Complete Application">🔁 Restart App</button>
+  </div>
+  <div class="bar">
+    <form class="inline-form" onsubmit="addChannel(event)">
+      <input id="add-cid" type="text" placeholder="Channel IDs (comma-separated)" aria-label="Channel IDs, comma-separated" title="Enter one or more numeric channel IDs separated by commas" required style="flex:1 1 200px" />
+      <button type="submit" class="btn-primary">➕ Add &amp; Start</button>
+    </form>
+    <div class="search-field" id="ch-search-wrap" hidden>
+      <span class="search-field-icon" aria-hidden="true">🔍</span>
+      <input id="ch-search" type="search" placeholder="Filter channels, ID, msg ID, or file..." aria-label="Filter channels" oninput="filterChannelsGrid()" />
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags" hidden>🛡 Seek Confirm: ON</button>
+      <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
+        <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)">▶ Start All</button>
+        <button type="button" class="btn-warn" onclick="allStreams('pause_all', false, this)">⏸ Pause All</button>
+        <button type="button" class="btn-success" onclick="allStreams('resume_all', false, this)">▶ Resume All</button>
+        <button type="button" onclick="allStreams('restart_all', true, this)">🔁 Restart All</button>
+        <button type="button" class="btn-danger" onclick="allStreams('stop_all', true, this)">🛑 Stop All</button>
+      </div>
+    </div>
+  </div>
+  <div id="channels-grid" class="grid"></div>
+</section>
