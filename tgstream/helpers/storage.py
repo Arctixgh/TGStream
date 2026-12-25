@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import ssl
+import sqlite3
 import threading
 import time
 import urllib.parse
@@ -21,7 +22,7 @@ from tgstream.logger import get_logger
 
 LOGGER = get_logger("tgstream.storage")
 
-VALID_DB_MODES = ("json", "mongodb", "bridge")
+VALID_DB_MODES = ("json", "sqlite", "mongodb", "bridge")
 _storage_instance: Optional["StorageBackend"] = None
 
 
@@ -233,6 +234,181 @@ class JsonStorage(StorageBackend):
                 ALERT_TITLES["storage_error"],
                 [("Backend", "json"), ("Operation", "save_channels"), ("Error", str(e)[:300])],
                 key="json_err:save_channels",
+            )
+            return False
+
+
+class SqliteStorage(StorageBackend):
+    """Local ACID SQLite storage backend (WAL mode, zero external dependencies)."""
+
+    mode = "sqlite"
+
+    def __init__(self, db_path: Optional[str] = None) -> None:
+        self.db_path = db_path or os.path.join("playlist", "tgstream.db")
+        parent = os.path.dirname(self.db_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(
+            self.db_path,
+            timeout=30.0,
+            check_same_thread=False,
+        )
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute("PRAGMA journal_mode=WAL;")
+            cur.execute("PRAGMA synchronous=NORMAL;")
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS playlists (
+                    chat_id INTEGER PRIMARY KEY,
+                    data_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS app_state (
+                    key TEXT PRIMARY KEY,
+                    data_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                """
+            )
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                self._conn = None
+
+    def load_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            with self._lock:
+                if self._conn is None:
+                    return None
+                row = self._conn.execute(
+                    "SELECT data_json FROM playlists WHERE chat_id = ?",
+                    (int(chat_id),),
+                ).fetchone()
+            if row is None:
+                return None
+            data = json.loads(row["data_json"])
+            return data if isinstance(data, dict) else None
+        except Exception as e:
+            LOGGER.error(f"SQLite load_playlist({chat_id}) failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "sqlite"), ("Operation", "load_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="sqlite_err:load_playlist",
+            )
+            return None
+
+    def save_playlist(
+        self, chat_id: int, data: Dict[str, Any], save_path: Optional[str] = None
+    ) -> bool:
+        try:
+            raw = json.dumps(data)
+            now = time.time()
+            with self._lock:
+                if self._conn is None:
+                    return False
+                self._conn.execute(
+                    """
+                    INSERT INTO playlists (chat_id, data_json, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(chat_id) DO UPDATE SET
+                        data_json = excluded.data_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (int(chat_id), raw, now),
+                )
+                self._conn.commit()
+            return True
+        except Exception as e:
+            LOGGER.error(f"SQLite save_playlist({chat_id}) failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "sqlite"), ("Operation", "save_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="sqlite_err:save_playlist",
+            )
+            return False
+
+    def delete_playlist(
+        self, chat_id: int, save_path: Optional[str] = None
+    ) -> bool:
+        try:
+            with self._lock:
+                if self._conn is None:
+                    return False
+                self._conn.execute(
+                    "DELETE FROM playlists WHERE chat_id = ?",
+                    (int(chat_id),),
+                )
+                self._conn.commit()
+            return True
+        except Exception as e:
+            LOGGER.warning(f"SQLite delete_playlist({chat_id}) failed: {e}")
+            return False
+
+    def load_channels(
+        self, channels_file: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            with self._lock:
+                if self._conn is None:
+                    return None
+                row = self._conn.execute(
+                    "SELECT data_json FROM app_state WHERE key = 'channels'"
+                ).fetchone()
+            if row is None:
+                return None
+            data = json.loads(row["data_json"])
+            return data if isinstance(data, dict) else None
+        except Exception as e:
+            LOGGER.warning(f"SQLite load_channels failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "sqlite"), ("Operation", "load_channels"), ("Error", str(e)[:300])],
+                key="sqlite_err:load_channels",
+            )
+            return None
+
+    def save_channels(
+        self, data: Dict[str, Any], channels_file: Optional[str] = None
+    ) -> bool:
+        try:
+            raw = json.dumps(data)
+            now = time.time()
+            with self._lock:
+                if self._conn is None:
+                    return False
+                self._conn.execute(
+                    """
+                    INSERT INTO app_state (key, data_json, updated_at)
+                    VALUES ('channels', ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        data_json = excluded.data_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (raw, now),
+                )
+                self._conn.commit()
+            return True
+        except Exception as e:
+            LOGGER.error(f"SQLite save_channels failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "sqlite"), ("Operation", "save_channels"), ("Error", str(e)[:300])],
+                key="sqlite_err:save_channels",
             )
             return False
 
@@ -948,6 +1124,8 @@ def create_storage_backend() -> StorageBackend:
     mode = (getattr(Telegram, "DB_MODE", "json") or "json").strip().lower()
     if mode == "json":
         return JsonStorage()
+    if mode == "sqlite":
+        return SqliteStorage(getattr(Telegram, "DB_SQLITE_PATH", "") or None)
     if mode == "mongodb":
         return MongoStorage(Telegram.DB_URI, Telegram.DB_NAME)
     if mode == "bridge":
@@ -976,7 +1154,12 @@ def get_storage() -> StorageBackend:
             )
             raise
         _storage_instance = backend
-        db_target = getattr(Telegram, "DB_NAME", "tgstream") if backend.mode != "json" else "local"
+        if backend.mode == "json":
+            db_target = "local"
+        elif backend.mode == "sqlite":
+            db_target = getattr(backend, "db_path", "playlist/tgstream.db")
+        else:
+            db_target = getattr(Telegram, "DB_NAME", "tgstream")
         _emit_storage_alert(
             ALERT_TITLES["storage_started"],
             [("Backend", backend.mode), ("Database", db_target)],

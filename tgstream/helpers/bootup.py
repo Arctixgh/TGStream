@@ -35,6 +35,8 @@ LOGGER = get_logger("tgstream.bootup")
 def _format_db_system() -> str:
     mode = (getattr(Telegram, "DB_MODE", "json") or "json").strip().lower()
     db_name = getattr(Telegram, "DB_NAME", "tgstream") or "tgstream"
+    if mode == "sqlite":
+        return "SQLite (Local)"
     if mode == "mongodb":
         return f"MongoDB ({db_name})"
     if mode == "bridge":

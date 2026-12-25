@@ -47,6 +47,7 @@ class TestStorageBackends(unittest.TestCase):
         self._orig_name = Telegram.DB_NAME
         self._orig_url = Telegram.DB_BRIDGE_URL
         self._orig_token = Telegram.DB_BRIDGE_TOKEN
+        self._orig_sqlite_path = getattr(Telegram, "DB_SQLITE_PATH", "")
         self._tmp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp_dir.cleanup)
         _created_queues = []
@@ -69,6 +70,7 @@ class TestStorageBackends(unittest.TestCase):
         Telegram.DB_NAME = self._orig_name
         Telegram.DB_BRIDGE_URL = self._orig_url
         Telegram.DB_BRIDGE_TOKEN = self._orig_token
+        Telegram.DB_SQLITE_PATH = self._orig_sqlite_path
         storage.reset_storage_cache()
 
     def test_json_storage_playlist_and_channels_roundtrip(self):
@@ -96,6 +98,66 @@ class TestStorageBackends(unittest.TestCase):
                 backend.load_channels(channels_file=ch_path),
                 {"channels": [-100123], "removed_env": []},
             )
+
+    def test_sqlite_storage_playlist_and_channels_roundtrip_and_reopen(self):
+        db_path = os.path.join(self._tmp_dir.name, "tgstream.db")
+        backend = storage.SqliteStorage(db_path=db_path)
+        try:
+            self.assertIsNone(backend.load_playlist(-100123))
+            self.assertTrue(
+                backend.save_playlist(-100123, {"chat_id": -100123, "playlist": [1, 2]})
+            )
+            # Upsert updates existing row
+            self.assertTrue(
+                backend.save_playlist(-100123, {"chat_id": -100123, "playlist": [1, 2, 3]})
+            )
+            self.assertEqual(
+                backend.load_playlist(-100123),
+                {"chat_id": -100123, "playlist": [1, 2, 3]},
+            )
+            self.assertTrue(
+                backend.save_channels({"channels": [-100123], "removed_env": [-100999]})
+            )
+        finally:
+            backend.close()
+
+        # Reopen from disk to verify persistence across restarts
+        backend2 = storage.SqliteStorage(db_path=db_path)
+        try:
+            self.assertEqual(
+                backend2.load_playlist(-100123),
+                {"chat_id": -100123, "playlist": [1, 2, 3]},
+            )
+            self.assertEqual(
+                backend2.load_channels(),
+                {"channels": [-100123], "removed_env": [-100999]},
+            )
+            self.assertTrue(backend2.delete_playlist(-100123))
+            self.assertIsNone(backend2.load_playlist(-100123))
+        finally:
+            backend2.close()
+
+    def test_migrate_json_to_storage_sqlite(self):
+        db_path = os.path.join(self._tmp_dir.name, "migrate.db")
+        backend = storage.SqliteStorage(db_path=db_path)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                ch_file = f"{tmp}/channels.json"
+                with open(ch_file, "w", encoding="utf-8") as f:
+                    json.dump({"channels": [-1001], "removed_env": []}, f)
+                with open(f"{tmp}/-1001.json", "w", encoding="utf-8") as f:
+                    json.dump({"chat_id": -1001, "playlist": [1, 2]}, f)
+
+                with patch("tgstream.helpers.storage.get_storage", return_value=backend):
+                    res1 = storage.migrate_json_to_storage(playlist_dir=tmp, channels_file=ch_file)
+                    res2 = storage.migrate_json_to_storage(playlist_dir=tmp, channels_file=ch_file)
+
+            self.assertEqual(res1["migrated"], 2)
+            self.assertEqual(res1["errors"], 0)
+            self.assertEqual(res2["migrated"], 0)
+            self.assertEqual(res2["unchanged"], 2)
+        finally:
+            backend.close()
 
     def test_mongo_storage_roundtrip_with_mocked_pymongo(self):
         playlists_col = MagicMock()
@@ -240,6 +302,11 @@ class TestStorageBackends(unittest.TestCase):
     def test_factory_selects_configured_mode(self):
         Telegram.DB_MODE = "json"
         self.assertIsInstance(storage.get_storage(), storage.JsonStorage)
+
+        storage.reset_storage_cache()
+        Telegram.DB_MODE = "sqlite"
+        Telegram.DB_SQLITE_PATH = os.path.join(self._tmp_dir.name, "factory.db")
+        self.assertIsInstance(storage.get_storage(), storage.SqliteStorage)
 
         storage.reset_storage_cache()
         Telegram.DB_MODE = "bridge"

@@ -37,6 +37,7 @@ class Telegram:
     DB_NAME = os.getenv("DB_NAME", "tgstream").strip() or "tgstream"
     DB_BRIDGE_URL = os.getenv("DB_BRIDGE_URL", "").strip().rstrip("/")
     DB_BRIDGE_TOKEN = os.getenv("DB_BRIDGE_TOKEN", "").strip()
+    DB_SQLITE_PATH = os.getenv("DB_SQLITE_PATH", "").strip()
 
     PORT = int(os.getenv("PORT", 8080))
     BASE_URL = os.getenv("BASE_URL", "").strip().rstrip("/")
@@ -89,9 +90,9 @@ _REQUIRED = {
     "HELPER_BOT_TOKEN": Telegram.HELPER_BOT_TOKEN,
 }
 
-if Telegram.DB_MODE not in ("json", "mongodb", "bridge"):
+if Telegram.DB_MODE not in ("json", "sqlite", "mongodb", "bridge"):
     raise EnvironmentError(
-        f"Invalid DB_MODE={Telegram.DB_MODE!r}; expected one of: json, mongodb, bridge"
+        f"Invalid DB_MODE={Telegram.DB_MODE!r}; expected one of: json, sqlite, mongodb, bridge"
     )
 
 if Telegram.DB_MODE == "mongodb":
