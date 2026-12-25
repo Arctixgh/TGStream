@@ -794,8 +794,22 @@
       const capBox = document.getElementById("jm-caption");
       const playBtn = document.getElementById("jm-play-btn");
       const seekPreviewBtn = document.getElementById("jm-seek-preview-btn");
+      const curSeekBtn = document.getElementById("jm-use-current-seek-btn");
       const startAtInp = document.getElementById("jm-start-at");
       if (startAtInp) startAtInp.value = "";
+      if (curSeekBtn) {
+        const activeId = Number((chObj && chObj.player && chObj.player.current_id) || (chObj && chObj.stream && chObj.stream.msg_id) || 0);
+        const curElap = Math.max(0, Math.floor(Number((chObj && chObj.playback && chObj.playback.elapsed_sec) || 0)));
+        if (activeId && activeId === Number(msgId) && curElap > 0) {
+          const seekTxt = fmtDurSec(curElap);
+          curSeekBtn.dataset.seekPos = seekTxt;
+          curSeekBtn.textContent = `⏱ Current (${seekTxt})`;
+          curSeekBtn.style.display = "inline-flex";
+        } else {
+          curSeekBtn.dataset.seekPos = "";
+          curSeekBtn.style.display = "none";
+        }
+      }
       playBtn.dataset.duration = "0";
       coverBox.innerHTML = '<span class="spinner" style="width:26px;height:26px;border-width:3px"></span>';
       nameBox.textContent = `Loading Msg ${msgId}…`;
@@ -910,6 +924,22 @@
           status.textContent = error.message || "Could not detect video details.";
           status.style.color = "var(--amber)";
         }
+      }
+    }
+
+    function fillCurrentSeek() {
+      const btn = document.getElementById("jm-use-current-seek-btn");
+      const input = document.getElementById("jm-start-at");
+      if (!input) return;
+      const chObj = overviewData && (overviewData.channels || []).find(c => String(c.cid) === String(jmCid));
+      const activeId = Number((chObj && chObj.player && chObj.player.current_id) || (chObj && chObj.stream && chObj.stream.msg_id) || 0);
+      const liveElap = Math.max(0, Math.floor(Number((chObj && chObj.playback && chObj.playback.elapsed_sec) || 0)));
+      const pos = (activeId && activeId === Number(jmSelectedMsgId) && liveElap > 0)
+        ? fmtDurSec(liveElap)
+        : (btn && btn.dataset.seekPos ? btn.dataset.seekPos : "");
+      if (pos) {
+        input.value = pos;
+        input.focus();
       }
     }
 

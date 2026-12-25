@@ -44,6 +44,7 @@
       <div class="jm-start-row">
         <label for="jm-start-at">⏱ Start At (optional):</label>
         <input id="jm-start-at" type="text" placeholder="e.g. 05:30, 90s, or 50%" />
+        <button type="button" class="jm-cur-seek-btn" id="jm-use-current-seek-btn" onclick="fillCurrentSeek()" style="display:none" title="Use current live playback position">⏱ Current</button>
         <button type="button" class="btn-primary" id="jm-seek-preview-btn" onclick="previewJumpFrame()" disabled>🖼 Seek Preview</button>
       </div>
       <div id="jm-seek-preview-output" class="jm-seek-preview-output">

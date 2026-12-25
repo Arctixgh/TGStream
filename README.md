@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.2.0-0ea5e9?style=for-the-badge" alt="Version v6.2.0" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.2.1-0ea5e9?style=for-the-badge" alt="Version v6.2.1" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -283,7 +283,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 - `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies and login rate limiting (`5` attempts in `300s`, followed by a `300s` lockout). Sessions expire after 8 hours, use `SameSite=Lax`, and are marked `Secure` when `ADMIN_COOKIE_SECURE=true` behind HTTPS. The web server refuses to start with the default `admin/admin` credential pair or a password shorter than 12 characters.
 - Every `/api/v1/admin/*` route except login and logout requires a valid admin session (`401 Unauthorized` otherwise). The diagnostic `/status` compatibility route is also protected:
   - **Session & Overview**: `POST /api/v1/admin/login`, `POST /api/v1/admin/logout`, `GET /api/v1/admin/overview`, and `GET /api/v1/admin/status`.
-  - **Channels & Playback**: Start/Stop All, add & start one or more comma-separated channel IDs in the web console (`/api/v1/admin/channels/add`), channel logo avatars, collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview including generated 5-second covers and probed metadata for document videos, and optional **Start At** timestamp).
+  - **Channels & Playback**: Start/Stop All, add & start one or more comma-separated channel IDs in the web console (`/api/v1/admin/channels/add`), channel logo avatars, live-channel count badge in the navigation bar (hidden when zero channels are live), collapsible **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview including generated 5-second covers and probed metadata for document videos, optional **Start At** timestamp with a one-click **⏱ Current** live position button, and centered seek frame preview).
   - **Playlists**: Select channels using the visual picker with channel names, IDs, avatars, and selected-state styling; Start, Stop, Pause, Resume, Scan Now, Restart, Clear, channel logo header, manual Refresh + 3s Auto-Refresh toggle, browse/search track IDs, jump-to-play, or delete single track IDs.
   - **Workers & Access Matrix**: Live worker load/DC table, including active preview transfers, and per-channel bot membership check (`/api/v1/admin/channels/check_access`).
   - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/v1/admin/logs/download`).
@@ -318,7 +318,7 @@ TgStream3.0Code/
 │   ├── wrangler.toml               # compatibility_date = "2026-01-01" & nodejs_compat
 │   └── README.md                   # Worker setup & deployment guide
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v6.2.0), loop & controller init
+│   ├── __init__.py                 # Version metadata (v6.2.1), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image

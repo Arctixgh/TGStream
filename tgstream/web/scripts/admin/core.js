@@ -241,8 +241,13 @@
       document.getElementById("st-net").textContent = (sys.network_base || sys.local_base) + "/";
       document.getElementById("st-uptime").textContent = fmtDuration(sys.uptime_sec);
 
+      const liveChCount = chList.filter(c => c.controller && c.controller.running).length;
       const cntCh = document.getElementById("nav-cnt-channels");
-      if (cntCh) cntCh.textContent = String(chList.length);
+      if (cntCh) {
+        cntCh.textContent = liveChCount > 0 ? String(liveChCount) : "";
+        cntCh.hidden = liveChCount === 0;
+        cntCh.title = liveChCount > 0 ? `${liveChCount} live ${liveChCount === 1 ? "channel" : "channels"}` : "";
+      }
       const bulkActions = document.getElementById("channel-bulk-actions");
       if (bulkActions) bulkActions.hidden = chList.length === 0;
       const seekConfirmBtn = document.getElementById("seek-confirm-btn");
