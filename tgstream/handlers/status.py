@@ -79,7 +79,9 @@ from tgstream.utils.pro import (
     is_media,
     is_video_document,
     new_task,
+    parse_channel_id_token,
     parse_seek_spec,
+    parse_telegram_post_link,
 )
 from tgstream.utils.rich_styles import (
     B,
@@ -160,11 +162,22 @@ from tgstream.handlers.log_viewer import (
     log_cmd,
 )
 from tgstream.handlers.channel_check import (
+    REMOVE_CHANNEL_TIMEOUT,
     _build_check_rich,
+    _build_remove_confirm_keyboard,
+    _build_remove_confirm_rich,
+    _build_remove_list_keyboard,
+    _build_remove_list_rich,
+    _build_removed_rich,
     _check_channel_title,
+    _cleanup_add_channel_session,
+    _cleanup_remove_confirm_session,
+    _schedule_remove_confirm_timeout,
     addchannel_cmd,
     check_callback,
     check_cmd,
+    handle_add_channel_prompt,
+    removechannel_callback,
     removechannel_cmd,
 )
 from tgstream.handlers.seek_handlers import (
@@ -536,6 +549,8 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
             btn.data_button(f"⬅️ {UI_BUTTONS['previous']}", f"remote_dashboard_page:{page - 1}", style=ButtonStyle.PRIMARY)
         if page + 1 < total_pages:
             btn.data_button(f"{UI_BUTTONS['next']} ➡️", f"remote_dashboard_page:{page + 1}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"➕ {UI_BUTTONS['add_channel']}", "remote_add_channel", "footer", style=ButtonStyle.SUCCESS)
+    btn.data_button(f"🗑 {UI_BUTTONS['remove_channel']}", "remote_remove_list", "footer", style=ButtonStyle.DANGER)
     btn.data_button(f"📡 {UI_STATUS}", "remote_status", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
 
@@ -786,6 +801,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     btn.new_row()
     btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"💥 {UI_BUTTONS['hard_reset']}", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
+    btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"remote_confirm:remove:{cid}", style=ButtonStyle.DANGER)
 
     btn.data_button(f"🏠 {UI_BUTTONS['dashboard']}", "remote_dashboard", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
@@ -1387,6 +1403,8 @@ def _cleanup_message(chat_id: int, msg_id: int):
     control_dashboard_pages.pop(key, None)
     _cleanup_jump_session(key)
     _cleanup_seek_session(key)
+    _cleanup_add_channel_session(key)
+    _cleanup_remove_confirm_session(key)
 
 
 def _control_callback_channel_id(data: str) -> int | None:
@@ -1400,6 +1418,10 @@ def _control_callback_channel_id(data: str) -> int | None:
         "remote_pause_all",
         "remote_resume_all",
         "remote_restart_all",
+        "remote_add_channel",
+        "remote_add_cancel",
+        "remote_remove_list",
+        "remote_remove",
     }:
         return None
 
@@ -1420,6 +1442,8 @@ async def _recover_stale_control_panel(key: tuple[int, int], message) -> None:
     _cancel_message_auto_refresh(key)
     _cleanup_jump_session(key)
     _cleanup_seek_session(key)
+    _cleanup_add_channel_session(key)
+    _cleanup_remove_confirm_session(key)
     _invalidate_remote_panel(key)
     text, markup = _dashboard_for_key(key)
     await safe_edit(message, text, reply_markup=markup)
@@ -1446,7 +1470,9 @@ def _build_confirm_rich(action: str, cid: int, remaining: int):
     )
 
 
-async def confirm_action(client, query: CallbackQuery, action: str, cid: int) -> bool:
+async def confirm_action(
+    client, query: CallbackQuery, action: str, cid: int, timeout: int = 15
+) -> bool:
     result  = {"confirmed": False}
     chat_id = query.message.chat.id
     msg_id  = query.message.id
@@ -1462,7 +1488,7 @@ async def confirm_action(client, query: CallbackQuery, action: str, cid: int) ->
 
     await safe_edit(
         query.message,
-        _build_confirm_rich(action, cid, 15),
+        _build_confirm_rich(action, cid, timeout),
         reply_markup=markup,
     )
 
@@ -1493,7 +1519,7 @@ async def confirm_action(client, query: CallbackQuery, action: str, cid: int) ->
         rfunc=on_timeout,
         text=False,
         allow_callback=True,
-        timeout=15,
+        timeout=timeout,
         timer_callback=on_timer,
     )
 
@@ -1509,7 +1535,38 @@ async def confirm_action(client, query: CallbackQuery, action: str, cid: int) ->
 #  Command helpers & quick playback commands
 # ──────────────────────────────────────────
 
-async def _resolve_target_channel(message: Message, raw_arg: str | None, cmd_usage: str):
+def _build_channel_picker(
+    title: str,
+    prompt: str,
+    cb_prefix: str,
+    cmd_usage: str | None = None,
+) -> tuple[object, object | None]:
+    channels = list(controller.playlist_managers.keys())
+    if not channels:
+        return MESSAGE(H("📭 No Channels", size=3), P("No channels configured.")), None
+
+    rows = [ROW(CELL(B("Channel"), header=True), CELL(B("Channel ID"), header=True))]
+    btn = ButtonBuilder()
+    for cid in channels:
+        pm = controller.playlist_managers[cid]
+        ch_name = getattr(pm, "channel_name", None) or str(cid)
+        rows.append(ROW(CELL(ch_name), CELL(CODE(cid))))
+        btn.data_button(f"📺 {fmt_name(ch_name, 22)} ({cid})", f"{cb_prefix}:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
+
+    blocks = [H(title, size=3), P(prompt)]
+    if cmd_usage:
+        blocks.append(PRE(cmd_usage, language="text"))
+    blocks.append(TABLE("Configured Channels", rows, bordered=True, striped=True, compact=True))
+    return MESSAGE(*blocks), btn.build_menu(1, f_cols=1)
+
+
+async def _resolve_target_channel(
+    message: Message,
+    raw_arg: str | None,
+    cmd_usage: str,
+    cb_prefix: str | None = None,
+):
     channels = list(controller.playlist_managers.keys())
     if not channels:
         await reply_rich(message, MESSAGE(H("📭 No Channels", size=3), P("No channels configured.")))
@@ -1517,7 +1574,7 @@ async def _resolve_target_channel(message: Message, raw_arg: str | None, cmd_usa
 
     if raw_arg is not None:
         try:
-            cid = int(raw_arg)
+            cid = parse_channel_id_token(raw_arg)
         except ValueError:
             await reply_rich(
                 message,
@@ -1534,6 +1591,16 @@ async def _resolve_target_channel(message: Message, raw_arg: str | None, cmd_usa
 
     if len(channels) == 1:
         return channels[0]
+
+    if cb_prefix:
+        rich, markup = _build_channel_picker(
+            f"📺 {UI_TITLES['select_channel']}",
+            UI_MESSAGES["select_channel_multiple"],
+            cb_prefix,
+            cmd_usage=cmd_usage,
+        )
+        await reply_rich(message, rich, reply_markup=markup)
+        return None
 
     rows = [ROW(CELL(B("Channel"), header=True), CELL(B("Channel ID"), header=True))]
     for cid in channels:
@@ -1705,7 +1772,12 @@ def _build_playback_action_rich(
 @new_task
 async def pause_cmd(_, message: Message):
     args = (message.text or "").split()
-    cid = await _resolve_target_channel(message, args[1] if len(args) > 1 else None, "/pause <channel_id>")
+    cid = await _resolve_target_channel(
+        message,
+        args[1] if len(args) > 1 else None,
+        "/pause <channel_id>",
+        cb_prefix="remote_pause",
+    )
     if cid is None:
         return
     controller.pause(cid)
@@ -1718,7 +1790,12 @@ async def pause_cmd(_, message: Message):
 @new_task
 async def resume_cmd(_, message: Message):
     args = (message.text or "").split()
-    cid = await _resolve_target_channel(message, args[1] if len(args) > 1 else None, "/resume <channel_id>")
+    cid = await _resolve_target_channel(
+        message,
+        args[1] if len(args) > 1 else None,
+        "/resume <channel_id>",
+        cb_prefix="remote_resume",
+    )
     if cid is None:
         return
     controller.resume(cid)
@@ -1731,7 +1808,12 @@ async def resume_cmd(_, message: Message):
 @new_task
 async def next_cmd(_, message: Message):
     args = (message.text or "").split()
-    cid = await _resolve_target_channel(message, args[1] if len(args) > 1 else None, "/next <channel_id>")
+    cid = await _resolve_target_channel(
+        message,
+        args[1] if len(args) > 1 else None,
+        "/next <channel_id>",
+        cb_prefix="remote_next",
+    )
     if cid is None:
         return
     controller.next_video(cid)
@@ -1751,7 +1833,12 @@ async def next_cmd(_, message: Message):
 @new_task
 async def prev_cmd(_, message: Message):
     args = (message.text or "").split()
-    cid = await _resolve_target_channel(message, args[1] if len(args) > 1 else None, "/prev <channel_id>")
+    cid = await _resolve_target_channel(
+        message,
+        args[1] if len(args) > 1 else None,
+        "/prev <channel_id>",
+        cb_prefix="remote_prev",
+    )
     if cid is None:
         return
     controller.previous_video(cid)
@@ -1771,7 +1858,12 @@ async def prev_cmd(_, message: Message):
 @new_task
 async def skip_cmd(_, message: Message):
     args = (message.text or "").split()
-    cid = await _resolve_target_channel(message, args[1] if len(args) > 1 else None, "/skip <channel_id>")
+    cid = await _resolve_target_channel(
+        message,
+        args[1] if len(args) > 1 else None,
+        "/skip <channel_id>",
+        cb_prefix="remote_skip",
+    )
     if cid is None:
         return
     controller.skip(cid)
@@ -1782,35 +1874,96 @@ async def skip_cmd(_, message: Message):
 
 
 @new_task
-async def jump_cmd(_, message: Message):
+async def jump_cmd(client, message: Message):
     args = (message.text or "").split()
+    if len(args) == 1:
+        rich, markup = _build_channel_picker(
+            "🎯 Jump To",
+            "Choose a channel below to jump to a track:",
+            "remote_jump",
+            cmd_usage="/jump <msg_id>  or  /jump <channel_id> <msg_id>  or  /jump https://t.me/c/1234567890/456",
+        )
+        return await reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
-        cid = await _resolve_target_channel(message, None, "/jump <channel_id> <msg_id>")
-        raw_mid = args[1]
+        parsed_link = parse_telegram_post_link(args[1])
+        if parsed_link is not None:
+            raw_chat, target = parsed_link
+            if isinstance(raw_chat, str):
+                if client is None or not hasattr(client, "get_chat"):
+                    return await reply_rich(
+                        message,
+                        MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(raw_chat)))),
+                    )
+                try:
+                    chat = await client.get_chat(raw_chat)
+                    cid = int(chat.id)
+                except Exception:
+                    return await reply_rich(
+                        message,
+                        MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(raw_chat)))),
+                    )
+            else:
+                cid = raw_chat
+            if cid not in controller.playlist_managers:
+                return await reply_rich(
+                    message,
+                    MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(cid)))),
+                )
+        else:
+            cid = await _resolve_target_channel(message, None, "/jump <channel_id> <msg_id>")
+            if cid is None:
+                return
+            try:
+                target = int(args[1])
+            except ValueError:
+                return await reply_rich(
+                    message,
+                    MESSAGE(
+                        H("❌ Invalid Message ID", size=2),
+                        QUOTE("Message ID must be a number."),
+                        FOOTER(FOOTER_TG_STREAM_CONTROL),
+                    ),
+                )
     elif len(args) == 3:
         cid = await _resolve_target_channel(message, args[1], "/jump <channel_id> <msg_id>")
-        raw_mid = args[2]
+        if cid is None:
+            return
+        parsed_link = parse_telegram_post_link(args[2])
+        if parsed_link is not None:
+            link_chat, target = parsed_link
+            if isinstance(link_chat, str) and client is not None and hasattr(client, "get_chat"):
+                try:
+                    chat = await client.get_chat(link_chat)
+                    link_chat = int(chat.id)
+                except Exception:
+                    pass
+            if link_chat != cid:
+                return await reply_rich(
+                    message,
+                    MESSAGE(
+                        H("❌ Channel Mismatch", size=2),
+                        QUOTE(CONCAT("That link belongs to ", CODE(link_chat), ", not ", CODE(cid), ".")),
+                        FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
+                    ),
+                )
+        else:
+            try:
+                target = int(args[2])
+            except ValueError:
+                return await reply_rich(
+                    message,
+                    MESSAGE(
+                        H("❌ Invalid Message ID", size=2),
+                        QUOTE("Message ID must be a number."),
+                        FOOTER(FOOTER_TG_STREAM_CONTROL),
+                    ),
+                )
     else:
         return await reply_rich(
             message,
             MESSAGE(
                 H("❌ Invalid Usage", size=2),
-                PRE("/jump <msg_id>  or  /jump <channel_id> <msg_id>", language="text"),
-                FOOTER(FOOTER_TG_STREAM_CONTROL),
-            ),
-        )
-
-    if cid is None:
-        return
-
-    try:
-        target = int(raw_mid)
-    except ValueError:
-        return await reply_rich(
-            message,
-            MESSAGE(
-                H("❌ Invalid Message ID", size=2),
-                QUOTE("Message ID must be a number."),
+                PRE("/jump <msg_id>  or  /jump <channel_id> <msg_id>  or  /jump https://t.me/c/1234567890/456", language="text"),
                 FOOTER(FOOTER_TG_STREAM_CONTROL),
             ),
         )
@@ -1909,6 +2062,16 @@ async def control_callback(client, query: CallbackQuery):
         await query.answer(UI_MESSAGES["channel_control_stale"], show_alert=True)
         return await _recover_stale_control_panel(key, query.message)
 
+    if (
+        data in ("remote_add_channel", "remote_add_cancel", "remote_remove_list")
+        or data.startswith("remote_remove:")
+        or data.startswith("remote_confirm:remove:")
+    ):
+        uid = query.from_user.id if query.from_user else None
+        if not CustomFilters.is_owner(uid):
+            await query.answer(UI_TOASTS["owner_only"], show_alert=True)
+            return
+
     bulk_action = {
         "remote_start_all": ("start", "no_channels_to_start"),
         "remote_pause_all": ("pause", "no_channels_to_pause"),
@@ -1939,9 +2102,94 @@ async def control_callback(client, query: CallbackQuery):
     if data == "remote_dashboard":
         _cancel_message_auto_refresh(key)
         _cleanup_seek_session(key)
+        _cleanup_add_channel_session(key)
         _invalidate_remote_panel(key)
         text, markup = _dashboard_for_key(key)
         return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_add_channel":
+        _cancel_message_auto_refresh(key)
+        _cleanup_seek_session(key)
+        _cleanup_jump_session(key)
+        _cleanup_remove_confirm_session(key)
+        _invalidate_remote_panel(key)
+
+        async def _restore_dashboard():
+            text, markup = _dashboard_for_key(key)
+            await safe_edit(query.message, text, reply_markup=markup)
+
+        return await handle_add_channel_prompt(
+            client,
+            query,
+            back_cb="remote_add_cancel",
+            add_again_cb="remote_add_channel",
+            close_cb="remote_close",
+            restore_fn=_restore_dashboard,
+        )
+
+    if data == "remote_add_cancel":
+        _cleanup_add_channel_session(key)
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data == "remote_remove_list" or data == "remote_remove:refresh":
+        _cancel_message_auto_refresh(key)
+        _cleanup_seek_session(key)
+        _cleanup_add_channel_session(key)
+        _cleanup_remove_confirm_session(key)
+        _invalidate_remote_panel(key)
+        markup = _build_remove_list_keyboard(prefix="remote_remove", back_cb="remote_dashboard")
+        return await safe_edit(query.message, _build_remove_list_rich(), reply_markup=markup)
+
+    if data == "remote_remove:close":
+        _cleanup_message(chat_id, msg_id)
+        await delete_message(query.message)
+        return
+
+    if data.startswith("remote_remove:ask:"):
+        try:
+            target_cid = int(data.split(":", 2)[2])
+        except ValueError:
+            return
+        if target_cid not in controller.playlist_managers:
+            markup = _build_remove_list_keyboard(prefix="remote_remove", back_cb="remote_dashboard")
+            return await safe_edit(query.message, _build_remove_list_rich(), reply_markup=markup)
+
+        async def _on_remove_timeout():
+            markup = _build_remove_list_keyboard(prefix="remote_remove", back_cb="remote_dashboard")
+            await safe_edit(query.message, _build_remove_list_rich(), reply_markup=markup)
+
+        confirm_markup = _build_remove_confirm_keyboard(target_cid, prefix="remote_remove")
+        _schedule_remove_confirm_timeout(
+            key,
+            _on_remove_timeout,
+            message=query.message,
+            cid=target_cid,
+            markup=confirm_markup,
+        )
+        return await safe_edit(
+            query.message,
+            _build_remove_confirm_rich(target_cid),
+            reply_markup=confirm_markup,
+        )
+
+    if data.startswith("remote_remove:yes:"):
+        _cleanup_remove_confirm_session(key)
+        try:
+            target_cid = int(data.split(":", 2)[2])
+        except ValueError:
+            return
+        await controller.remove_channel(target_cid)
+        btn = ButtonBuilder()
+        if controller.playlist_managers:
+            btn.data_button(f"⬅️ {UI_BUTTONS['channels']}", "remote_remove:refresh", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"🏠 {UI_BUTTONS['dashboard']}", "remote_dashboard", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
+        return await safe_edit(
+            query.message,
+            _build_removed_rich(target_cid),
+            reply_markup=btn.build_menu(2, f_cols=1),
+        )
 
     if data == "remote_dashboard_refresh":
         text, markup = _dashboard_for_key(key)
@@ -1979,6 +2227,8 @@ async def control_callback(client, query: CallbackQuery):
     if data == "remote_status":
         _cancel_message_auto_refresh(key)
         _cleanup_seek_session(key)
+        _cleanup_add_channel_session(key)
+        _cleanup_remove_confirm_session(key)
         _invalidate_remote_panel(key)
         auto = _interval_enabled(status_intervals, key)
         return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False, page=0)
@@ -2015,6 +2265,8 @@ async def control_callback(client, query: CallbackQuery):
     # ── open channel page ───────────────────
     if data.startswith("remote_open:"):
         _cancel_message_auto_refresh(key)
+        _cleanup_add_channel_session(key)
+        _cleanup_remove_confirm_session(key)
         cid  = int(data.split(":")[1])
         auto = _interval_enabled(remote_intervals, key)
         return await _edit_channel_page(client, query.message, cid, auto)
@@ -2067,6 +2319,10 @@ async def control_callback(client, query: CallbackQuery):
     elif data.startswith("remote_prev:"):
         cid = int(data.split(":")[1])
         controller.previous_video(cid)
+
+    elif data.startswith("remote_skip:"):
+        cid = int(data.split(":")[1])
+        controller.skip(cid)
 
     elif data.startswith("remote_seek:"):
         _, raw_cid, raw_delta = data.split(":")
@@ -2135,7 +2391,13 @@ async def control_callback(client, query: CallbackQuery):
         _, action, raw_cid = parts
         cid = int(raw_cid)
 
-        confirmed = await confirm_action(client, query, action, cid)
+        confirmed = await confirm_action(
+            client,
+            query,
+            action,
+            cid,
+            timeout=REMOVE_CHANNEL_TIMEOUT if action == "remove" else 15,
+        )
 
         if not confirmed:
             auto = _interval_enabled(remote_intervals, key)
@@ -2154,6 +2416,10 @@ async def control_callback(client, query: CallbackQuery):
             await controller.restart(cid)
         elif action == "reset":
             await controller.reset(cid)
+        elif action == "remove":
+            await controller.remove_channel(cid)
+            text, markup = _dashboard_for_key(key)
+            return await safe_edit(query.message, text, reply_markup=markup)
 
     # ── jump-to picker & preview ────────────
     elif data.startswith("remote_jump:"):

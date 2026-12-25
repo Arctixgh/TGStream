@@ -138,9 +138,11 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 if button.callback_data and button.callback_data.startswith("remote_open:")
             ]
             self.assertEqual(len(channel_buttons), 4)
-            self.assertEqual(len(rows), 10)
+            self.assertEqual(len(rows), 11)
             self.assertEqual(len(rows[0]), 2)
             self.assertTrue(all(len(row) == 1 for row in rows[1:5]))
+            self.assertEqual(len(rows[-2]), 2)
+            self.assertEqual(len(rows[-1]), 2)
             callbacks = [button.callback_data for row in rows for button in row]
             self.assertIn("remote_dashboard_page:1", callbacks)
             self.assertIn("remote_dashboard_refresh", callbacks)

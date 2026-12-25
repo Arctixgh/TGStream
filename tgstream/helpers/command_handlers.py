@@ -43,6 +43,7 @@ from tgstream.handlers.status import (
     log_callback,
     addchannel_cmd,
     removechannel_cmd,
+    removechannel_callback,
     check_cmd,
     check_callback,
     status_callback,
@@ -207,6 +208,7 @@ def add_handlers():
         "status_main_cb": (main, r"^status_", status_callback, CustomFilters.authorized),
         "control_main_cb": (main, r"^remote_|^confirm_", control_callback, CustomFilters.authorized),
         "check_main_cb": (main, r"^check_cb:", check_callback, CustomFilters.authorized),
+        "removech_main_cb": (main, r"^removech_cb:", removechannel_callback, CustomFilters.owner),
         "restart_main_cb": (main, r"^restart\|", restart_callback, None),
 
         # ── Helper Bot Callbacks ─────────────────

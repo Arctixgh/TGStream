@@ -114,6 +114,290 @@ class TestCheckCommand(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_removechannel_without_id_shows_channel_list_and_callbacks(self):
+        from tgstream.config import Telegram
+        from tgstream.handlers import channel_check as cc_mod
+
+        cid = -100888999
+        orig_owner = Telegram.OWNER_ID
+        Telegram.OWNER_ID = 111
+
+        async def run():
+            fake_ctrl = SimpleNamespace(
+                playlist_managers={
+                    cid: SimpleNamespace(channel_name="Anime Stream", playlist=[1, 2, 3]),
+                },
+                remove_channel=AsyncMock(return_value=True),
+            )
+            mock_reply = AsyncMock()
+            mock_edit = AsyncMock()
+
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "reply_rich", mock_reply),
+                patch.object(status_mod, "safe_edit", mock_edit),
+            ):
+                # 1. /removechannel with no args shows channel list + buttons
+                await cc_mod.removechannel_cmd.__wrapped__(None, SimpleNamespace(text="/removechannel"))
+                mock_reply.assert_awaited_once()
+                markup = mock_reply.call_args.kwargs.get("reply_markup")
+                self.assertIsNotNone(markup)
+                cbs = [b.callback_data for row in markup.inline_keyboard for b in row]
+                self.assertIn(f"removech_cb:ask:{cid}", cbs)
+                self.assertIn("removech_cb:refresh", cbs)
+                self.assertIn("removech_cb:close", cbs)
+
+                # 2. Non-owner is rejected on callback
+                non_owner_q = SimpleNamespace(
+                    data=f"removech_cb:ask:{cid}",
+                    from_user=SimpleNamespace(id=999),
+                    message=SimpleNamespace(),
+                    answer=AsyncMock(),
+                )
+                await cc_mod.removechannel_callback.__wrapped__(None, non_owner_q)
+                non_owner_q.answer.assert_awaited_once()
+                self.assertTrue(non_owner_q.answer.call_args.kwargs.get("show_alert"))
+                mock_edit.assert_not_awaited()
+
+                # 3. Owner ask -> shows confirmation with 60s timer
+                ask_q = SimpleNamespace(
+                    data=f"removech_cb:ask:{cid}",
+                    from_user=SimpleNamespace(id=111),
+                    message=SimpleNamespace(chat=SimpleNamespace(id=777), id=888),
+                    answer=AsyncMock(),
+                )
+                await cc_mod.removechannel_callback.__wrapped__(None, ask_q)
+                mock_edit.assert_awaited_once()
+                ask_rich = mock_edit.call_args.args[1]
+                self.assertIn("60s", str(ask_rich))
+                ask_cbs = [
+                    b.callback_data
+                    for row in mock_edit.call_args.kwargs["reply_markup"].inline_keyboard
+                    for b in row
+                ]
+                self.assertIn(f"removech_cb:yes:{cid}", ask_cbs)
+
+                # 4. Owner confirm -> removes channel
+                yes_q = SimpleNamespace(
+                    data=f"removech_cb:yes:{cid}",
+                    from_user=SimpleNamespace(id=111),
+                    message=SimpleNamespace(chat=SimpleNamespace(id=777), id=888),
+                    answer=AsyncMock(),
+                )
+                await cc_mod.removechannel_callback.__wrapped__(None, yes_q)
+                fake_ctrl.remove_channel.assert_awaited_once_with(cid)
+
+                # 5. /removechannel with no channels configured shows empty state
+                fake_ctrl.playlist_managers = {}
+                mock_reply.reset_mock()
+                await cc_mod.removechannel_cmd.__wrapped__(None, SimpleNamespace(text="/removechannel"))
+                mock_reply.assert_awaited_once()
+                self.assertIsNone(mock_reply.call_args.kwargs.get("reply_markup"))
+
+        try:
+            asyncio.run(run())
+        finally:
+            Telegram.OWNER_ID = orig_owner
+
+    def test_telegram_add_and_remove_buttons_present_in_panels(self):
+        from tgstream.handlers import channel_check as cc_mod
+        from tgstream.handlers import playlist as ppl_mod
+
+        cid = -100123456
+        fake_pm = SimpleNamespace(
+            channel_name="TestCh",
+            playlist=[10],
+            running=True,
+            _paused=False,
+            status=lambda: {"channel_name": "TestCh", "state": "idle", "playlist_size": 1},
+        )
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: fake_pm},
+            states={cid: {"running": True, "paused": False}},
+            status=lambda _cid: {
+                "controller": {"running": True, "paused": False},
+                "stream": {"running": True},
+                "player": {"current_index": 0, "playlist_size": 1},
+                "playlist": {"channel_name": "TestCh"},
+                "playback": None,
+            },
+        )
+
+        with (
+            patch.object(status_mod, "controller", fake_ctrl),
+            patch("tgstream.controller", fake_ctrl),
+        ):
+            _, dash_markup = status_mod.build_dashboard()
+            dash_cbs = [b.callback_data for row in dash_markup.inline_keyboard for b in row]
+            self.assertIn("remote_add_channel", dash_cbs)
+            self.assertIn("remote_remove_list", dash_cbs)
+
+            ch_markup = status_mod.build_channel_buttons(cid)
+            ch_cbs = [b.callback_data for row in ch_markup.inline_keyboard for b in row]
+            self.assertIn(f"remote_confirm:remove:{cid}", ch_cbs)
+
+            ppl_list_cbs = [b.callback_data for row in ppl_mod._channel_list_keyboard().inline_keyboard for b in row]
+            self.assertIn("ppl|add|0", ppl_list_cbs)
+            self.assertIn("ppl|remove_list|0", ppl_list_cbs)
+
+            ppl_panel_cbs = [b.callback_data for row in ppl_mod._panel_keyboard(cid, fake_pm).inline_keyboard for b in row]
+            self.assertIn(f"ppl|remove_ask|{cid}", ppl_panel_cbs)
+
+        self.assertEqual(cc_mod._parse_channel_ids("-1001, -1002 -1001"), [-1001, -1002])
+        self.assertEqual(
+            cc_mod._parse_channel_ids("https://t.me/c/1611113667/872, -100999"),
+            [-1001611113667, -100999],
+        )
+        with self.assertRaises(ValueError):
+            cc_mod._parse_channel_ids("abc")
+        with self.assertRaises(ValueError):
+            cc_mod._parse_channel_ids("0")
+
+    def test_jump_and_channel_commands_accept_post_links(self):
+        cid = -1001611113667
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace(channel_name="LinkCh")},
+            last_client={},
+            play_now=lambda _cid, _mid: True,
+            status=lambda _cid: {
+                "controller": {"running": True, "paused": False},
+                "stream": {"running": True},
+                "playlist": {"channel_name": "LinkCh"},
+                "player": {"current_index": 0, "playlist_size": 1},
+            },
+        )
+
+        async def run():
+            mock_reply = AsyncMock()
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "reply_rich", mock_reply),
+                patch.object(fake_ctrl, "play_now", wraps=fake_ctrl.play_now) as spy_play,
+            ):
+                await status_mod.jump_cmd.__wrapped__(
+                    None,
+                    SimpleNamespace(text="/jump https://t.me/c/1611113667/872"),
+                )
+                spy_play.assert_called_once_with(cid, 872)
+
+                resolved = await status_mod._resolve_target_channel(
+                    SimpleNamespace(),
+                    "https://t.me/c/1611113667/872",
+                    "/pause <channel_id>",
+                )
+                self.assertEqual(resolved, cid)
+
+                # Mismatched channel in /jump <cid_A> <link_to_B> is rejected
+                spy_play.reset_mock()
+                mock_reply.reset_mock()
+                await status_mod.jump_cmd.__wrapped__(
+                    None,
+                    SimpleNamespace(text=f"/jump {cid} https://t.me/c/9999999999/872"),
+                )
+                spy_play.assert_not_called()
+                self.assertIn("Channel Mismatch", str(mock_reply.call_args.args[1]))
+
+        asyncio.run(run())
+
+    def test_commands_without_channel_id_show_channel_list_buttons(self):
+        cid1, cid2 = -100111, -100222
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={
+                cid1: SimpleNamespace(channel_name="Ch1"),
+                cid2: SimpleNamespace(channel_name="Ch2"),
+            }
+        )
+
+        async def run():
+            mock_reply = AsyncMock()
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "reply_rich", mock_reply),
+            ):
+                for cmd_fn, text, prefix in (
+                    (status_mod.pause_cmd, "/pause", "remote_pause"),
+                    (status_mod.resume_cmd, "/resume", "remote_resume"),
+                    (status_mod.next_cmd, "/next", "remote_next"),
+                    (status_mod.prev_cmd, "/prev", "remote_prev"),
+                    (status_mod.skip_cmd, "/skip", "remote_skip"),
+                    (status_mod.jump_cmd, "/jump", "remote_jump"),
+                    (status_mod.seek_cmd, "/seek", "remote_seek_prompt"),
+                    (status_mod.seekpreview_cmd, "/seekpreview", "remote_seek_preview"),
+                ):
+                    mock_reply.reset_mock()
+                    await cmd_fn.__wrapped__(None, SimpleNamespace(text=text))
+                    mock_reply.assert_awaited_once()
+                    markup = mock_reply.call_args.kwargs.get("reply_markup")
+                    self.assertIsNotNone(markup, msg=f"Missing channel picker markup for {text}")
+                    cbs = [b.callback_data for row in markup.inline_keyboard for b in row]
+                    self.assertIn(f"{prefix}:{cid1}", cbs)
+                    self.assertIn(f"{prefix}:{cid2}", cbs)
+
+        asyncio.run(run())
+
+    def test_add_channel_prompt_adds_channel_before_stop_propagation(self):
+        from pyrogram import StopPropagation
+        from tgstream.handlers import channel_check as cc_mod
+
+        cid = -1001611113667
+        handlers = []
+
+        class _FakeClient:
+            def add_handler(self, handler, group=0):
+                handlers.append(handler)
+
+            def remove_handler(self, handler, group=0):
+                if handler in handlers:
+                    handlers.remove(handler)
+
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={},
+            add_channel=AsyncMock(),
+        )
+
+        async def run():
+            mock_edit = AsyncMock()
+            mock_del = AsyncMock()
+            prompt_msg = SimpleNamespace(chat=SimpleNamespace(id=55), id=66)
+            query = SimpleNamespace(
+                from_user=SimpleNamespace(id=111, is_bot=False),
+                message=prompt_msg,
+            )
+
+            with (
+                patch.object(status_mod, "controller", fake_ctrl),
+                patch.object(status_mod, "safe_edit", mock_edit),
+                patch.object(status_mod, "delete_message", mock_del),
+            ):
+                await cc_mod.handle_add_channel_prompt(
+                    _FakeClient(),
+                    query,
+                    back_cb="remote_add_cancel",
+                    add_again_cb="remote_add_channel",
+                    close_cb="remote_close",
+                    restore_fn=AsyncMock(),
+                )
+                self.assertEqual(len(handlers), 1)
+                typed_handler = handlers[0]
+
+                def _raise_stop():
+                    raise StopPropagation()
+
+                user_msg = SimpleNamespace(
+                    text=str(cid),
+                    chat=SimpleNamespace(id=55),
+                    from_user=SimpleNamespace(id=111),
+                    stop_propagation=_raise_stop,
+                )
+                with self.assertRaises(StopPropagation):
+                    await typed_handler.callback(None, user_msg)
+
+                fake_ctrl.add_channel.assert_awaited_once_with(cid, start_now=True)
+                mock_del.assert_awaited_once_with(user_msg)
+                self.assertGreaterEqual(mock_edit.await_count, 3)
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

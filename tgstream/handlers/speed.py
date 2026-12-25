@@ -1,7 +1,7 @@
 import time
 from pyrogram.types import Message
 
-from tgstream.utils.pro import new_task
+from tgstream.utils.pro import new_task, parse_telegram_post_link
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.client_speed import run_speed_test
 from tgstream.logger import get_logger
@@ -27,29 +27,56 @@ from tgstream.utils.rich_styles import (
 )
 
 
+parse_speed_post_link = parse_telegram_post_link
+
+
 @new_task
-async def speed_test_cmd(_, message: Message):
+async def speed_test_cmd(client, message: Message):
     args = (message.text or "").split()
 
-    if len(args) != 3:
+    if len(args) == 2:
+        parsed = parse_speed_post_link(args[1])
+        if parsed is None:
+            return await reply_rich(
+                message,
+                MESSAGE(
+                    H(f"❌ {UI_TITLES['invalid_usage']}", size=3),
+                    P(UI_MESSAGES["provide_speed_ids"]),
+                    PRE("/speed -1001234567890 456\n/speed https://t.me/c/1234567890/456", language="text"),
+                ),
+            )
+        chat_id, message_id = parsed
+        if isinstance(chat_id, str) and client is not None and hasattr(client, "get_chat"):
+            try:
+                chat = await client.get_chat(chat_id)
+                chat_id = int(chat.id)
+            except Exception as exc:
+                return await reply_rich(
+                    message,
+                    MESSAGE(
+                        H(f"❌ {UI_TITLES['invalid_usage']}", size=3),
+                        QUOTE(f"Could not resolve @{chat_id}: {exc}"),
+                    ),
+                )
+    elif len(args) == 3:
+        try:
+            chat_id = int(args[1])
+            message_id = int(args[2])
+        except ValueError:
+            return await reply_rich(
+                message,
+                MESSAGE(
+                    H(f"❌ {UI_TITLES['invalid_numbers']}", size=3),
+                    P(UI_MESSAGES["speed_ids_must_be_integers"]),
+                ),
+            )
+    else:
         return await reply_rich(
             message,
             MESSAGE(
                 H(f"❌ {UI_TITLES['invalid_usage']}", size=3),
                 P(UI_MESSAGES["provide_speed_ids"]),
-                PRE("/speed -1001234567890 456", language="text"),
-            ),
-        )
-
-    try:
-        chat_id = int(args[1])
-        message_id = int(args[2])
-    except ValueError:
-        return await reply_rich(
-            message,
-            MESSAGE(
-                H(f"❌ {UI_TITLES['invalid_numbers']}", size=3),
-                P(UI_MESSAGES["speed_ids_must_be_integers"]),
+                PRE("/speed -1001234567890 456\n/speed https://t.me/c/1234567890/456", language="text"),
             ),
         )
 

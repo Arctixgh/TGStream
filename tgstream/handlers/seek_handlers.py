@@ -51,6 +51,14 @@ async def seek_cmd(_, message: Message):
     controller = st_mod.controller
 
     args = (message.text or "").split()
+    if len(args) == 1:
+        rich, markup = st_mod._build_channel_picker(
+            "⏱ Seek Playback",
+            "Choose a channel below to seek:",
+            "remote_seek_prompt",
+            cmd_usage=f"/seek {SEEK_FORMAT_USAGE}  or  /seek <channel_id> <pos>",
+        )
+        return await st_mod.reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
         cid = await st_mod._resolve_target_channel(message, None, f"/seek <channel_id> {SEEK_FORMAT_USAGE}")
         raw_pos = args[1]
@@ -318,6 +326,14 @@ async def seekpreview_cmd(client, message: Message):
 
     args = (message.text or "").split()
     usage = f"/seekpreview <channel_id> {SEEK_FORMAT_USAGE}"
+    if len(args) == 1:
+        rich, markup = st_mod._build_channel_picker(
+            "🖼 Seek Preview",
+            "Choose a channel below to preview a seek frame:",
+            "remote_seek_preview",
+            cmd_usage=f"/seekpreview {SEEK_FORMAT_USAGE}  or  /seekpreview <channel_id> <pos>",
+        )
+        return await st_mod.reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
         cid = await st_mod._resolve_target_channel(message, None, usage)
         raw_pos = args[1]

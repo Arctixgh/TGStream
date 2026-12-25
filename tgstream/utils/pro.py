@@ -1,4 +1,5 @@
 import asyncio
+import re
 from time import time
 from asyncio import gather, sleep as asleep
 from pyrogram.file_id import FileId
@@ -150,7 +151,15 @@ async def event_handler(
     timer_callback=None,
     user_id=None,
 ):
+    if query is None:
+        return
+
     chat_id = query.message.chat.id if hasattr(query, "message") else query.chat.id
+    target_msg_id = (
+        query.message.id
+        if hasattr(query, "message") and query.message is not None
+        else getattr(query, "id", None)
+    )
 
     if user_id is None:
         if hasattr(query, "from_user") and query.from_user and not query.from_user.is_bot:
@@ -205,7 +214,9 @@ async def event_handler(
 
     if allow_callback:
         async def callback_filter(_, __, cb):
-            if cb.message.chat.id != chat_id:
+            if not cb.message or cb.message.chat.id != chat_id:
+                return False
+            if target_msg_id is not None and cb.message.id != target_msg_id:
                 return False
             if user_id and cb.from_user.id != user_id:
                 return False
@@ -498,3 +509,48 @@ def format_seek_ts(seconds: float) -> str:
     if hrs > 0:
         return f"{hrs}:{mins:02d}:{secs:02d}"
     return f"{mins}:{secs:02d}"
+
+
+_PRIVATE_CHANNEL_LINK_RE = re.compile(
+    r"^(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/c/(\d+)(?:/\d+)*/?(?:[?#].*)?$",
+    re.IGNORECASE,
+)
+_PRIVATE_POST_LINK_RE = re.compile(
+    r"^(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/c/(\d+)(?:/\d+)?/(\d+)(?:[?#].*)?$",
+    re.IGNORECASE,
+)
+_PUBLIC_POST_LINK_RE = re.compile(
+    r"^(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/([A-Za-z][A-Za-z0-9_]{3,})(?:/\d+)?/(\d+)(?:[?#].*)?$",
+    re.IGNORECASE,
+)
+
+
+def parse_telegram_post_link(link: str) -> tuple[int | str, int] | None:
+    """Extract `(chat_id, message_id)` from a Telegram post URL, or `None` if invalid."""
+    raw = (link or "").strip()
+    m = _PRIVATE_POST_LINK_RE.match(raw)
+    if m:
+        return int(f"-100{m.group(1)}"), int(m.group(2))
+    m = _PUBLIC_POST_LINK_RE.match(raw)
+    if m:
+        return m.group(1), int(m.group(2))
+    return None
+
+
+def parse_channel_id_token(token: str) -> int:
+    """Parse a numeric channel ID or `t.me/c/<id>[/<msg_id>]` link into a non-zero `int`."""
+    raw = (token or "").strip()
+    if not raw:
+        raise ValueError("Channel ID cannot be empty.")
+    m = _PRIVATE_CHANNEL_LINK_RE.match(raw)
+    if m:
+        cid = int(f"-100{m.group(1)}")
+        if cid == 0:
+            raise ValueError("Channel ID cannot be 0.")
+        return cid
+    if not re.fullmatch(r"-?\d+", raw):
+        raise ValueError("Channel ID must be numeric or a t.me/c/... link.")
+    cid = int(raw)
+    if cid == 0:
+        raise ValueError("Channel ID cannot be 0.")
+    return cid

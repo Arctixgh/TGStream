@@ -8,6 +8,17 @@ from pyrogram.types import (
     InlineKeyboardMarkup,
     Message,
 )
+from tgstream.handlers.channel_check import (
+    _build_remove_confirm_keyboard,
+    _build_remove_confirm_rich,
+    _build_remove_list_keyboard,
+    _build_remove_list_rich,
+    _build_removed_rich,
+    _cleanup_add_channel_session,
+    _cleanup_remove_confirm_session,
+    _schedule_remove_confirm_timeout,
+    handle_add_channel_prompt,
+)
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
 from tgstream.content import (
@@ -19,6 +30,7 @@ from tgstream.content import (
     UI_TOASTS,
 )
 from tgstream.utils.button_build import ButtonBuilder
+from tgstream.utils.filter_code import CustomFilters
 from tgstream.utils.pro import SetInterval, delete_message, new_task
 
 LOGGER = get_logger("tgstream.handlers.playlist")
@@ -185,9 +197,11 @@ def _channel_list_keyboard() -> InlineKeyboardMarkup:
             else (ButtonStyle.PRIMARY if s["state"] == "paused" else None)
         )
         btn.data_button(label, f"ppl|open|{cid}", style=style)
+    btn.data_button(f"➕ {UI_BUTTONS['add_channel']}", "ppl|add|0", "footer", style=ButtonStyle.SUCCESS)
+    btn.data_button(f"🗑 {UI_BUTTONS['remove_channel']}", "ppl|remove_list|0", "footer", style=ButtonStyle.DANGER)
     btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "ppl|list_refresh|0", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "ppl|close|0", "footer", style=ButtonStyle.DANGER)
-    return btn.build_menu(1)
+    return btn.build_menu(1, f_cols=2)
 
 
 def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMarkup:
@@ -209,6 +223,7 @@ def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMa
         btn.data_button(f"🔍 {UI_BUTTONS['scan']}", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
         btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
         btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
     elif paused:
         btn.data_button(f"▶️ {UI_BUTTONS['resume']}", f"ppl|resume|{cid}", style=ButtonStyle.SUCCESS)
         btn.data_button(f"🛑 {UI_BUTTONS['stop']}", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
@@ -216,6 +231,7 @@ def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMa
         btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
         btn.new_row()
         btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
     else:
         btn.data_button(f"⏸ {UI_BUTTONS['pause']}", f"ppl|pause|{cid}", style=ButtonStyle.PRIMARY)
         btn.data_button(f"🛑 {UI_BUTTONS['stop']}", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
@@ -223,6 +239,7 @@ def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMa
         btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
         btn.new_row()
         btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
 
     btn.data_button(f"⬅️ {UI_BUTTONS['channels']}", f"ppl|back|{cid}", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", f"ppl|close|{cid}", "footer", style=ButtonStyle.DANGER)
@@ -396,7 +413,13 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
 
     key = (cq.message.chat.id, cq.message.id)
 
-    if action not in ("back", "list_refresh", "close") and _pm(channel_id) is None:
+    if action in ("add", "add_cancel", "remove_list", "remove_ask", "remove_yes"):
+        uid = cq.from_user.id if cq.from_user else None
+        if not CustomFilters.is_owner(uid):
+            await cq.answer(UI_TOASTS["owner_only"], show_alert=True)
+            return
+
+    if action not in ("back", "list_refresh", "close", "add", "add_cancel", "remove_list") and _pm(channel_id) is None:
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
         await cq.answer(UI_MESSAGES["channel_unavailable"], show_alert=True)
@@ -430,6 +453,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         return _pm(channel_id)
 
     if action == "open":
+        _cleanup_remove_confirm_session(key)
         pm = require_pm()
         if pm is None:
             await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
@@ -437,17 +461,111 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         await cq.answer()
         await _edit_channel_panel(client, cq.message, channel_id, pm)
 
-    elif action in ("back", "list_refresh"):
+    elif action in ("back", "list_refresh", "add_cancel"):
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
+        _cleanup_add_channel_session(key)
+        _cleanup_remove_confirm_session(key)
         await cq.answer("🔄 Refreshed." if action == "list_refresh" else "")
         await _safe_edit(
             cq.message, _list_text(), reply_markup=_channel_list_keyboard()
         )
 
+    elif action == "add":
+        _cancel_panel_auto(key)
+        _invalidate_panel_view(key)
+        _cleanup_remove_confirm_session(key)
+        await cq.answer()
+
+        async def _restore_list():
+            await _safe_edit(
+                cq.message, _list_text(), reply_markup=_channel_list_keyboard()
+            )
+
+        await handle_add_channel_prompt(
+            client,
+            cq,
+            back_cb="ppl|add_cancel|0",
+            add_again_cb="ppl|add|0",
+            close_cb="ppl|close|0",
+            restore_fn=_restore_list,
+        )
+
+    elif action == "remove_list":
+        _cancel_panel_auto(key)
+        _invalidate_panel_view(key)
+        _cleanup_add_channel_session(key)
+        _cleanup_remove_confirm_session(key)
+        await cq.answer()
+        from tgstream import controller
+        btn = ButtonBuilder()
+        for cid, pm_item in controller.playlist_managers.items():
+            ch_name = getattr(pm_item, "channel_name", None) or str(cid)
+            btn.data_button(f"🗑 {ch_name[:20]} ({cid})", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
+        btn.data_button(f"⬅️ {UI_BUTTONS['back']}", "ppl|back|0", "footer", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "ppl|remove_list|0", "footer", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"✖ {UI_BUTTONS['close']}", "ppl|close|0", "footer", style=ButtonStyle.DANGER)
+        await _safe_edit(
+            cq.message,
+            _build_remove_list_rich(),
+            reply_markup=btn.build_menu(1, f_cols=3),
+        )
+
+    elif action == "remove_ask":
+        _cancel_panel_auto(key)
+        _invalidate_panel_view(key)
+        _cleanup_add_channel_session(key)
+        pm = require_pm()
+        if pm is None:
+            await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
+            return
+        await cq.answer()
+        btn = ButtonBuilder()
+        btn.data_button(f"✅ {UI_BUTTONS['yes_remove']}", f"ppl|remove_yes|{channel_id}", style=ButtonStyle.DANGER)
+        btn.data_button(f"❌ {UI_BUTTONS['cancel']}", f"ppl|open|{channel_id}", style=ButtonStyle.PRIMARY)
+
+        async def _on_ppl_remove_timeout():
+            cur_pm = require_pm()
+            if cur_pm is not None:
+                await _edit_channel_panel(client, cq.message, channel_id, cur_pm)
+            else:
+                await _safe_edit(cq.message, _list_text(), reply_markup=_channel_list_keyboard())
+
+        confirm_markup = btn.build_menu(2)
+        _schedule_remove_confirm_timeout(
+            key,
+            _on_ppl_remove_timeout,
+            message=cq.message,
+            cid=channel_id,
+            markup=confirm_markup,
+        )
+        await _safe_edit(
+            cq.message,
+            _build_remove_confirm_rich(channel_id),
+            reply_markup=confirm_markup,
+        )
+
+    elif action == "remove_yes":
+        from tgstream import controller
+        _cancel_panel_auto(key)
+        _invalidate_panel_view(key)
+        _cleanup_remove_confirm_session(key)
+        await controller.remove_channel(channel_id)
+        await cq.answer(f"🗑 Removed {channel_id}")
+        btn = ButtonBuilder()
+        btn.data_button(f"⬅️ {UI_BUTTONS['channels']}", "ppl|back|0", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"✖ {UI_BUTTONS['close']}", "ppl|close|0", style=ButtonStyle.DANGER)
+        await _safe_edit(
+            cq.message,
+            _build_removed_rich(channel_id),
+            reply_markup=btn.build_menu(2),
+        )
+
     elif action == "close":
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
+        _cleanup_add_channel_session(key)
+        _cleanup_remove_confirm_session(key)
         await cq.answer(UI_TOASTS["panel_closed"])
         await delete_message(cq.message)
 

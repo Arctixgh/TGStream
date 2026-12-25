@@ -385,6 +385,12 @@ UI_TITLES = {
     "clear_playlist": "Clear Playlist?",
     "channel_removed": "Channel Removed",
     "channel_added": "Channel Added",
+    "adding_channel": "Adding Channel…",
+    "add_channel_failed": "Failed to Add Channel",
+    "already_added": "Already Added",
+    "channel_add_result": "Add Channel Result",
+    "remove_channel_confirm": "Remove Channel?",
+    "select_channel": "Select Channel",
     "access_matrix": "Bot & Worker Access",
     "extracting_frame": "Extracting frame via FFmpeg…",
 }
@@ -422,6 +428,11 @@ UI_MESSAGES = {
     "worker_diagnostics_restricted": "Worker diagnostics and tools are restricted to Authorized Users & Owner.",
     "stream_controls_restricted": "Control & playback commands are restricted.",
     "gapless_active": "Gapless live HLS streaming is active.",
+    "add_channel_prompt": "Send one or more numeric Channel IDs or t.me/c/... links to add & start (comma or space-separated):",
+    "channel_id_or_link": "Channel ID must be numeric or a t.me/c/... link.",
+    "remove_channel_select": "Select a channel below to stop and remove it permanently:",
+    "remove_channel_confirm": "Stops the stream and removes this channel from saved channels. This cannot be undone.",
+    "select_channel_multiple": "Multiple channels are configured. Choose one below or pass the channel ID:",
 }
 
 UI_BUTTONS = {
@@ -456,6 +467,13 @@ UI_BUTTONS = {
     "page_indicator": "Page {page}/{pages}",
     "scan": "Scan Now",
     "clear_playlist": "Clear Playlist",
+    "add_channel": "Add Channel",
+    "add_another": "Add Another",
+    "remove_channel": "Remove Channel",
+    "remove": "Remove",
+    "yes_remove": "Yes, Remove",
+    "open_remote": "Open Remote",
+    "cancel": "Cancel",
     "channels": "Channels",
     "back": "Back",
     "auto": "Auto",
@@ -485,6 +503,7 @@ UI_TOASTS = {
     "cleared": "Cleared.",
     "auto_refresh_off": "Auto-refresh OFF",
     "auto_refresh_on": "Auto-refresh ON (3s)",
+    "owner_only": "Owner only.",
 }
 
 LOG_MESSAGES = {

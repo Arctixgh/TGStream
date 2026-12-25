@@ -30,6 +30,7 @@ from tgstream.utils.pro import (
     is_media,
     is_video_document,
     parse_seek_spec,
+    parse_telegram_post_link,
 )
 from tgstream.utils.rich_styles import (
     B,
@@ -670,21 +671,44 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
                 msg.stop_propagation()
                 return
 
-        try:
-            target = int(raw_txt)
-        except (ValueError, AttributeError):
-            err_msg = await st_mod.reply_rich(
-                msg,
-                MESSAGE(
-                    H("❌ Invalid Input", size=3),
-                    P("Send a Msg ID (e.g. 245), a track number (#500), or a page (p 12)."),
-                ),
-            )
-            if err_msg is not None:
-                asyncio.create_task(st_mod.auto_delete_message(err_msg, stime=5))
-            await st_mod.delete_message(msg)
-            msg.stop_propagation()
-            return
+        parsed_link = parse_telegram_post_link(raw_txt)
+        if parsed_link is not None:
+            link_chat, target = parsed_link
+            if isinstance(link_chat, str) and c is not None and hasattr(c, "get_chat"):
+                try:
+                    chat = await c.get_chat(link_chat)
+                    link_chat = int(chat.id)
+                except Exception:
+                    pass
+            if link_chat != cid:
+                err_msg = await st_mod.reply_rich(
+                    msg,
+                    MESSAGE(
+                        H("❌ Channel Mismatch", size=3),
+                        QUOTE(CONCAT("That link belongs to ", CODE(link_chat), ", not ", CODE(cid), ".")),
+                    ),
+                )
+                if err_msg is not None:
+                    asyncio.create_task(st_mod.auto_delete_message(err_msg, stime=5))
+                await st_mod.delete_message(msg)
+                msg.stop_propagation()
+                return
+        else:
+            try:
+                target = int(raw_txt)
+            except (ValueError, AttributeError):
+                err_msg = await st_mod.reply_rich(
+                    msg,
+                    MESSAGE(
+                        H("❌ Invalid Input", size=3),
+                        P("Send a Msg ID (e.g. 245), a post link (t.me/c/...), a track number (#500), or a page (p 12)."),
+                    ),
+                )
+                if err_msg is not None:
+                    asyncio.create_task(st_mod.auto_delete_message(err_msg, stime=5))
+                await st_mod.delete_message(msg)
+                msg.stop_propagation()
+                return
 
         if target not in cur_pl:
             await st_mod.reply_rich(

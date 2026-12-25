@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.2.1-0ea5e9?style=for-the-badge" alt="Version v5.2.1" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.3.0-0ea5e9?style=for-the-badge" alt="Version v5.3.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -182,10 +182,10 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/next` | — | Authorized | Skip to next video (`/next [channel_id]`) |
 | `/prev` | — | Authorized | Jump to previous video (`/prev [channel_id]`) |
 | `/skip` | — | Authorized | Skip current video (`/skip [channel_id]`) |
-| `/jump` | — | Authorized | Jump to message ID (`/jump [channel_id] <msg_id>`) |
-| `/seek` | — | Authorized | Seek active track (`/seek [channel_id] <05:30 \| 1:10:00 \| 1:2:3 \| 90s \| 2m \| 1.5h \| +30s \| -30s \| 50%>`) |
-| `/addchannel` | — | Owner | Dynamically add, check & start a channel in one live-edited message (`/addchannel <channel_id>`) |
-| `/removechannel` | — | Owner | Stop & remove a persisted channel (`/removechannel <channel_id>`) |
+| `/jump` | — | Authorized | Jump to message ID or post link (`/jump [channel_id] <msg_id\|t.me/c/...>`, or `/jump` for channel picker) |
+| `/seek` | — | Authorized | Seek active track (`/seek [channel_id] <05:30 \| 1:10:00 \| 1:2:3 \| 90s \| 2m \| 1.5h \| +30s \| -30s \| 50%>`, or `/seek` for channel picker) |
+| `/addchannel` | — | Owner | Dynamically add, check & start a channel (`/addchannel <channel_id\|t.me/c/...>`) |
+| `/removechannel` | — | Owner | Stop & remove a persisted channel (`/removechannel [channel_id\|t.me/c/...]` — shows channel list when omitted) |
 | `/restart` | — | Owner | Confirmed full-process application restart with `.restartmessage` status update on recovery |
 | `/check` | — | Authorized | Check if Main, Helper & Worker bots are present in channel(s) (`/check [channel_id]`) |
 
@@ -196,7 +196,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/start` | Private | Role-based Helper overview (`/admin` links shown to Owner only) |
 | `/help` | Private | Role-aware diagnostics & utility command list |
 | `/load` | Owner | Worker client load & DC dashboard with 3s auto-refresh |
-| `/speed` | Owner | Benchmark worker download speeds (`/speed <cid> <msg_id>`) |
+| `/speed` | Owner | Benchmark worker download speeds (`/speed <cid> <msg_id>` or `/speed https://t.me/c/<id>/<msg_id>`) |
 | `/log` | Owner | Paginated RichText log viewer with `Errors Only`, 3s live auto-refresh, and `Send File` (`log.txt`) |
 | `/restart` | Owner | Confirmed full-process application restart with `.restartmessage` status update on recovery |
 | `/check` | Owner | Verify Main, Helper & Worker membership across channels (`/check [channel_id]`) |
@@ -299,7 +299,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 159 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, storage backends (`json`, `mongodb`, `bridge` keep-alive/retries/throttling/batch migration and start/stop/error alerts), ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, background worker webhook cleanup, and preview-transfer load accounting, `/check`, `/addchannel`, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` (Main, Helper, & Worker bots with reactions) & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 166 unit & live integration tests covering HLS MPEG-TS PTS continuity, playlist persistence, storage backends (`json`, `mongodb`, `bridge` keep-alive/retries/throttling/batch migration and start/stop/error alerts), ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks (with `t.me/c/...` post-link support), background worker webhook cleanup, and preview-transfer load accounting, `/check`, `/addchannel`, `/removechannel` channel-list picker, interactive Telegram Add/Remove Channel controls with 60s countdowns, no-arg channel pickers, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` (Main, Helper, & Worker bots with reactions) & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -316,7 +316,7 @@ TgStream3.0Code/
 │   ├── wrangler.toml               # compatibility_date = "2026-01-01" & nodejs_compat
 │   └── README.md                   # Worker setup & deployment guide
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v5.2.1), loop & controller init
+│   ├── __init__.py                 # Version metadata (v5.3.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image
@@ -379,6 +379,7 @@ TgStream3.0Code/
 │   ├── test_hls_pts.py
 │   ├── test_jump_10k.py
 │   ├── test_jump_picker.py
+│   ├── test_live_bots.py
 │   ├── test_logger.py
 │   ├── test_playback_eta.py
 │   ├── test_playlist.py

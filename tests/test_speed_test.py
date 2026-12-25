@@ -158,6 +158,41 @@ class TestSpeedTest(unittest.TestCase):
         # Loads cleanly released back to 0
         self.assertEqual(ClientManager.work_loads, {1: 0, 2: 0, 3: 0})
 
+    def test_speed_cmd_accepts_post_link_and_ids(self):
+        from unittest.mock import AsyncMock
+        from tgstream.handlers import speed as speed_mod
+
+        self.assertEqual(
+            speed_mod.parse_speed_post_link("https://t.me/c/1611113667/872"),
+            (-1001611113667, 872),
+        )
+        self.assertEqual(
+            speed_mod.parse_speed_post_link("https://t.me/c/1611113667/12/872?single"),
+            (-1001611113667, 872),
+        )
+        self.assertEqual(
+            speed_mod.parse_speed_post_link("https://t.me/somechannel/42"),
+            ("somechannel", 42),
+        )
+        self.assertIsNone(speed_mod.parse_speed_post_link("not-a-link"))
+
+        async def run():
+            mock_run = AsyncMock(return_value=[])
+            mock_reply = AsyncMock(return_value=SimpleNamespace(id=1))
+            mock_edit = AsyncMock()
+            with (
+                patch.object(speed_mod, "run_speed_test", mock_run),
+                patch.object(speed_mod, "reply_rich", mock_reply),
+                patch.object(speed_mod, "edit_rich", mock_edit),
+            ):
+                msg = SimpleNamespace(text="/speed https://t.me/c/1611113667/872")
+                await speed_mod.speed_test_cmd.__wrapped__(None, msg)
+                mock_run.assert_awaited_once()
+                self.assertEqual(mock_run.call_args.kwargs["chat_id"], -1001611113667)
+                self.assertEqual(mock_run.call_args.kwargs["message_id"], 872)
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()
