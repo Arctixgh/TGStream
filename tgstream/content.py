@@ -79,6 +79,9 @@ FOOTER_OWNER_ACCESS = "Owner access • Full control enabled."
 FOOTER_AUTHORIZED_ACCESS = "Authorized access • Playback & playlist commands."
 FOOTER_OWNER_DIAGNOSTICS = "Owner access • Full diagnostics & utilities."
 FOOTER_AUTHORIZED_UTILITIES = "Authorized access • Interactive utilities."
+FOOTER_WORKER_OWNER = "This worker only handles background media transfers. Use the Main Bot for playback & controls."
+FOOTER_WORKER_AUTHORIZED = "Use the Main Bot for playback & controls, or the Helper Bot for utilities."
+FOOTER_WORKER_GUEST = "This worker does not accept commands. Please use the Main Bot instead."
 
 # Service/log text
 LOG_LIVE_HLS_STARTED = "Live HLS session started"
@@ -234,6 +237,40 @@ HELPER_COMMANDS = {
     "restart": "Restart the entire application (Admin)",
 }
 
+WORKER_COMMANDS = {
+    "start": "Show worker bot info & purpose",
+}
+
+WORKER_START = {
+    "worker_label": "Worker #{worker_id}",
+    "worker_label_fallback": "a Worker Bot",
+    "greeting_owner": "👑 Hey, {first}!",
+    "greeting_other": "⚙️ Hey, {first}!",
+    "im_prefix": "I'm ",
+    "for_joiner": " for ",
+    "role_owner": "Owner",
+    "role_authorized": "Authorized User",
+    "role_guest": "Guest",
+    "unknown": "Unknown",
+    "dc_template": "DC {dc_id}",
+    "owner_intro": " — a dedicated background bot used for parallel media downloading, chunk streaming, and load balancing.",
+    "authorized_intro_prefix": " — a background worker bot for parallel media downloading and chunk streaming. You have ",
+    "authorized_intro_suffix": " access.",
+    "guest_intro_prefix": "I'm a background worker bot for ",
+    "guest_intro_suffix": ", used internally for media streaming and load balancing. Worker diagnostics are restricted to the Owner.",
+    "owner_table_title": "Worker & System Info",
+    "authorized_table_title": "Worker Info",
+    "guest_table_title": "Bot Info",
+    "need_access_prefix": "Need access? Contact ",
+    "admin_label": "Admin",
+    "btn_main_bot": "🚀 Main Bot",
+    "btn_helper_bot": "⚡ Helper Bot",
+    "btn_contact_admin": "👤 Contact Admin",
+    "btn_admin": "👤 Admin",
+    "btn_source": "📦 Source",
+    "source_url": "https://github.com/Arctixgh/TGStream",
+}
+
 # Shared UI titles, messages, labels, and toasts
 UI_LABELS = {
     "severity": "Severity",
@@ -282,6 +319,11 @@ UI_LABELS = {
     "role": "Role",
     "helper_bot": "Helper Bot",
     "main_bot": "Main Bot",
+    "worker_id": "Worker ID",
+    "worker_bot": "Worker Bot",
+    "datacenter": "Datacenter",
+    "active_load": "Active Load",
+    "total_workers": "Total Workers",
     "active_workers": "Active Workers",
     "online_since": "Online Since",
     "admin": "Admin",

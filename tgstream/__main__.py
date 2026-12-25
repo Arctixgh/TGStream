@@ -39,7 +39,9 @@ from tgstream.helpers.seek_preview import (
     stop_seek_preview_cache_cleaner,
 )
 from tgstream.helpers.bot_profile import (
+    cancel_worker_webhook_cleanup,
     cancel_bot_profile_configuration,
+    schedule_worker_webhook_cleanup,
     schedule_bot_profile_configuration,
 )
 from tgstream.utils.pro import SetInterval
@@ -64,6 +66,9 @@ async def start_services() -> None:
         # 🔹 Start clients
         await ClientManager.start()
         await ClientManager.start_multi_clients()
+
+        # Check and remove worker webhooks in the background without delaying startup.
+        schedule_worker_webhook_cleanup()
 
         # Sync profiles in the background so it doesn't delay service startup.
         schedule_bot_profile_configuration()
@@ -152,6 +157,7 @@ async def stop_services() -> None:
         pass
 
     try:
+        await cancel_worker_webhook_cleanup()
         await cancel_bot_profile_configuration()
         SetInterval.cancel_all()
 

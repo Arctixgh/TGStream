@@ -348,7 +348,12 @@ class ClientManager:
         async def _start_one(cid: int, token: str) -> None:
             try:
                 await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
-                client = cls._make_live_client(f"tgStream-HBot{cid}", token, no_updates=True)
+                client = cls._make_live_client(
+                    f"tgStream-HBot{cid}",
+                    token,
+                    no_updates=False,
+                    skip_updates=True,
+                )
                 await cls._start_with_recovery(
                     client,
                     f"tgStream-HBot{cid}",

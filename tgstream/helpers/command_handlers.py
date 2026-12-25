@@ -7,13 +7,14 @@ from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 from tgstream.handlers.start import (
     start_handler_main,
     start_handler_helper,
+    start_handler_worker,
     help_handler_main,
     help_handler_helper,
     help_callback,
 )
 
 from tgstream.handlers.speed import speed_test_cmd
-from tgstream.content import HELPER_COMMANDS, MAIN_COMMANDS
+from tgstream.content import HELPER_COMMANDS, MAIN_COMMANDS, WORKER_COMMANDS
 
 from tgstream.handlers.playlist import (
     cmd_playlist_panel,
@@ -170,7 +171,16 @@ def add_handlers():
         "restart_helper": (helper, restart_cmd, BotCommands.RestartCommand, CustomFilters.owner),
     }
 
-    for client in (main, helper):
+    workers = list(ClientManager.multi_clients.items())
+    for cid, worker in workers:
+        command_handlers[f"start_worker_{cid}"] = (
+            worker,
+            start_handler_worker,
+            BotCommands.StartCommand,
+            filters.private,
+        )
+
+    for client in (main, helper, *(worker for _, worker in workers)):
         reaction_filter = _build_command_reaction_filter(command_handlers, client)
         if reaction_filter is not None:
             client.add_handler(
@@ -286,6 +296,16 @@ async def register_bot_commands() -> None:
                 public_helper_menu,
                 scope=types.BotCommandScopeDefault(),
             )
+
+        worker_menu = [types.BotCommand("start", WORKER_COMMANDS["start"])]
+        for cid, worker in ClientManager.multi_clients.items():
+            try:
+                await worker.set_bot_commands(
+                    worker_menu,
+                    scope=types.BotCommandScopeDefault(),
+                )
+            except Exception as e:
+                LOGGER.warning(f"⚠️ Could not set commands for worker {cid}: {e}")
 
         chat_ids = set(Telegram.AUTHORIZED_USERS)
         if Telegram.OWNER_ID:

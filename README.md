@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.0.0-0ea5e9?style=for-the-badge" alt="Version v5.0.0" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v5.1.0-0ea5e9?style=for-the-badge" alt="Version v5.1.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -17,7 +17,7 @@
 
 - **🎬 Gapless Live HLS Streaming** — Pre-buffers the next track in the background while the current track streams, seamlessly inserting `#EXT-X-DISCONTINUITY` and maintaining continuous MPEG-TS PTS continuity across tracks (`list_size = 10`, `2s` `.ts` segments).
 - **⚡ In-Memory Chunk Streaming & Bounded Disk Buffer** — `ByteStreamer` pulls `1 MB` chunks straight from Telegram into FFmpeg via `/_internal/media/{job_id}` without saving full videos to disk, keeping only the sliding live window + bounded staging queue (`max_buffered_segments = 8`); worker-indexed retry and connection logs identify the affected client.
-- **🤖 Multi-Worker Client Pool** — Balances downloads across `MULTI_TOKEN1`–`MULTI_TOKEN15` by selecting the least-loaded ready worker, with pre-warmed DC media sessions and automatic skipping of expired/invalid worker tokens at startup.
+- **🤖 Multi-Worker Client Pool** — Balances downloads across `MULTI_TOKEN1`–`MULTI_TOKEN15` by selecting the least-loaded ready worker, with pre-warmed DC media sessions, automatic startup webhook cleanup, role-based `/start` info with command reactions, and automatic skipping of expired/invalid worker tokens at startup.
 - **⏱ Progress Seek, Start-At & Resume Playback** — Seek live tracks with timestamps (`05:30`, `1:10:00`, `1:2:3`), durations (`90`, `90s`, `2m`, `1.5h`), relative offsets (`+30s`, `-30s`, `+2m`), or percentages (`50%`) via `/seek`, `/control` quick buttons, or `/admin` (clickable progress bar + seek input), and jump directly to tracks at a chosen start time using FFmpeg HTTP `Range` input seeking (`-ss` before `-i`) with seek-aligned `Size`, `Parts`, `Progress`, and `Ends` metrics. Playback position (`elapsed_sec`) is persisted in `playlist/<cid>.json` so streams automatically resume from where they stopped on restart (with a `Playback Resumed` alert).
 - **🎛 Dual Telegram Bots with Rich UI** — Built on `wzgram` with `InputRichMessage` tables/cards, colored `ButtonStyle` / `RichButtonStyle` inline buttons, role-based `/start` & `/help` views (**Owner** / **Authorized** / **Guest**, hiding `/admin` links from non-owners), collapsible **Now Playing Cover** previews on `/control` & `/status` (Telegram thumbnails first, generated 5-second frames when missing), playback duration probing for document videos, action-specific live counts and no-op feedback for `/control` bulk actions, channel logos + Refresh & 3-second Auto-Refresh on selected `/panel` playlists, interactive **🎯 Jump To** picker with cover preview & range drill-down for 10,000+ track playlists, and 3-second auto-refresh monitors (`/status`, `/load`, `/log`, `/panel`).
 - **🔔 Remote Alerting & Channel Health Checks** — Cooldown-deduplicated alerts sent to `LOG_CHANNEL` on worker/media errors, FloodWaits, FFmpeg failures, playlist changes, playback actions (including **Next/Previous Track**, **Manual Jump**, & **Stream Seeked** with resolved **Playing File** names), speed tests, setup actions, and admin logins/lockouts — with inline `tg://privatepost` deep links on channel names — plus `/check [channel_id]` membership verification across Main, Helper, and Worker bots.
@@ -200,6 +200,12 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/upload` | Authorized | Interactive document upload utility |
 | `/confirm` | Authorized | Interactive confirmation dialog utility |
 
+### Worker Bots (`MULTI_TOKEN1`..`15`)
+
+| Command | Access | Description |
+| :--- | :--- | :--- |
+| `/start` | Public | Role-based worker overview (`Owner` / `Authorized` / `Guest`) with command reaction & quick links |
+
 ---
 
 ## 🌐 Versioned API & Admin Console
@@ -244,7 +250,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Includes 145 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks and preview-transfer load accounting, `/check`, `/addchannel`, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
+Includes 149 unit tests covering HLS MPEG-TS PTS continuity, playlist persistence, ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks, background worker webhook cleanup, and preview-transfer load accounting, `/check`, `/addchannel`, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` (Main, Helper, & Worker bots with reactions) & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
 
@@ -256,7 +262,7 @@ Includes 145 unit tests covering HLS MPEG-TS PTS continuity, playlist persistenc
 ```text
 TgStream3.0Code/
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v5.0.0), loop & controller init
+│   ├── __init__.py                 # Version metadata (v5.1.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image

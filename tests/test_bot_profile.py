@@ -9,6 +9,54 @@ from tgstream.helpers.tgstream_client import ClientManager
 
 
 class TestBotProfileConfigurator(unittest.IsolatedAsyncioTestCase):
+    async def test_scheduler_runs_worker_webhook_cleanup_in_background(self):
+        started = asyncio.Event()
+        never_finish = asyncio.Event()
+
+        async def cleanup():
+            started.set()
+            await never_finish.wait()
+
+        with patch.object(bot_profile, "_run_worker_webhook_cleanup", side_effect=cleanup):
+            task = bot_profile.schedule_worker_webhook_cleanup()
+            try:
+                self.assertIs(task, bot_profile.schedule_worker_webhook_cleanup())
+                await asyncio.wait_for(started.wait(), timeout=1)
+                self.assertFalse(task.done())
+            finally:
+                await bot_profile.cancel_worker_webhook_cleanup()
+                bot_profile._webhook_cleanup_task = None
+
+        self.assertTrue(task.cancelled())
+
+    async def test_worker_webhook_cleanup_only_deletes_configured_webhooks(self):
+        with patch.object(
+            bot_profile,
+            "_call_worker_bot_api",
+            side_effect=[
+                {"ok": True, "result": {"url": "https://example.test/webhook"}},
+                {"ok": True, "result": True},
+                {"ok": True, "result": {"url": ""}},
+            ],
+        ) as api_call:
+            removed = bot_profile._remove_worker_webhook("worker-token")
+
+        self.assertTrue(removed)
+        self.assertEqual(
+            [call.args[1] for call in api_call.call_args_list],
+            ["getWebhookInfo", "deleteWebhook", "getWebhookInfo"],
+        )
+
+        with patch.object(
+            bot_profile,
+            "_call_worker_bot_api",
+            return_value={"ok": True, "result": {"url": ""}},
+        ) as api_call:
+            removed = bot_profile._remove_worker_webhook("worker-token")
+
+        self.assertFalse(removed)
+        api_call.assert_called_once_with("worker-token", "getWebhookInfo")
+
     async def test_scheduler_runs_profile_sync_in_background_and_deduplicates(self):
         started = asyncio.Event()
         never_finish = asyncio.Event()

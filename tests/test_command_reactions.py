@@ -135,6 +135,47 @@ class CommandReactionTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_add_handlers_registers_worker_start_with_reaction_and_menu(self):
+        async def run():
+            main = SimpleNamespace(add_handler=lambda *a, **kw: None, set_bot_commands=AsyncMock())
+            helper = SimpleNamespace(add_handler=lambda *a, **kw: None, set_bot_commands=AsyncMock())
+            worker_calls = []
+            worker = SimpleNamespace(
+                add_handler=lambda handler, group=0: worker_calls.append((handler, group)),
+                set_bot_commands=AsyncMock(),
+            )
+            original_main = ClientManager.bot
+            original_helper = ClientManager.helper
+            original_multi = dict(ClientManager.multi_clients)
+            original_owner = Telegram.OWNER_ID
+            original_auth = list(Telegram.AUTHORIZED_USERS)
+            try:
+                ClientManager.bot = main
+                ClientManager.helper = helper
+                ClientManager.multi_clients = {1: worker}
+                Telegram.OWNER_ID = 0
+                Telegram.AUTHORIZED_USERS = []
+
+                command_handlers.add_handlers()
+                await command_handlers.register_bot_commands()
+
+                self.assertEqual(len(worker_calls), 2)
+                self.assertEqual(worker_calls[0][1], -1)
+                self.assertIs(worker_calls[0][0].callback, command_handlers.global_command_reactor)
+                self.assertEqual(worker_calls[1][1], 0)
+                self.assertIs(worker_calls[1][0].callback, command_handlers.start_handler_worker)
+                worker.set_bot_commands.assert_awaited_once()
+                cmds = worker.set_bot_commands.await_args.args[0]
+                self.assertEqual([c.command for c in cmds], ["start"])
+            finally:
+                ClientManager.bot = original_main
+                ClientManager.helper = original_helper
+                ClientManager.multi_clients = original_multi
+                Telegram.OWNER_ID = original_owner
+                Telegram.AUTHORIZED_USERS = original_auth
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

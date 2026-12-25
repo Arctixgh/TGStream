@@ -7,20 +7,119 @@ across all bots.
 """
 
 import asyncio
+import json
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Awaitable, Callable, Optional, Tuple
 
 from pyrogram import Client
 from pyrogram.errors import FloodWait, BadRequest
 
-from tgstream.helpers.alerts import schedule_log_alert
-from tgstream.config import Telegram
-from tgstream.helpers.tgstream_client import ClientManager
-from tgstream.logger import get_logger
 from tgstream.content import BOT_PROFILE
+from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.helpers.tgstream_client import ClientManager, TokenParser
+from tgstream.logger import get_logger
 
 LOGGER = get_logger("tgstream.bot_profile")
 _configuration_task: Optional[asyncio.Task] = None
+_webhook_cleanup_task: Optional[asyncio.Task] = None
+
+
+def _call_worker_bot_api(token: str, method: str) -> dict:
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/{method}",
+        data=b"{}" if method == "deleteWebhook" else None,
+        headers={"Content-Type": "application/json"},
+        method="POST" if method == "deleteWebhook" else "GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"{method} failed with HTTP {exc.code}") from None
+    except Exception as exc:
+        raise RuntimeError(f"{method} failed ({type(exc).__name__})") from None
+
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        raise RuntimeError(f"Telegram Bot API {method} request was unsuccessful")
+    return payload
+
+
+def _remove_worker_webhook(token: str) -> bool:
+    webhook_info = _call_worker_bot_api(token, "getWebhookInfo").get("result")
+    if not isinstance(webhook_info, dict) or not isinstance(webhook_info.get("url"), str):
+        raise RuntimeError("getWebhookInfo returned an invalid response")
+    if not webhook_info["url"]:
+        return False
+
+    deleted = _call_worker_bot_api(token, "deleteWebhook").get("result")
+    if deleted is not True:
+        raise RuntimeError("deleteWebhook did not confirm removal")
+
+    webhook_info = _call_worker_bot_api(token, "getWebhookInfo").get("result")
+    if not isinstance(webhook_info, dict) or not isinstance(webhook_info.get("url"), str):
+        raise RuntimeError("getWebhookInfo returned an invalid response after removal")
+    if webhook_info["url"]:
+        raise RuntimeError("a webhook is still configured after deletion")
+    return True
+
+
+async def _check_worker_webhook(worker_id: int, token: str) -> None:
+    try:
+        removed = await asyncio.to_thread(_remove_worker_webhook, token)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        LOGGER.error(f"[Worker {worker_id}] Webhook check/removal failed: {exc}")
+        return
+
+    if removed:
+        LOGGER.info_debug(f"[Worker {worker_id}] Configured webhook removed")
+    else:
+        LOGGER.debug(f"[Worker {worker_id}] No webhook configured")
+
+
+async def _run_worker_webhook_cleanup() -> None:
+    tokens = TokenParser.parse_from_config()
+    if not tokens:
+        LOGGER.debug("No worker tokens configured for webhook check")
+        return
+
+    await asyncio.gather(
+        *(
+            _check_worker_webhook(worker_id, token)
+            for worker_id, token in tokens.items()
+        )
+    )
+
+
+def schedule_worker_webhook_cleanup() -> asyncio.Task:
+    """Check and remove worker webhooks in the background."""
+    global _webhook_cleanup_task
+
+    if _webhook_cleanup_task is None or _webhook_cleanup_task.done():
+        _webhook_cleanup_task = asyncio.create_task(
+            _run_worker_webhook_cleanup(),
+            name="worker-webhook-cleanup",
+        )
+    return _webhook_cleanup_task
+
+
+async def cancel_worker_webhook_cleanup() -> None:
+    """Stop an in-progress worker webhook check during shutdown."""
+    task = _webhook_cleanup_task
+    if task is None or task.done():
+        return
+
+    task.cancel()
+    try:
+        await asyncio.wait_for(
+            asyncio.gather(task, return_exceptions=True),
+            timeout=2,
+        )
+    except asyncio.TimeoutError:
+        LOGGER.warning("Timed out waiting for worker webhook cleanup to stop")
 
 
 # Asset file paths

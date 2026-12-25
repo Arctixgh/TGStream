@@ -21,6 +21,10 @@ from tgstream.content import (
     FOOTER_AUTHORIZED_ACCESS,
     FOOTER_OWNER_DIAGNOSTICS,
     FOOTER_AUTHORIZED_UTILITIES,
+    FOOTER_WORKER_OWNER,
+    FOOTER_WORKER_AUTHORIZED,
+    FOOTER_WORKER_GUEST,
+    WORKER_START,
     MAIN_COMMANDS,
     HELPER_COMMANDS,
     UI_LABELS,
@@ -361,6 +365,123 @@ def _build_help_buttons():
     return builder.build_menu()
 
 
+def _resolve_worker_info(client: Client) -> tuple[Optional[int], Optional[int], int, Optional[str]]:
+    """Return (worker_id, dc_id, load, username) for a worker client."""
+    worker_id = next(
+        (cid for cid, worker in ClientManager.multi_clients.items() if worker is client),
+        None,
+    )
+    dc_id = ClientManager.client_dc_map.get(worker_id) if worker_id is not None else None
+    load = ClientManager.work_loads.get(worker_id, 0) if worker_id is not None else 0
+    username = getattr(getattr(client, "me", None), "username", None)
+    return worker_id, dc_id, load, username
+
+
+def _build_start_worker_rich(first: str, client: Client, role: str = "guest"):
+    worker_id, dc_id, load, username = _resolve_worker_info(client)
+    worker_label = (
+        WORKER_START["worker_label"].format(worker_id=worker_id)
+        if worker_id is not None
+        else WORKER_START["worker_label_fallback"]
+    )
+    worker_id_value = f"#{worker_id}" if worker_id is not None else WORKER_START["unknown"]
+
+    if role == "owner":
+        rows = [
+            KV_ROW(UI_LABELS["role"], CONCAT("👑 ", B(WORKER_START["role_owner"]))),
+            KV_ROW(UI_LABELS["worker_id"], CODE(worker_id_value)),
+        ]
+        if username:
+            rows.append(KV_ROW(UI_LABELS["worker_bot"], MENTION(username, username)))
+        rows.extend([
+            KV_ROW(
+                UI_LABELS["datacenter"],
+                CODE(WORKER_START["dc_template"].format(dc_id=dc_id) if dc_id is not None else WORKER_START["unknown"]),
+            ),
+            KV_ROW(UI_LABELS["active_load"], CODE(load)),
+            KV_ROW(UI_LABELS["total_workers"], CODE(len(ClientManager.multi_clients))),
+        ])
+        if ClientManager.BNAME:
+            rows.append(KV_ROW(UI_LABELS["main_bot"], MENTION(ClientManager.BNAME, ClientManager.BNAME)))
+        if ClientManager.HNAME:
+            rows.append(KV_ROW(UI_LABELS["helper_bot"], MENTION(ClientManager.HNAME, ClientManager.HNAME)))
+        rows.append(KV_ROW(UI_LABELS["online_since"], DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")))
+
+        return MESSAGE(
+            H(WORKER_START["greeting_owner"].format(first=first), size=2),
+            P(CONCAT(
+                WORKER_START["im_prefix"], B(worker_label), WORKER_START["for_joiner"],
+                B(__title__), " ", CODE(__version__), WORKER_START["owner_intro"],
+            )),
+            TABLE(WORKER_START["owner_table_title"], rows, bordered=True, striped=True, compact=True),
+            FOOTER(FOOTER_WORKER_OWNER),
+        )
+
+    if role == "authorized":
+        rows = [
+            KV_ROW(UI_LABELS["role"], CONCAT("🟢 ", B(WORKER_START["role_authorized"]))),
+            KV_ROW(UI_LABELS["worker_id"], CODE(worker_id_value)),
+        ]
+        if username:
+            rows.append(KV_ROW(UI_LABELS["worker_bot"], MENTION(username, username)))
+        if ClientManager.BNAME:
+            rows.append(KV_ROW(UI_LABELS["main_bot"], MENTION(ClientManager.BNAME, ClientManager.BNAME)))
+        if ClientManager.HNAME:
+            rows.append(KV_ROW(UI_LABELS["helper_bot"], MENTION(ClientManager.HNAME, ClientManager.HNAME)))
+        rows.append(KV_ROW(UI_LABELS["online_since"], DATETIME(now.strftime("%Y-%m-%d %H:%M %Z"), now, "dT")))
+
+        return MESSAGE(
+            H(WORKER_START["greeting_other"].format(first=first), size=2),
+            P(CONCAT(
+                WORKER_START["im_prefix"], B(worker_label), WORKER_START["for_joiner"],
+                B(__title__), " ", CODE(__version__),
+                WORKER_START["authorized_intro_prefix"],
+                B(WORKER_START["role_authorized"]),
+                WORKER_START["authorized_intro_suffix"],
+            )),
+            TABLE(WORKER_START["authorized_table_title"], rows, bordered=True, striped=True, compact=True),
+            FOOTER(FOOTER_WORKER_AUTHORIZED),
+        )
+
+    rows = [KV_ROW(UI_LABELS["role"], CONCAT("🔒 ", B(WORKER_START["role_guest"])))]
+    if username:
+        rows.append(KV_ROW(UI_LABELS["worker_bot"], MENTION(username, username)))
+    if ClientManager.BNAME:
+        rows.append(KV_ROW(UI_LABELS["main_bot"], MENTION(ClientManager.BNAME, ClientManager.BNAME)))
+
+    blocks = [
+        H(WORKER_START["greeting_other"].format(first=first), size=2),
+        P(CONCAT(
+            WORKER_START["guest_intro_prefix"], B(__title__), " ", CODE(__version__),
+            WORKER_START["guest_intro_suffix"],
+        )),
+        TABLE(WORKER_START["guest_table_title"], rows, bordered=True, striped=True, compact=True),
+    ]
+    if Telegram.OWNER_ID:
+        blocks.append(QUOTE(CONCAT(
+            WORKER_START["need_access_prefix"],
+            TEXT_MENTION(WORKER_START["admin_label"], Telegram.OWNER_ID),
+            ".",
+        )))
+    blocks.append(FOOTER(FOOTER_WORKER_GUEST))
+    return MESSAGE(*blocks)
+
+
+def _build_start_worker_buttons(role: str = "guest"):
+    builder = ButtonBuilder()
+    if ClientManager.BNAME:
+        builder.url_button(WORKER_START["btn_main_bot"], f"https://t.me/{ClientManager.BNAME}")
+    if role != "guest" and ClientManager.HNAME:
+        builder.url_button(WORKER_START["btn_helper_bot"], f"https://t.me/{ClientManager.HNAME}")
+    if role != "owner" and Telegram.OWNER_ID:
+        builder.user_button(
+            WORKER_START["btn_contact_admin"] if role == "guest" else WORKER_START["btn_admin"],
+            Telegram.OWNER_ID,
+        )
+    builder.url_button(WORKER_START["btn_source"], WORKER_START["source_url"])
+    return builder.build_menu(b_cols=2)
+
+
 @new_task
 async def start_handler_helper(_: Client, message: Message) -> None:
     user = message.from_user
@@ -382,6 +503,18 @@ async def start_handler_main(_: Client, message: Message) -> None:
         message,
         _build_start_main_rich(first, role=role),
         reply_markup=_build_start_main_buttons(role=role),
+    )
+
+
+@new_task
+async def start_handler_worker(client: Client, message: Message) -> None:
+    user = message.from_user
+    first = (user.first_name if user else None) or "User"
+    role = get_user_role(user.id if user else None)
+    await reply_rich(
+        message,
+        _build_start_worker_rich(first, client, role=role),
+        reply_markup=_build_start_worker_buttons(role=role),
     )
 
 

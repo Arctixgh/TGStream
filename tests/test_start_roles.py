@@ -179,6 +179,62 @@ class TestStartAndHelpRoles(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_worker_start_handler_shows_worker_purpose_and_stats(self):
+        async def run():
+            replies = []
+
+            async def _fake_reply(_msg, rich, reply_markup=None):
+                replies.append((rich, reply_markup))
+
+            worker = SimpleNamespace(me=SimpleNamespace(username="worker1_bot"))
+            guest_msg = SimpleNamespace(from_user=SimpleNamespace(id=9999, first_name="Alex"))
+            auth_msg = SimpleNamespace(from_user=SimpleNamespace(id=2002, first_name="Mod"))
+            owner_msg = SimpleNamespace(from_user=SimpleNamespace(id=1001, first_name="Boss"))
+
+            orig_multi = dict(ClientManager.multi_clients)
+            orig_dc = dict(ClientManager.client_dc_map)
+            orig_loads = dict(ClientManager.work_loads)
+            try:
+                ClientManager.multi_clients = {2: worker}
+                ClientManager.client_dc_map = {2: 5}
+                ClientManager.work_loads = {2: 3}
+                with patch.object(start_mod, "reply_rich", AsyncMock(side_effect=_fake_reply)):
+                    await start_mod.start_handler_worker.__wrapped__(worker, guest_msg)
+                    await start_mod.start_handler_worker.__wrapped__(worker, auth_msg)
+                    await start_mod.start_handler_worker.__wrapped__(worker, owner_msg)
+            finally:
+                ClientManager.multi_clients = orig_multi
+                ClientManager.client_dc_map = orig_dc
+                ClientManager.work_loads = orig_loads
+
+            self.assertEqual(len(replies), 3)
+
+            guest_txt = _flatten_rich_text(replies[0][0])
+            _, guest_urls = _btn_texts_and_urls(replies[0][1])
+            self.assertIn("background worker bot", guest_txt)
+            self.assertNotIn("DC 5", guest_txt)
+            self.assertNotIn("Active Load", guest_txt)
+            self.assertIn("https://t.me/main_test_bot", guest_urls)
+            self.assertNotIn("https://t.me/helper_test_bot", guest_urls)
+
+            auth_txt = _flatten_rich_text(replies[1][0])
+            _, auth_urls = _btn_texts_and_urls(replies[1][1])
+            self.assertIn("Worker #2", auth_txt)
+            self.assertNotIn("DC 5", auth_txt)
+            self.assertIn("https://t.me/main_test_bot", auth_urls)
+            self.assertIn("https://t.me/helper_test_bot", auth_urls)
+
+            owner_txt = _flatten_rich_text(replies[2][0])
+            _, owner_urls = _btn_texts_and_urls(replies[2][1])
+            self.assertIn("Worker #2", owner_txt)
+            self.assertIn("DC 5", owner_txt)
+            self.assertIn("Active Load", owner_txt)
+            self.assertIn("parallel media downloading", owner_txt)
+            self.assertIn("https://t.me/main_test_bot", owner_urls)
+            self.assertIn("https://t.me/helper_test_bot", owner_urls)
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()
