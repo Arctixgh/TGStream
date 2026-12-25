@@ -413,13 +413,13 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
 
     key = (cq.message.chat.id, cq.message.id)
 
-    if action in ("add", "add_cancel", "remove_list", "remove_ask", "remove_yes"):
+    if action in ("add", "add_cancel", "remove_list", "remove_list_ask", "remove_ask", "remove_yes"):
         uid = cq.from_user.id if cq.from_user else None
         if not CustomFilters.is_owner(uid):
             await cq.answer(UI_TOASTS["owner_only"], show_alert=True)
             return
 
-    if action not in ("back", "list_refresh", "close", "add", "add_cancel", "remove_list") and _pm(channel_id) is None:
+    if action not in ("back", "list_refresh", "close", "add", "add_cancel", "remove_list", "remove_list_ask") and _pm(channel_id) is None:
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
         await cq.answer(UI_MESSAGES["channel_unavailable"], show_alert=True)
@@ -501,7 +501,7 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         btn = ButtonBuilder()
         for cid, pm_item in controller.playlist_managers.items():
             ch_name = getattr(pm_item, "channel_name", None) or str(cid)
-            btn.data_button(f"🗑 {ch_name[:20]} ({cid})", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
+            btn.data_button(f"🗑 {ch_name[:20]} ({cid})", f"ppl|remove_list_ask|{cid}", style=ButtonStyle.DANGER)
         btn.data_button(f"⬅️ {UI_BUTTONS['back']}", "ppl|back|0", "footer", style=ButtonStyle.PRIMARY)
         btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "ppl|remove_list|0", "footer", style=ButtonStyle.PRIMARY)
         btn.data_button(f"✖ {UI_BUTTONS['close']}", "ppl|close|0", "footer", style=ButtonStyle.DANGER)
@@ -511,20 +511,39 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
             reply_markup=btn.build_menu(1, f_cols=3),
         )
 
-    elif action == "remove_ask":
+    elif action in ("remove_ask", "remove_list_ask"):
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
         _cleanup_add_channel_session(key)
+        from_list = action == "remove_list_ask"
         pm = require_pm()
         if pm is None:
             await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
+            if from_list:
+                await _safe_edit(cq.message, _list_text(), reply_markup=_channel_list_keyboard())
             return
         await cq.answer()
         btn = ButtonBuilder()
         btn.data_button(f"✅ {UI_BUTTONS['yes_remove']}", f"ppl|remove_yes|{channel_id}", style=ButtonStyle.DANGER)
-        btn.data_button(f"❌ {UI_BUTTONS['cancel']}", f"ppl|open|{channel_id}", style=ButtonStyle.PRIMARY)
+        cancel_cb = "ppl|remove_list|0" if from_list else f"ppl|open|{channel_id}"
+        btn.data_button(f"❌ {UI_BUTTONS['cancel']}", cancel_cb, style=ButtonStyle.PRIMARY)
 
         async def _on_ppl_remove_timeout():
+            if from_list:
+                from tgstream import controller
+                t_btn = ButtonBuilder()
+                for c_id, pm_item in controller.playlist_managers.items():
+                    c_name = getattr(pm_item, "channel_name", None) or str(c_id)
+                    t_btn.data_button(f"🗑 {c_name[:20]} ({c_id})", f"ppl|remove_list_ask|{c_id}", style=ButtonStyle.DANGER)
+                t_btn.data_button(f"⬅️ {UI_BUTTONS['back']}", "ppl|back|0", "footer", style=ButtonStyle.PRIMARY)
+                t_btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "ppl|remove_list|0", "footer", style=ButtonStyle.PRIMARY)
+                t_btn.data_button(f"✖ {UI_BUTTONS['close']}", "ppl|close|0", "footer", style=ButtonStyle.DANGER)
+                await _safe_edit(
+                    cq.message,
+                    _build_remove_list_rich(),
+                    reply_markup=t_btn.build_menu(1, f_cols=3),
+                )
+                return
             cur_pm = require_pm()
             if cur_pm is not None:
                 await _edit_channel_panel(client, cq.message, channel_id, cur_pm)

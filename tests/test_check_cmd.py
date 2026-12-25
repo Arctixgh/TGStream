@@ -330,8 +330,35 @@ class TestCheckCommand(unittest.TestCase):
                     markup = mock_reply.call_args.kwargs.get("reply_markup")
                     self.assertIsNotNone(markup, msg=f"Missing channel picker markup for {text}")
                     cbs = [b.callback_data for row in markup.inline_keyboard for b in row]
-                    self.assertIn(f"{prefix}:{cid1}", cbs)
-                    self.assertIn(f"{prefix}:{cid2}", cbs)
+                    suffix = ":picker" if text in ("/jump", "/seek", "/seekpreview") else ""
+                    self.assertIn(f"{prefix}:{cid1}{suffix}", cbs)
+                    self.assertIn(f"{prefix}:{cid2}{suffix}", cbs)
+
+                # Opening Jump from /jump picker and cancelling returns to /jump picker
+                mock_edit = AsyncMock()
+                fake_ctrl.playlist_players = {}
+                msg_obj = SimpleNamespace(chat=SimpleNamespace(id=99), id=100)
+                with patch.object(status_mod, "safe_edit", mock_edit):
+                    q_open = SimpleNamespace(
+                        data=f"remote_jump:{cid1}:picker",
+                        from_user=SimpleNamespace(id=1, is_bot=False),
+                        message=msg_obj,
+                        answer=AsyncMock(),
+                    )
+                    await status_mod.control_callback.__wrapped__(None, q_open)
+                    q_cancel = SimpleNamespace(
+                        data=f"remote_jump_cancel:{cid1}",
+                        from_user=SimpleNamespace(id=1, is_bot=False),
+                        message=msg_obj,
+                        answer=AsyncMock(),
+                    )
+                    await status_mod.control_callback.__wrapped__(None, q_cancel)
+                    restored_cbs = [
+                        b.callback_data
+                        for row in mock_edit.call_args.kwargs["reply_markup"].inline_keyboard
+                        for b in row
+                    ]
+                    self.assertIn(f"remote_jump:{cid1}:picker", restored_cbs)
 
         asyncio.run(run())
 

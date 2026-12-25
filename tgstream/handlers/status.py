@@ -1508,7 +1508,10 @@ async def confirm_action(
         confirm_locks.discard(key)
         auto = _interval_enabled(remote_intervals, key)
         try:
-            await _edit_channel_page(client, query.message, cid, auto)
+            if cid in controller.playlist_managers:
+                await _edit_channel_page(client, query.message, cid, auto)
+            else:
+                await _recover_stale_control_panel(key, query.message)
         except Exception:
             pass
 
@@ -1540,6 +1543,7 @@ def _build_channel_picker(
     prompt: str,
     cb_prefix: str,
     cmd_usage: str | None = None,
+    origin_tag: str | None = None,
 ) -> tuple[object, object | None]:
     channels = list(controller.playlist_managers.keys())
     if not channels:
@@ -1551,7 +1555,8 @@ def _build_channel_picker(
         pm = controller.playlist_managers[cid]
         ch_name = getattr(pm, "channel_name", None) or str(cid)
         rows.append(ROW(CELL(ch_name), CELL(CODE(cid))))
-        btn.data_button(f"📺 {fmt_name(ch_name, 22)} ({cid})", f"{cb_prefix}:{cid}", style=ButtonStyle.PRIMARY)
+        cb_data = f"{cb_prefix}:{cid}:{origin_tag}" if origin_tag else f"{cb_prefix}:{cid}"
+        btn.data_button(f"📺 {fmt_name(ch_name, 22)} ({cid})", cb_data, style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
 
     blocks = [H(title, size=3), P(prompt)]
@@ -1559,6 +1564,34 @@ def _build_channel_picker(
         blocks.append(PRE(cmd_usage, language="text"))
     blocks.append(TABLE("Configured Channels", rows, bordered=True, striped=True, compact=True))
     return MESSAGE(*blocks), btn.build_menu(1, f_cols=1)
+
+
+def _restore_picker_origin(return_to: str | None) -> tuple[object, object | None] | None:
+    if return_to == "jump_picker":
+        return _build_channel_picker(
+            "🎯 Jump To",
+            "Choose a channel below to jump to a track:",
+            "remote_jump",
+            cmd_usage="/jump <msg_id>  or  /jump <channel_id> <msg_id>  or  /jump https://t.me/c/1234567890/456",
+            origin_tag="picker",
+        )
+    if return_to == "seek_picker":
+        return _build_channel_picker(
+            "⏱ Seek Playback",
+            "Choose a channel below to seek:",
+            "remote_seek_prompt",
+            cmd_usage=f"/seek {SEEK_FORMAT_USAGE}  or  /seek <channel_id> <pos>",
+            origin_tag="picker",
+        )
+    if return_to == "seek_preview_picker":
+        return _build_channel_picker(
+            "🖼 Seek Preview",
+            "Choose a channel below to preview a seek frame:",
+            "remote_seek_preview",
+            cmd_usage=f"/seekpreview {SEEK_FORMAT_USAGE}  or  /seekpreview <channel_id> <pos>",
+            origin_tag="picker",
+        )
+    return None
 
 
 async def _resolve_target_channel(
@@ -1877,12 +1910,7 @@ async def skip_cmd(_, message: Message):
 async def jump_cmd(client, message: Message):
     args = (message.text or "").split()
     if len(args) == 1:
-        rich, markup = _build_channel_picker(
-            "🎯 Jump To",
-            "Choose a channel below to jump to a track:",
-            "remote_jump",
-            cmd_usage="/jump <msg_id>  or  /jump <channel_id> <msg_id>  or  /jump https://t.me/c/1234567890/456",
-        )
+        rich, markup = _restore_picker_origin("jump_picker")
         return await reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
         parsed_link = parse_telegram_post_link(args[1])
@@ -2345,12 +2373,17 @@ async def control_callback(client, query: CallbackQuery):
         controller.seek(cid, seconds=float(raw_sec))
 
     elif data.startswith("remote_seek_prompt:"):
-        cid = int(data.split(":")[1])
-        return await handle_seek_prompt(client, query, cid)
+        parts = data.split(":")
+        cid = int(parts[1])
+        return_to = "seek_picker" if len(parts) > 2 and parts[2] == "picker" else None
+        return await handle_seek_prompt(client, query, cid, return_to=return_to)
 
     elif data.startswith("remote_seek_cancel:"):
         cid = int(data.split(":")[1])
         sess = _cleanup_seek_session(key)
+        restored = _restore_picker_origin(sess.get("return_to") if sess else None)
+        if restored is not None:
+            return await safe_edit(query.message, restored[0], reply_markup=restored[1])
         if sess and sess.get("was_auto") and cid in controller.playlist_managers:
             _start_message_auto_refresh(
                 remote_intervals, key, auto_update_remote, client, chat_id, msg_id, cid
@@ -2359,8 +2392,10 @@ async def control_callback(client, query: CallbackQuery):
         return await _edit_channel_page(client, query.message, cid, auto)
 
     elif data.startswith("remote_seek_preview:"):
-        cid = int(data.split(":")[1])
-        return await handle_seek_preview_prompt(client, query, cid)
+        parts = data.split(":")
+        cid = int(parts[1])
+        return_to = "seek_preview_picker" if len(parts) > 2 and parts[2] == "picker" else None
+        return await handle_seek_preview_prompt(client, query, cid, return_to=return_to)
 
     elif data.startswith("remote_seek_preview_at:"):
         _, raw_cid, raw_sec = data.split(":")
@@ -2376,6 +2411,9 @@ async def control_callback(client, query: CallbackQuery):
     elif data.startswith("remote_seek_preview_cancel:"):
         cid = int(data.split(":")[1])
         sess = _cleanup_seek_session(key)
+        restored = _restore_picker_origin(sess.get("return_to") if sess else None)
+        if restored is not None:
+            return await safe_edit(query.message, restored[0], reply_markup=restored[1])
         if sess and sess.get("was_auto") and cid in controller.playlist_managers:
             _start_message_auto_refresh(
                 remote_intervals, key, auto_update_remote, client, chat_id, msg_id, cid
@@ -2423,8 +2461,10 @@ async def control_callback(client, query: CallbackQuery):
 
     # ── jump-to picker & preview ────────────
     elif data.startswith("remote_jump:"):
-        cid = int(data.split(":")[1])
-        return await handle_jump(client, query, cid)
+        parts = data.split(":")
+        cid = int(parts[1])
+        return_to = "jump_picker" if len(parts) > 2 and parts[2] == "picker" else None
+        return await handle_jump(client, query, cid, return_to=return_to)
 
     elif data.startswith("remote_jump_page:"):
         _, raw_cid, raw_page = data.split(":")

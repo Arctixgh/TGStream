@@ -545,12 +545,15 @@ async def _jump_watcher(key: tuple[int, int]) -> None:
         was_auto = sess["was_auto"]
         chat_id, msg_id = key
         async with sess["edit_lock"]:
-            if was_auto and cid in controller.playlist_managers:
-                st_mod._start_message_auto_refresh(
-                    st_mod.remote_intervals, key, st_mod.auto_update_remote,
-                    sess["client"], chat_id, msg_id, cid,
-                )
-            if cid in controller.playlist_managers:
+            restored = st_mod._restore_picker_origin(sess.get("return_to"))
+            if restored is not None:
+                await st_mod.safe_edit(sess["message"], restored[0], reply_markup=restored[1])
+            elif cid in controller.playlist_managers:
+                if was_auto:
+                    st_mod._start_message_auto_refresh(
+                        st_mod.remote_intervals, key, st_mod.auto_update_remote,
+                        sess["client"], chat_id, msg_id, cid,
+                    )
                 auto = st_mod._interval_enabled(st_mod.remote_intervals, key)
                 await st_mod._edit_channel_page(sess["client"], sess["message"], cid, auto)
             else:
@@ -562,7 +565,7 @@ async def _jump_watcher(key: tuple[int, int]) -> None:
         _cleanup_jump_session(key)
 
 
-async def handle_jump(client, query: CallbackQuery, cid: int):
+async def handle_jump(client, query: CallbackQuery, cid: int, return_to: str | None = None):
     st_mod = _st()
     controller = st_mod.controller
     chat_id = query.message.chat.id
@@ -756,6 +759,7 @@ async def handle_jump(client, query: CallbackQuery, cid: int):
         "edit_lock": asyncio.Lock(),
         "expires_at": monotonic() + jump_timeout,
         "was_auto": was_auto,
+        "return_to": return_to,
         "user_id": user_id,
         "client": client,
         "message": query.message,
@@ -920,6 +924,10 @@ async def handle_jump_cancel(client, query: CallbackQuery, cid: int):
 
     lock = sess["edit_lock"] if sess else asyncio.Lock()
     async with lock:
+        restored = st_mod._restore_picker_origin(sess.get("return_to") if sess else None)
+        if restored is not None:
+            await st_mod.safe_edit(query.message, restored[0], reply_markup=restored[1])
+            return
         if was_auto:
             st_mod._start_message_auto_refresh(
                 st_mod.remote_intervals, key, st_mod.auto_update_remote,

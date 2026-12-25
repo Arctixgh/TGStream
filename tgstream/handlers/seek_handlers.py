@@ -52,12 +52,7 @@ async def seek_cmd(_, message: Message):
 
     args = (message.text or "").split()
     if len(args) == 1:
-        rich, markup = st_mod._build_channel_picker(
-            "⏱ Seek Playback",
-            "Choose a channel below to seek:",
-            "remote_seek_prompt",
-            cmd_usage=f"/seek {SEEK_FORMAT_USAGE}  or  /seek <channel_id> <pos>",
-        )
+        rich, markup = st_mod._restore_picker_origin("seek_picker")
         return await st_mod.reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
         cid = await st_mod._resolve_target_channel(message, None, f"/seek <channel_id> {SEEK_FORMAT_USAGE}")
@@ -327,12 +322,7 @@ async def seekpreview_cmd(client, message: Message):
     args = (message.text or "").split()
     usage = f"/seekpreview <channel_id> {SEEK_FORMAT_USAGE}"
     if len(args) == 1:
-        rich, markup = st_mod._build_channel_picker(
-            "🖼 Seek Preview",
-            "Choose a channel below to preview a seek frame:",
-            "remote_seek_preview",
-            cmd_usage=f"/seekpreview {SEEK_FORMAT_USAGE}  or  /seekpreview <channel_id> <pos>",
-        )
+        rich, markup = st_mod._restore_picker_origin("seek_preview_picker")
         return await st_mod.reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
         cid = await st_mod._resolve_target_channel(message, None, usage)
@@ -659,30 +649,35 @@ async def _seek_watcher(key: tuple[int, int]) -> None:
         cid = expired["cid"]
         chat_id, msg_id = key
         async with expired["edit_lock"]:
-            if expired.get("was_auto") and cid in controller.playlist_managers:
-                st_mod._start_message_auto_refresh(
-                    st_mod.remote_intervals,
-                    key,
-                    st_mod.auto_update_remote,
-                    expired["client"],
-                    chat_id,
-                    msg_id,
-                    cid,
-                )
-            if cid in controller.playlist_managers:
+            restored = st_mod._restore_picker_origin(expired.get("return_to"))
+            if restored is not None:
+                await st_mod.safe_edit(expired["message"], restored[0], reply_markup=restored[1])
+            elif cid in controller.playlist_managers:
+                if expired.get("was_auto"):
+                    st_mod._start_message_auto_refresh(
+                        st_mod.remote_intervals,
+                        key,
+                        st_mod.auto_update_remote,
+                        expired["client"],
+                        chat_id,
+                        msg_id,
+                        cid,
+                    )
                 await st_mod._edit_channel_page(
                     expired["client"],
                     expired["message"],
                     cid,
                     st_mod._interval_enabled(st_mod.remote_intervals, key),
                 )
+            else:
+                await st_mod._recover_stale_control_panel(key, expired["message"])
     except asyncio.CancelledError:
         return
     except Exception:
         _cleanup_seek_session(key)
 
 
-async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
+async def handle_seek_prompt(client, query: CallbackQuery, cid: int, return_to: str | None = None):
     st_mod = _st()
     controller = st_mod.controller
     chat_id = query.message.chat.id
@@ -759,6 +754,7 @@ async def handle_seek_prompt(client, query: CallbackQuery, cid: int):
         "cid": cid,
         "version": 0,
         "was_auto": was_auto,
+        "return_to": return_to,
         "client": client,
         "message": query.message,
         "msg_handler": msg_handler,
@@ -927,6 +923,7 @@ async def handle_seek_preview_prompt(
     cid: int,
     target_msg_id: int | None = None,
     jump_page: int | None = None,
+    return_to: str | None = None,
 ):
     st_mod = _st()
     controller = st_mod.controller
@@ -1026,6 +1023,7 @@ async def handle_seek_preview_prompt(
         "jump_page": jump_page,
         "cid": cid,
         "was_auto": was_auto,
+        "return_to": return_to,
         "client": client,
         "message": query.message,
         "msg_handler": msg_handler,

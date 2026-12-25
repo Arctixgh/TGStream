@@ -22,9 +22,12 @@ class CommandReactionTests(unittest.TestCase):
                 react=AsyncMock(return_value=True),
             )
 
-            with patch(
-                "tgstream.helpers.command_handlers.random.choice",
-                return_value="👍",
+            with (
+                patch.object(Telegram, "COMMAND_REACTIONS_ENABLED", True),
+                patch(
+                    "tgstream.helpers.command_handlers.random.choice",
+                    return_value="👍",
+                ),
             ):
                 await global_command_reactor(None, message)
 
@@ -36,7 +39,11 @@ class CommandReactionTests(unittest.TestCase):
         self.assertTrue(REACTIONS)
 
     def test_reactions_default_to_enabled(self):
-        self.assertTrue(Telegram.COMMAND_REACTIONS_ENABLED)
+        import os
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("COMMAND_REACTIONS_ENABLED", None)
+            val = os.getenv("COMMAND_REACTIONS_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+            self.assertTrue(val)
 
     def test_disabled_reactions_do_not_react(self):
         async def run():

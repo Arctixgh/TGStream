@@ -154,7 +154,7 @@ async def confirm_handler(client, message):
         handler_dict[chat_id] = False
 
     async def on_timeout():
-        await reply_rich(message, MESSAGE(P("⏰ No response")))
+        await edit_rich(qm, MESSAGE(P("⏰ No response")), reply_markup=None)
 
     await event_handler(
         client,
