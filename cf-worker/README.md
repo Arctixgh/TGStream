@@ -39,9 +39,22 @@ DB_NAME=tgstream
 
 ## Endpoints
 
-- `GET /health` — Health check (`{"ok": true}`)
+- `GET /health` — Shallow health check (`{"ok": true, "service": "tgstream-db-bridge"}`)
+- `GET /health?deep=1` — Authenticated deep health check (pings MongoDB and reports latency)
+- `GET /playlists` — List all playlist documents (supports optional `?limit=1..500&offset=0` pagination)
 - `GET /playlists/:chatId` — Fetch channel playlist document
-- `PUT /playlists/:chatId` — Upsert channel playlist document
-- `DELETE /playlists/:chatId` — Delete channel playlist document
-- `GET /state/channels` — Fetch persisted channel list & `removed_env`
-- `PUT /state/channels` — Upsert persisted channel list & `removed_env`
+- `PUT /playlists/:chatId` — Upsert channel playlist document (supports atomic `X-Sync-Version`)
+- `DELETE /playlists/:chatId` — Delete channel playlist document (supports atomic `X-Sync-Version`)
+- `GET /state/:key` — Fetch persisted state document (e.g. `/state/channels`)
+- `PUT /state/:key` — Upsert persisted state document (supports atomic `X-Sync-Version`)
+- `POST /batch` — Bulk upsert `playlists` and `state` entries (default max `500` items, configurable via `MAX_BATCH_SIZE`)
+
+## Security & Testing
+
+- `DB_BRIDGE_TOKEN` is **required** (fail-closed: missing or empty tokens return `401 Unauthorized`).
+- Enforces a 1 MB byte-based JSON payload limit, blocks MongoDB operator injection (`$`, `\0`), prototype pollution keys, and internal `_id` / `_sync_version` overrides, and restricts `?db=` access to the configured `DB_NAME`.
+- Run local unit tests with:
+  ```bash
+  cd cf-worker
+  npm test
+  ```
