@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from tgstream.config import Telegram
 from tgstream.content import ALERT_TITLES
-from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.helpers.alerts import schedule_log_alert, send_log_alert
 from tgstream.logger import get_logger
 
 LOGGER = get_logger("tgstream.storage")
@@ -33,6 +33,21 @@ def _emit_storage_alert(
     cooldown: float = 300.0,
 ) -> None:
     """Schedule a cooldown-deduplicated LOG_CHANNEL alert for storage events."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            from tgstream import loop as main_loop
+
+            if main_loop and main_loop.is_running():
+                asyncio.run_coroutine_threadsafe(
+                    send_log_alert(title, details, level=level, key=key, cooldown=cooldown),
+                    main_loop,
+                )
+                return
+        except Exception:
+            pass
+
     try:
         schedule_log_alert(title, details, level=level, key=key, cooldown=cooldown)
     except Exception:
@@ -154,6 +169,11 @@ class JsonStorage(StorageBackend):
             return self._read_json(path)
         except Exception as e:
             LOGGER.error(f"Failed to load playlist JSON {path}: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "json"), ("Operation", "load_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="json_err:load_playlist",
+            )
             return None
 
     def save_playlist(
@@ -165,6 +185,11 @@ class JsonStorage(StorageBackend):
             return True
         except OSError as e:
             LOGGER.error(f"Failed to save playlist JSON {path}: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "json"), ("Operation", "save_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
+                key="json_err:save_playlist",
+            )
             return False
 
     def delete_playlist(
@@ -187,6 +212,11 @@ class JsonStorage(StorageBackend):
             return self._read_json(path)
         except Exception as e:
             LOGGER.warning(f"Failed loading {path}: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "json"), ("Operation", "load_channels"), ("Error", str(e)[:300])],
+                key="json_err:load_channels",
+            )
             return None
 
     def save_channels(
@@ -198,6 +228,11 @@ class JsonStorage(StorageBackend):
             return True
         except OSError as e:
             LOGGER.error(f"Failed saving {path}: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", "json"), ("Operation", "save_channels"), ("Error", str(e)[:300])],
+                key="json_err:save_channels",
+            )
             return False
 
 
@@ -271,6 +306,11 @@ class MongoStorage(StorageBackend):
             return doc if isinstance(doc, dict) else None
         except Exception as e:
             LOGGER.warning(f"MongoDB load_channels failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_mongo_error"],
+                [("Operation", "load_channels"), ("Error", str(e)[:300])],
+                key="mongo_err:load_channels",
+            )
             return None
 
     def save_channels(
@@ -604,6 +644,11 @@ class BridgeStorage(StorageBackend):
             return None
         except Exception as e:
             LOGGER.warning(f"Bridge load_channels failed: {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_bridge_error"],
+                [("Operation", "load_channels"), ("Error", str(e)[:300])],
+                key="bridge_err:load_channels",
+            )
             return None
 
     def save_channels(
@@ -649,16 +694,52 @@ def get_storage() -> StorageBackend:
     """Return the cached StorageBackend instance."""
     global _storage_instance
     if _storage_instance is None:
-        _storage_instance = create_storage_backend()
+        mode = (getattr(Telegram, "DB_MODE", "json") or "json").strip().lower()
+        try:
+            backend = create_storage_backend()
+        except Exception as e:
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", mode), ("Operation", "start"), ("Error", str(e)[:300])],
+                key="storage_err:start",
+            )
+            raise
+        _storage_instance = backend
+        db_target = getattr(Telegram, "DB_NAME", "tgstream") if backend.mode != "json" else "local"
+        _emit_storage_alert(
+            ALERT_TITLES["storage_started"],
+            [("Backend", backend.mode), ("Database", db_target)],
+            level="INFO",
+            key=f"storage_start:{backend.mode}",
+            cooldown=0.0,
+        )
     return _storage_instance
 
 
-def reset_storage_cache() -> None:
-    """Clear the cached StorageBackend (primarily for tests)."""
+def reset_storage_cache(*, notify: bool = False) -> None:
+    """Clear the cached StorageBackend (and optionally emit a stop alert)."""
     global _storage_instance
-    if _storage_instance is not None:
-        _storage_instance.close()
+    backend = _storage_instance
     _storage_instance = None
+    if backend is not None:
+        try:
+            backend.close()
+        except Exception as e:
+            LOGGER.warning(f"Error closing storage backend ({backend.mode}): {e}")
+            _emit_storage_alert(
+                ALERT_TITLES["storage_error"],
+                [("Backend", backend.mode), ("Operation", "stop"), ("Error", str(e)[:300])],
+                key="storage_err:stop",
+            )
+        else:
+            if notify:
+                _emit_storage_alert(
+                    ALERT_TITLES["storage_stopped"],
+                    [("Backend", backend.mode)],
+                    level="INFO",
+                    key=f"storage_stop:{backend.mode}",
+                    cooldown=0.0,
+                )
 
 
 def migrate_json_to_storage(

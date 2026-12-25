@@ -169,7 +169,7 @@ async def stop_services() -> None:
             except asyncio.TimeoutError:
                 LOGGER.warning(LOG_MESSAGES["timed_out_controller"])
 
-        reset_storage_cache()
+        reset_storage_cache(notify=True)
 
         try:
             await asyncio.wait_for(close_all_user_sessions(), timeout=3)

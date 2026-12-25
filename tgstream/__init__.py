@@ -23,7 +23,7 @@ __version__ = get_version()
 __title__ = "TG Stream"
 __author__ = "Arctix Inc."
 __license__ = "MIT"
-__copyright__ = "Copyright 2026, Arctix Inc."
+__copyright__ = f"Copyright {now.year}, Arctix Inc."
 
 from tgstream.helpers.stream_controller import StreamController
 

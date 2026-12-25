@@ -32,6 +32,16 @@ from tgstream.utils.rich_styles import (
 LOGGER = get_logger("tgstream.bootup")
 
 
+def _format_db_system() -> str:
+    mode = (getattr(Telegram, "DB_MODE", "json") or "json").strip().lower()
+    db_name = getattr(Telegram, "DB_NAME", "tgstream") or "tgstream"
+    if mode == "mongodb":
+        return f"MongoDB ({db_name})"
+    if mode == "bridge":
+        return f"Bridge / CF Worker ({db_name})"
+    return "JSON (Local)"
+
+
 def build_bootup_message():
     from tgstream import controller
 
@@ -42,6 +52,7 @@ def build_bootup_message():
         KV_ROW(UI_LABELS["helper_bot"], MENTION(ClientManager.HNAME or "Helper", ClientManager.HNAME or "")),
         KV_ROW(UI_LABELS["workers"], CODE(len(ClientManager.multi_clients))),
         KV_ROW(UI_LABELS["channels"], CODE(len(controller.playlist_managers) or len(Telegram.CHANNELS))),
+        KV_ROW(UI_LABELS["db_system"], CODE(_format_db_system())),
         KV_ROW(UI_LABELS["local_web_ui"], CODE(f"{local_base}/")),
     ]
     if network_base:

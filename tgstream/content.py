@@ -202,6 +202,9 @@ ALERT_TITLES = {
     "segment_job_error": "Segment Job Error",
     "storage_bridge_error": "Database Bridge Error",
     "storage_mongo_error": "MongoDB Storage Error",
+    "storage_error": "Database Storage Error",
+    "storage_started": "Database Storage Started",
+    "storage_stopped": "Database Storage Stopped",
     "storage_migration": "Database Migration Summary",
 }
 
@@ -330,6 +333,7 @@ UI_LABELS = {
     "active_workers": "Active Workers",
     "online_since": "Online Since",
     "admin": "Admin",
+    "db_system": "Database",
     "live_streams": "Live Streams",
     "admin_web_ui": "Admin Web UI",
     "admin_console": "Admin Console",

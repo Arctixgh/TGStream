@@ -75,7 +75,7 @@ async def _check_worker_webhook(worker_id: int, token: str) -> None:
         return
 
     if removed:
-        LOGGER.info_debug(f"[Worker {worker_id}] Configured webhook removed")
+        LOGGER.debug(f"[Worker {worker_id}] Configured webhook removed")
     else:
         LOGGER.debug(f"[Worker {worker_id}] No webhook configured")
 

@@ -343,6 +343,27 @@ class TestStorageBackends(unittest.TestCase):
         mock_alert.assert_called_once()
         self.assertEqual(mock_alert.call_args.kwargs.get("key"), "bridge_err:save_channels")
 
+    def test_storage_start_stop_and_init_error_alerts(self):
+        with (
+            patch.object(storage.Telegram, "DB_MODE", "json"),
+            patch("tgstream.helpers.storage.schedule_log_alert") as mock_alert,
+        ):
+            backend = storage.get_storage()
+            self.assertEqual(backend.mode, "json")
+            storage.reset_storage_cache(notify=True)
+
+        keys = [c.kwargs.get("key") for c in mock_alert.call_args_list]
+        self.assertEqual(keys, ["storage_start:json", "storage_stop:json"])
+
+        with (
+            patch.object(storage.Telegram, "DB_MODE", "invalid_mode"),
+            patch("tgstream.helpers.storage.schedule_log_alert") as mock_err_alert,
+        ):
+            with self.assertRaises(ValueError):
+                storage.get_storage()
+
+        self.assertEqual(mock_err_alert.call_args.kwargs.get("key"), "storage_err:start")
+
 
 if __name__ == "__main__":
     unittest.main()

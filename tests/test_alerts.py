@@ -200,12 +200,23 @@ class TestRemoteAlerts(unittest.TestCase):
 
         rich = bootup.build_bootup_message()
         self.assertTrue(rich.write())
-        # Verify Failed Workers row appears inside the Startup Summary table
+        # Verify Failed Workers and Database rows appear inside the Startup Summary table
         tables = [b for b in rich.blocks if isinstance(b, types.InputRichBlockTable)]
         self.assertEqual(len(tables), 1)
         rendered_cells = str([c.text for r in tables[0].rows for c in r])
         self.assertIn("Failed Workers", rendered_cells)
         self.assertIn("UserDeactivatedBan", rendered_cells)
+        self.assertIn("Database", rendered_cells)
+
+        with patch.object(Telegram, "DB_MODE", "mongodb"), patch.object(Telegram, "DB_NAME", "custom_db"):
+            mongo_rich = bootup.build_bootup_message()
+            mongo_tables = [b for b in mongo_rich.blocks if isinstance(b, types.InputRichBlockTable)]
+            self.assertIn("MongoDB (custom_db)", str([c.text for r in mongo_tables[0].rows for c in r]))
+
+        with patch.object(Telegram, "DB_MODE", "bridge"), patch.object(Telegram, "DB_NAME", "edge_db"):
+            bridge_rich = bootup.build_bootup_message()
+            bridge_tables = [b for b in bridge_rich.blocks if isinstance(b, types.InputRichBlockTable)]
+            self.assertIn("Bridge / CF Worker (edge_db)", str([c.text for r in bridge_tables[0].rows for c in r]))
 
         mock_send = AsyncMock()
 
