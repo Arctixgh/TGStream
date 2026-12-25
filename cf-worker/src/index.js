@@ -23,6 +23,18 @@ async function createClient(env) {
   return client;
 }
 
+function parseSyncVersion(request) {
+  const raw = request.headers.get("X-Sync-Version");
+  if (!raw) {
+    return null;
+  }
+  const num = Number(raw);
+  if (!Number.isSafeInteger(num) || num < 0) {
+    return null;
+  }
+  return num;
+}
+
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -152,7 +164,7 @@ export default {
         }
         const docs = await db
           .collection("playlists")
-          .find({}, { projection: { _id: 0 } })
+          .find({}, { projection: { _id: 0, _sync_version: 0 } })
           .toArray();
         return jsonResponse({ ok: true, data: docs });
       }
@@ -223,7 +235,7 @@ export default {
         const col = db.collection("playlists");
 
         if (request.method === "GET") {
-          const doc = await col.findOne({ _id: chatId }, { projection: { _id: 0 } });
+          const doc = await col.findOne({ _id: chatId }, { projection: { _id: 0, _sync_version: 0 } });
           return jsonResponse({ ok: true, data: doc || null });
         }
 
@@ -232,11 +244,29 @@ export default {
           if (body.error) {
             return jsonResponse({ ok: false, error: body.error }, body.status);
           }
-          await col.replaceOne({ _id: chatId }, { _id: chatId, ...body.data }, { upsert: true });
+          const syncVersion = parseSyncVersion(request);
+          if (syncVersion !== null) {
+            const existing = await col.findOne({ _id: chatId }, { projection: { _sync_version: 1 } });
+            if (existing && typeof existing._sync_version === "number" && existing._sync_version > syncVersion) {
+              return jsonResponse({ ok: true, skipped: "stale" });
+            }
+          }
+          const replacement =
+            syncVersion !== null
+              ? { _id: chatId, _sync_version: syncVersion, ...body.data }
+              : { _id: chatId, ...body.data };
+          await col.replaceOne({ _id: chatId }, replacement, { upsert: true });
           return jsonResponse({ ok: true });
         }
 
         if (request.method === "DELETE") {
+          const syncVersion = parseSyncVersion(request);
+          if (syncVersion !== null) {
+            const existing = await col.findOne({ _id: chatId }, { projection: { _sync_version: 1 } });
+            if (existing && typeof existing._sync_version === "number" && existing._sync_version > syncVersion) {
+              return jsonResponse({ ok: true, skipped: "stale" });
+            }
+          }
           await col.deleteOne({ _id: chatId });
           return jsonResponse({ ok: true });
         }
@@ -251,7 +281,7 @@ export default {
         const col = db.collection("app_state");
 
         if (request.method === "GET") {
-          const doc = await col.findOne({ _id: key }, { projection: { _id: 0 } });
+          const doc = await col.findOne({ _id: key }, { projection: { _id: 0, _sync_version: 0 } });
           return jsonResponse({ ok: true, data: doc || null });
         }
 
@@ -260,7 +290,18 @@ export default {
           if (body.error) {
             return jsonResponse({ ok: false, error: body.error }, body.status);
           }
-          await col.replaceOne({ _id: key }, { _id: key, ...body.data }, { upsert: true });
+          const syncVersion = parseSyncVersion(request);
+          if (syncVersion !== null) {
+            const existing = await col.findOne({ _id: key }, { projection: { _sync_version: 1 } });
+            if (existing && typeof existing._sync_version === "number" && existing._sync_version > syncVersion) {
+              return jsonResponse({ ok: true, skipped: "stale" });
+            }
+          }
+          const replacement =
+            syncVersion !== null
+              ? { _id: key, _sync_version: syncVersion, ...body.data }
+              : { _id: key, ...body.data };
+          await col.replaceOne({ _id: key }, replacement, { upsert: true });
           return jsonResponse({ ok: true });
         }
 

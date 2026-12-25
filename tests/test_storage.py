@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 import tempfile
 from types import ModuleType
@@ -8,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from tgstream.config import Telegram
 from tgstream.helpers import storage
+from tgstream.helpers.bridge_queue import BridgeWriteQueue
 from tgstream.helpers.playlist_manager import PlaylistManager
 from tgstream.helpers.stream_controller import StreamController
 
@@ -45,6 +47,20 @@ class TestStorageBackends(unittest.TestCase):
         self._orig_name = Telegram.DB_NAME
         self._orig_url = Telegram.DB_BRIDGE_URL
         self._orig_token = Telegram.DB_BRIDGE_TOKEN
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp_dir.cleanup)
+        _created_queues = []
+        _orig_queue_cls = BridgeWriteQueue
+
+        def _make_queue(p=None):
+            q = _orig_queue_cls(p or os.path.join(self._tmp_dir.name, "bridge_queue.db"))
+            _created_queues.append(q)
+            return q
+
+        _q_patch = patch("tgstream.helpers.storage.BridgeWriteQueue", side_effect=_make_queue)
+        _q_patch.start()
+        self.addCleanup(_q_patch.stop)
+        self.addCleanup(lambda: [q.close() for q in _created_queues])
         storage.reset_storage_cache()
 
     def tearDown(self):

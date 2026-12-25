@@ -201,6 +201,7 @@ ALERT_TITLES = {
     "web_server_bind_failed": "Web Server Bind Failed",
     "segment_job_error": "Segment Job Error",
     "storage_bridge_error": "Database Bridge Error",
+    "storage_bridge_recovered": "Database Bridge Recovered",
     "storage_mongo_error": "MongoDB Storage Error",
     "storage_error": "Database Storage Error",
     "storage_started": "Database Storage Started",

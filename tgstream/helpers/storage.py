@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from tgstream.config import Telegram
 from tgstream.content import ALERT_TITLES
 from tgstream.helpers.alerts import schedule_log_alert, send_log_alert
+from tgstream.helpers.bridge_queue import BridgeWriteQueue, QueuedOperation
 from tgstream.logger import get_logger
 
 LOGGER = get_logger("tgstream.storage")
@@ -337,7 +338,7 @@ class MongoStorage(StorageBackend):
 
 
 class BridgeStorage(StorageBackend):
-    """Persistent HTTPS JSON bridge storage backend (Cloudflare Worker -> MongoDB)."""
+    """Persistent HTTPS JSON bridge storage backend (Cloudflare Worker -> MongoDB) with SQLite offline queue."""
 
     mode = "bridge"
 
@@ -349,6 +350,9 @@ class BridgeStorage(StorageBackend):
         timeout: int = 12,
         max_retries: int = 2,
         progress_throttle_sec: float = 60.0,
+        queue_db_path: Optional[str] = None,
+        sync_interval_sec: float = 5.0,
+        enable_background_sync: bool = True,
     ) -> None:
         cleaned = (base_url or "").strip().rstrip("/")
         if not cleaned:
@@ -378,6 +382,37 @@ class BridgeStorage(StorageBackend):
         self._last_saved_playlists: Dict[int, Dict[str, Any]] = {}
         self._last_playlist_write_at: Dict[int, float] = {}
         self._last_saved_channels: Optional[Dict[str, Any]] = None
+
+        # Persistent offline queue & background sync state
+        self._queue = BridgeWriteQueue(queue_db_path)
+        self._offline = False
+        self._doc_locks_guard = threading.Lock()
+        self._doc_locks: Dict[str, threading.Lock] = {}
+        self._sync_interval_sec = max(0.05, float(sync_interval_sec))
+        self._sync_stop_event = threading.Event()
+        self._sync_wake_event = threading.Event()
+        self._sync_thread: Optional[threading.Thread] = None
+
+        if enable_background_sync:
+            if self._queue.list_pending(limit=1):
+                LOGGER.info(
+                    "Found pending bridge write(s) in offline queue on startup — resuming background sync."
+                )
+                self._sync_wake_event.set()
+            self._sync_thread = threading.Thread(
+                target=self._sync_loop,
+                name="tgstream-bridge-sync",
+                daemon=True,
+            )
+            self._sync_thread.start()
+
+    def _get_doc_lock(self, doc_key: str) -> threading.Lock:
+        with self._doc_locks_guard:
+            lock = self._doc_locks.get(doc_key)
+            if lock is None:
+                lock = threading.Lock()
+                self._doc_locks[doc_key] = lock
+            return lock
 
     def _get_connection(self) -> http.client.HTTPConnection:
         conn = getattr(self._local, "conn", None)
@@ -414,6 +449,15 @@ class BridgeStorage(StorageBackend):
                     self._conns.remove(conn)
 
     def close(self) -> None:
+        self._sync_stop_event.set()
+        self._sync_wake_event.set()
+        if (
+            self._sync_thread is not None
+            and self._sync_thread.is_alive()
+            and self._sync_thread is not threading.current_thread()
+        ):
+            self._sync_thread.join(timeout=2.0)
+        self._queue.close()
         self._local.conn = None
         with self._conns_lock:
             for conn in self._conns:
@@ -446,6 +490,7 @@ class BridgeStorage(StorageBackend):
         path: str,
         body: Optional[Dict[str, Any]] = None,
         extra_query: Optional[Dict[str, str]] = None,
+        extra_headers: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         params = {"db": self.db_name}
         if extra_query:
@@ -458,6 +503,8 @@ class BridgeStorage(StorageBackend):
             "User-Agent": "TGStream-Bridge/1.0",
             "Connection": "keep-alive",
         }
+        if extra_headers:
+            headers.update(extra_headers)
         raw_body = None
         if body is not None:
             raw_body = json.dumps(body).encode("utf-8")
@@ -549,15 +596,241 @@ class BridgeStorage(StorageBackend):
             )
             return False
 
+    def _send_op(self, op_type: str, chat_id: Optional[int], payload: Optional[Dict[str, Any]], version: int) -> None:
+        headers = {"X-Sync-Version": str(version)}
+        if op_type == "save_playlist":
+            self._request("PUT", f"/playlists/{int(chat_id)}", payload, extra_headers=headers)
+        elif op_type == "delete_playlist":
+            self._request("DELETE", f"/playlists/{int(chat_id)}", extra_headers=headers)
+        elif op_type == "save_channels":
+            self._request("PUT", "/state/channels", payload, extra_headers=headers)
+        else:
+            raise BridgeValidationError(f"Unknown queued operation type: {op_type!r}")
+
+    def _update_cache_after_write(
+        self,
+        op_type: str,
+        chat_id: Optional[int],
+        payload: Optional[Dict[str, Any]],
+    ) -> None:
+        with self._state_lock:
+            if op_type == "save_playlist" and chat_id is not None and payload is not None:
+                cid = int(chat_id)
+                self._last_saved_playlists[cid] = json.loads(json.dumps(payload))
+                self._last_playlist_write_at[cid] = time.monotonic()
+            elif op_type == "delete_playlist" and chat_id is not None:
+                cid = int(chat_id)
+                self._last_saved_playlists.pop(cid, None)
+                self._last_playlist_write_at.pop(cid, None)
+            elif op_type == "save_channels" and payload is not None:
+                self._last_saved_channels = json.loads(json.dumps(payload))
+
+    def _execute_write_with_queue(
+        self,
+        doc_key: str,
+        op_type: str,
+        *,
+        chat_id: Optional[int] = None,
+        payload: Optional[Dict[str, Any]] = None,
+        alert_op: str,
+        alert_key: str,
+        extra_alert_details: Optional[List[Tuple[str, Any]]] = None,
+    ) -> bool:
+        with self._get_doc_lock(doc_key):
+            version = self._queue.next_version(doc_key)
+
+            if self._offline:
+                self._queue.enqueue(
+                    doc_key,
+                    op_type,
+                    chat_id=chat_id,
+                    payload=payload,
+                    version=version,
+                    last_error="Bridge offline (queued)",
+                )
+                self._sync_wake_event.set()
+                return False
+
+            try:
+                self._send_op(op_type, chat_id, payload, version)
+                self._queue.mark_pending_synced_if_older(doc_key, version)
+                self._update_cache_after_write(op_type, chat_id, payload)
+                return True
+            except (BridgeAuthError, BridgeValidationError) as e:
+                op = self._queue.enqueue(
+                    doc_key,
+                    op_type,
+                    chat_id=chat_id,
+                    payload=payload,
+                    version=version,
+                    last_error=str(e),
+                )
+                self._queue.mark_attempt_failed(op.id, op.version, str(e), permanent=True)
+                LOGGER.error(f"Bridge {alert_op} permanently rejected: {e}")
+                details: List[Tuple[str, Any]] = [("Operation", alert_op)]
+                if extra_alert_details:
+                    details.extend(extra_alert_details)
+                details.append(("Error", str(e)[:300]))
+                _emit_storage_alert(
+                    ALERT_TITLES["storage_bridge_error"],
+                    details,
+                    key=alert_key,
+                )
+                return False
+            except Exception as e:
+                self._offline = True
+                self._queue.enqueue(
+                    doc_key,
+                    op_type,
+                    chat_id=chat_id,
+                    payload=payload,
+                    version=version,
+                    last_error=str(e),
+                )
+                self._sync_wake_event.set()
+                LOGGER.error(f"Bridge {alert_op} failed (queued offline): {e}")
+                details = [("Operation", alert_op), ("Queued", "yes")]
+                if extra_alert_details:
+                    details.extend(extra_alert_details)
+                details.append(("Error", str(e)[:300]))
+                _emit_storage_alert(
+                    ALERT_TITLES["storage_bridge_error"],
+                    details,
+                    key=alert_key,
+                )
+                return False
+
+    def sync_pending(self, limit: int = 50, doc_key: Optional[str] = None) -> Dict[str, int]:
+        """Synchronize pending offline queue operations to the bridge."""
+        if doc_key is not None:
+            single = self._queue.get_pending_for_doc(doc_key)
+            pending = [single] if single is not None else []
+        else:
+            pending = self._queue.list_pending(limit=limit)
+
+        summary = {"synced": 0, "failed": 0, "deferred": 0}
+        if not pending:
+            return summary
+
+        was_offline = self._offline
+        for op in pending:
+            with self._get_doc_lock(op.doc_key):
+                current = self._queue.get_pending_for_doc(op.doc_key)
+                if current is None:
+                    continue
+                try:
+                    self._send_op(current.op_type, current.chat_id, current.payload, current.version)
+                    if self._queue.mark_synced(current.id, current.version):
+                        self._update_cache_after_write(current.op_type, current.chat_id, current.payload)
+                    summary["synced"] += 1
+                except (BridgeAuthError, BridgeValidationError) as e:
+                    self._queue.mark_attempt_failed(current.id, current.version, str(e), permanent=True)
+                    summary["failed"] += 1
+                    LOGGER.error(f"Bridge sync permanently failed for {current.doc_key}: {e}")
+                    _emit_storage_alert(
+                        ALERT_TITLES["storage_bridge_error"],
+                        [
+                            ("Operation", f"sync:{current.op_type}"),
+                            ("Document", current.doc_key),
+                            ("Status", "permanently_failed"),
+                            ("Error", str(e)[:300]),
+                        ],
+                        key=f"bridge_sync_perm:{current.doc_key}",
+                    )
+                except Exception as e:
+                    self._offline = True
+                    self._queue.mark_attempt_failed(current.id, current.version, str(e), permanent=False)
+                    summary["deferred"] += 1
+                    LOGGER.warning(f"Bridge sync deferred for {current.doc_key}: {e}")
+                    _emit_storage_alert(
+                        ALERT_TITLES["storage_bridge_error"],
+                        [
+                            ("Operation", f"sync:{current.op_type}"),
+                            ("Document", current.doc_key),
+                            ("Attempts", current.attempts + 1),
+                            ("Error", str(e)[:300]),
+                        ],
+                        key="bridge_sync_err",
+                    )
+                    break
+
+        if summary["synced"] > 0 and summary["deferred"] == 0:
+            self._offline = False
+            if was_offline:
+                LOGGER.info(
+                    f"Bridge connection restored — synced {summary['synced']} pending operation(s)."
+                )
+                _emit_storage_alert(
+                    ALERT_TITLES["storage_bridge_recovered"],
+                    [("Synced", summary["synced"]), ("Failed", summary["failed"])],
+                    level="INFO",
+                    key="bridge_recovered",
+                    cooldown=60.0,
+                )
+            self._queue.prune_synced(keep_last=200)
+
+        return summary
+
+    def _sync_loop(self) -> None:
+        consecutive_failures = 0
+        while not self._sync_stop_event.is_set():
+            try:
+                res = self.sync_pending(limit=50)
+                if res["deferred"] > 0:
+                    consecutive_failures += 1
+                    wait_sec = min(60.0, self._sync_interval_sec * (2 ** min(consecutive_failures - 1, 4)))
+                else:
+                    consecutive_failures = 0
+                    has_more = bool(self._queue.list_pending(limit=1))
+                    wait_sec = 0.2 if has_more else self._sync_interval_sec
+            except Exception as e:
+                consecutive_failures += 1
+                LOGGER.warning(f"Bridge background sync loop error: {e}")
+                wait_sec = min(60.0, self._sync_interval_sec * (2 ** min(consecutive_failures - 1, 4)))
+
+            self._sync_wake_event.wait(timeout=wait_sec)
+            self._sync_wake_event.clear()
+
+    def get_queue_stats(self) -> Dict[str, int]:
+        """Return counts of pending, synced, and permanently failed operations."""
+        return self._queue.get_stats()
+
+    def list_queue_operations(
+        self, status: Optional[str] = None, limit: int = 50
+    ) -> List[QueuedOperation]:
+        """List queued bridge operations, optionally filtered by status."""
+        return self._queue.list_operations(status=status, limit=limit)
+
+    def retry_failed_operations(self, doc_key: Optional[str] = None) -> int:
+        """Re-queue permanently failed operations and wake the background sync worker."""
+        count = self._queue.retry_failed(doc_key=doc_key)
+        if count > 0:
+            self._offline = False
+            self._sync_wake_event.set()
+        return count
+
     def load_playlist(
         self, chat_id: int, save_path: Optional[str] = None
     ) -> Optional[Dict[str, Any]]:
+        cid = int(chat_id)
+        doc_key = f"playlist:{cid}"
+        pending = self._queue.get_pending_for_doc(doc_key)
+        if pending is not None and not self._offline:
+            self.sync_pending(doc_key=doc_key)
+            pending = self._queue.get_pending_for_doc(doc_key)
+
+        if pending is not None:
+            if pending.op_type == "delete_playlist":
+                return None
+            if pending.op_type == "save_playlist" and isinstance(pending.payload, dict):
+                return json.loads(json.dumps(pending.payload))
+
         try:
-            res = self._request("GET", f"/playlists/{int(chat_id)}")
+            res = self._request("GET", f"/playlists/{cid}")
             data = res.get("data")
             if isinstance(data, dict):
                 with self._state_lock:
-                    self._last_saved_playlists[int(chat_id)] = json.loads(json.dumps(data))
+                    self._last_saved_playlists[cid] = json.loads(json.dumps(data))
                 return data
             return None
         except Exception as e:
@@ -602,38 +875,42 @@ class BridgeStorage(StorageBackend):
                 ):
                     return True
 
-        try:
-            self._request("PUT", f"/playlists/{cid}", data)
-            with self._state_lock:
-                self._last_saved_playlists[cid] = json.loads(json.dumps(data))
-                self._last_playlist_write_at[cid] = time.monotonic()
-            return True
-        except Exception as e:
-            LOGGER.error(f"Bridge save_playlist({chat_id}) failed: {e}")
-            _emit_storage_alert(
-                ALERT_TITLES["storage_bridge_error"],
-                [("Operation", "save_playlist"), ("Channel", chat_id), ("Error", str(e)[:300])],
-                key="bridge_err:save_playlist",
-            )
-            return False
+        return self._execute_write_with_queue(
+            f"playlist:{cid}",
+            "save_playlist",
+            chat_id=cid,
+            payload=data,
+            alert_op="save_playlist",
+            alert_key="bridge_err:save_playlist",
+            extra_alert_details=[("Channel", cid)],
+        )
 
     def delete_playlist(
         self, chat_id: int, save_path: Optional[str] = None
     ) -> bool:
         cid = int(chat_id)
-        try:
-            self._request("DELETE", f"/playlists/{cid}")
-            with self._state_lock:
-                self._last_saved_playlists.pop(cid, None)
-                self._last_playlist_write_at.pop(cid, None)
-            return True
-        except Exception as e:
-            LOGGER.warning(f"Bridge delete_playlist({chat_id}) failed: {e}")
-            return False
+        return self._execute_write_with_queue(
+            f"playlist:{cid}",
+            "delete_playlist",
+            chat_id=cid,
+            payload=None,
+            alert_op="delete_playlist",
+            alert_key="bridge_err:delete_playlist",
+            extra_alert_details=[("Channel", cid)],
+        )
 
     def load_channels(
         self, channels_file: Optional[str] = None
     ) -> Optional[Dict[str, Any]]:
+        doc_key = "state:channels"
+        pending = self._queue.get_pending_for_doc(doc_key)
+        if pending is not None and not self._offline:
+            self.sync_pending(doc_key=doc_key)
+            pending = self._queue.get_pending_for_doc(doc_key)
+
+        if pending is not None and pending.op_type == "save_channels" and isinstance(pending.payload, dict):
+            return json.loads(json.dumps(pending.payload))
+
         try:
             res = self._request("GET", "/state/channels")
             data = res.get("data")
@@ -657,19 +934,13 @@ class BridgeStorage(StorageBackend):
         with self._state_lock:
             if self._last_saved_channels == data:
                 return True
-        try:
-            self._request("PUT", "/state/channels", data)
-            with self._state_lock:
-                self._last_saved_channels = json.loads(json.dumps(data))
-            return True
-        except Exception as e:
-            LOGGER.error(f"Bridge save_channels failed: {e}")
-            _emit_storage_alert(
-                ALERT_TITLES["storage_bridge_error"],
-                [("Operation", "save_channels"), ("Error", str(e)[:300])],
-                key="bridge_err:save_channels",
-            )
-            return False
+        return self._execute_write_with_queue(
+            "state:channels",
+            "save_channels",
+            payload=data,
+            alert_op="save_channels",
+            alert_key="bridge_err:save_channels",
+        )
 
 
 def create_storage_backend() -> StorageBackend:
