@@ -10,6 +10,7 @@ from pyrogram.handlers import MessageHandler
 from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from tgstream import StartTime, controller, handler_dict, timezone
+from tgstream.helpers.stream_controller import StreamController
 from tgstream.utils.filter_code import CustomFilters
 from tgstream.utils.pro import fmt_uptime
 from time import time
@@ -280,7 +281,7 @@ def build_status_text(
         plist  = data["playlist"]
 
         sched = data.get("schedule")
-        in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
+        in_sched_pause = StreamController._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
         icon, label  = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
         client_idx   = controller.last_client.get(cid, "—")
         track_pos    = player.get("current_index", 0) + 1
@@ -434,7 +435,7 @@ def _dashboard_bulk_targets() -> dict[str, list[int]]:
             continue
         pm = controller.playlist_managers.get(cid)
         sched = getattr(pm, "schedule", None) if pm else None
-        in_sched_pause = controller._is_in_scheduled_pause(sched, now_hm)
+        in_sched_pause = StreamController._is_in_scheduled_pause(sched, now_hm)
         running = bool(ctrl.get("running"))
         manual_paused = bool(ctrl.get("paused"))
         paused = bool(manual_paused or ctrl.get("paused_idle"))
@@ -490,7 +491,7 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
             plist  = data["playlist"]
 
             sched = data.get("schedule")
-            in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
+            in_sched_pause = StreamController._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
             icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
             track       = player.get("current_index", 0) + 1
             total       = player.get("playlist_size", 0)
@@ -706,7 +707,7 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
     plist  = data["playlist"]
 
     sched = data.get("schedule")
-    in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
+    in_sched_pause = StreamController._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
     icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
     client_idx  = controller.last_client.get(cid, "—")
     track       = player.get("current_index", 0) + 1
@@ -2146,7 +2147,7 @@ async def control_callback(client, query: CallbackQuery):
         if not _dashboard_bulk_targets()[target_type]:
             now_hm = datetime.now(timezone).strftime("%H:%M")
             has_sched_off = any(
-                controller._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm)
+                StreamController._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm)
                 for pm in controller.playlist_managers.values()
             )
             if not controller.playlist_managers:
