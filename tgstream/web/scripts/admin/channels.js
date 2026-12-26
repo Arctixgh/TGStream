@@ -532,6 +532,27 @@
     let jmSeekPreviewRequest = 0;
     let jmSeekPreviewObjectUrl = null;
 
+    document.addEventListener("click", e => {
+      if (typeof jmRangesOpen !== "undefined" && jmRangesOpen) {
+        const menu = document.getElementById("jm-ranges-menu");
+        const btn = document.getElementById("jm-page-btn");
+        if (menu && !menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
+          jmRangesOpen = false;
+          menu.hidden = true;
+          btn?.setAttribute("aria-expanded", "false");
+        }
+      }
+      if (typeof plRangesOpen !== "undefined" && plRangesOpen) {
+        const panel = document.getElementById("pl-ranges-panel");
+        const btn = document.getElementById("pl-page-btn");
+        if (panel && !panel.contains(e.target) && (!btn || !btn.contains(e.target))) {
+          plRangesOpen = false;
+          panel.classList.remove("open");
+          btn?.setAttribute("aria-expanded", "false");
+        }
+      }
+    });
+
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
         if (typeof plRangesOpen !== "undefined" && plRangesOpen) {
@@ -638,12 +659,21 @@
       const rect = anchor.getBoundingClientRect();
       const viewportWidth = Math.min(document.documentElement.clientWidth || window.innerWidth, window.innerWidth);
       const viewportHeight = window.innerHeight;
-      const width = Math.min(520, viewportWidth - 24);
+      const container = menu.closest(".modal-card, .card");
+      const bounds = container
+        ? container.getBoundingClientRect()
+        : { left: 12, right: viewportWidth - 12, width: viewportWidth - 24 };
+      const pad = 12;
+      const availWidth = Math.max(220, bounds.width - pad * 2);
+      const width = Math.min(520, availWidth, viewportWidth - 24);
       const above = Math.max(120, rect.top - 16);
       const below = Math.max(120, viewportHeight - rect.bottom - 16);
       const openBelow = below >= Math.min(260, above) || below >= above;
-      const maxH = Math.min(280, openBelow ? below : above);
-      const left = Math.max(12, Math.min(viewportWidth - width - 12, rect.left + (rect.width - width) / 2));
+      const maxH = Math.min(300, openBelow ? below : above);
+      const minLeft = Math.max(12, bounds.left + pad);
+      const maxLeft = Math.min(viewportWidth - width - 12, bounds.right - width - pad);
+      const desiredLeft = rect.left + (rect.width - width) / 2;
+      const left = Math.max(minLeft, Math.min(Math.max(minLeft, maxLeft), desiredLeft));
 
       menu.style.position = "fixed";
       menu.style.width = `${width}px`;

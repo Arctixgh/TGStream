@@ -861,23 +861,28 @@ details.breakdown summary {
   top: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 70;
-  width: min(300px, 85vw);
-  max-height: 260px;
+  z-index: 130;
+  width: min(460px, 85vw);
+  max-height: 280px;
   overflow-y: auto;
   background: var(--surface-solid);
   border: 1px solid var(--border-hi);
   border-radius: 12px;
-  padding: 6px;
+  padding: 8px;
   box-shadow: var(--shadow);
   display: none;
-  flex-direction: column;
-  gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 6px;
 }
 
 .pl-ranges-panel.open,
 .jm-ranges-menu:not([hidden]) {
-  display: flex;
+  display: grid;
+}
+
+.jm-ranges-menu .id-pick-btn {
+  min-height: 40px;
+  padding: 6px 9px;
 }
 
 .playlist-list {
@@ -1491,6 +1496,24 @@ details.breakdown summary {
   flex-direction: column;
   gap: 14px;
   box-shadow: var(--shadow);
+}
+
+#jump-modal .modal-card {
+  width: min(1160px, calc(100vw - 32px));
+  max-width: 1160px;
+  max-height: 90dvh;
+}
+
+#jump-modal #jm-picker-view {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#jump-modal .id-pick-grid {
+  flex: 1 1 auto;
+  max-height: min(62dvh, 620px);
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  align-content: start;
 }
 
 .modal-head {
