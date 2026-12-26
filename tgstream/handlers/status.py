@@ -280,7 +280,7 @@ def build_status_text(
         plist  = data["playlist"]
 
         sched = data.get("schedule")
-        in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(tz).strftime("%H:%M"))
+        in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
         icon, label  = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
         client_idx   = controller.last_client.get(cid, "—")
         track_pos    = player.get("current_index", 0) + 1
@@ -418,11 +418,8 @@ def _dashboard_page_channels(page: int = 0) -> tuple[list[int], int, int, int]:
 
 
 def _dashboard_bulk_targets() -> dict[str, list[int]]:
-    from datetime import datetime
-    from tgstream import timezone as tz
-
     channels = list(controller.playlist_managers)
-    now_hm = datetime.now(tz).strftime("%H:%M")
+    now_hm = datetime.now(timezone).strftime("%H:%M")
     targets = {
         "start": [],
         "pause": [],
@@ -493,7 +490,7 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
             plist  = data["playlist"]
 
             sched = data.get("schedule")
-            in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(tz).strftime("%H:%M"))
+            in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
             icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
             track       = player.get("current_index", 0) + 1
             total       = player.get("playlist_size", 0)
@@ -709,7 +706,7 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
     plist  = data["playlist"]
 
     sched = data.get("schedule")
-    in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(tz).strftime("%H:%M"))
+    in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
     icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
     client_idx  = controller.last_client.get(cid, "—")
     track       = player.get("current_index", 0) + 1
@@ -2147,7 +2144,7 @@ async def control_callback(client, query: CallbackQuery):
     if bulk_action:
         target_type, no_target_message = bulk_action
         if not _dashboard_bulk_targets()[target_type]:
-            now_hm = datetime.now(tz).strftime("%H:%M")
+            now_hm = datetime.now(timezone).strftime("%H:%M")
             has_sched_off = any(
                 controller._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm)
                 for pm in controller.playlist_managers.values()
