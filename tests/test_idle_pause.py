@@ -444,6 +444,10 @@ class TestIdlePause(unittest.TestCase):
         self.assertEqual(fmt_schedule({"enabled": False}, in_sched_pause=False), "Off")
         self.assertEqual(state_icon({"running": False, "paused": False}, {}, in_sched_pause=True), ("⏰", "Scheduled"))
         self.assertEqual(state_icon({"running": True, "paused": True}, {}, in_sched_pause=True), ("⏰", "Scheduled Pause"))
+        self.assertEqual(
+            state_icon({"running": True, "paused": True, "paused_idle": True}, {}, in_sched_pause=True),
+            ("⏰", "Scheduled Pause"),
+        )
 
     def test_disabling_schedule_auto_starts_skipped_and_resumes_paused(self):
         async def _run():

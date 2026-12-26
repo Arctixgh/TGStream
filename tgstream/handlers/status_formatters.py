@@ -40,12 +40,12 @@ def fmt_playback_end(ctrl: dict | None, playback: dict | None) -> tuple[str, str
     pos_str = f"{fmt_duration(elapsed)} / {fmt_duration(dur)}" if dur > 0 else f"{fmt_duration(elapsed)} played"
     if not ctrl or not ctrl.get("running"):
         return "—", "—", "—"
-    if ctrl.get("paused_idle"):
-        rem_txt = fmt_duration(rem) if rem is not None else "—"
-        return pos_str, f"💤 Sleeping ({rem_txt} left)", "Sleeping"
     if ctrl.get("paused"):
         rem_txt = fmt_duration(rem) if rem is not None else "—"
         return pos_str, f"⏸ Paused ({rem_txt} left)", "Paused"
+    if ctrl.get("paused_idle"):
+        rem_txt = fmt_duration(rem) if rem is not None else "—"
+        return pos_str, f"💤 Sleeping ({rem_txt} left)", "Sleeping"
     if rem is not None and ends_ts:
         clock = datetime.fromtimestamp(ends_ts, timezone).strftime("%I:%M:%S %p")
         short_clock = datetime.fromtimestamp(ends_ts, timezone).strftime("%I:%M %p")
@@ -165,12 +165,12 @@ def state_icon(ctrl: dict, stream: dict, in_sched_pause: bool = False) -> tuple[
         if in_sched_pause:
             return "⏰", "Scheduled"
         return "⛔", "Idle"
-    if ctrl.get("paused_idle"):
-        return "💤", "Sleeping"
     if ctrl["paused"]:
         if in_sched_pause:
             return "⏰", "Scheduled Pause"
         return "⏸", "Paused"
+    if ctrl.get("paused_idle"):
+        return "💤", "Sleeping"
     if stream.get("running"):
         return "▶️", "Live"
     return "⏳", "Buffering"
