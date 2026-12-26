@@ -260,6 +260,7 @@ async def register_bot_commands() -> None:
         types.BotCommand("jump", MAIN_COMMANDS["jump"]),
         types.BotCommand("seek", MAIN_COMMANDS["seek"]),
         types.BotCommand("seekpreview", MAIN_COMMANDS["seekpreview"]),
+        types.BotCommand("schedule", MAIN_COMMANDS["schedule"]),
         types.BotCommand("check", MAIN_COMMANDS["check"]),
     ]
 
