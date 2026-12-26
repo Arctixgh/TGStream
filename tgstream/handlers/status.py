@@ -151,6 +151,7 @@ from tgstream.handlers.status_formatters import (
     fmt_name,
     fmt_playback_end,
     fmt_schedule,
+    fmt_schedule_countdown,
     fmt_size,
     fmt_speed,
     progress_bar,
@@ -832,7 +833,14 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     btn.data_button(_mode_labels.get(_cur_mode, f"🔁 {UI_BUTTONS['mode_loop_all']}"), f"remote_mode:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
-    btn.data_button(f"⏰ {UI_BUTTONS['schedule']}", f"remote_sched:{cid}", style=ButtonStyle.PRIMARY)
+    _sched_btn_lbl = f"⏰ {UI_BUTTONS['schedule']}"
+    _pm_sched = controller.playlist_managers.get(cid)
+    _sched_obj = getattr(_pm_sched, "schedule", None) if _pm_sched else None
+    _cd_ic, _cd_txt, _ = fmt_schedule_countdown(_sched_obj)
+    if _cd_txt:
+        _sched_btn_lbl = f"⏰ {UI_BUTTONS['schedule']} ({_cd_ic} {_cd_txt})"
+    btn.data_button(_sched_btn_lbl, f"remote_sched:{cid}", style=ButtonStyle.PRIMARY)
+    btn.new_row()
     btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"💥 {UI_BUTTONS['hard_reset']}", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
     btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"remote_confirm:remove:{cid}", style=ButtonStyle.DANGER)
@@ -1279,7 +1287,7 @@ async def auto_refresh_dashboard(client, chat_id: int, msg_id: int):
 
 async def auto_update_remote(client, chat_id: int, msg_id: int, cid: int):
     key = (chat_id, msg_id)
-    if key in confirm_locks:
+    if key in confirm_locks or key in schedule_sessions:
         return
     msg = None
     try:
@@ -1437,6 +1445,7 @@ def _cleanup_message(chat_id: int, msg_id: int):
     control_dashboard_pages.pop(key, None)
     _cleanup_jump_session(key)
     _cleanup_seek_session(key)
+    _cleanup_schedule_session(key)
     _cleanup_add_channel_session(key)
     _cleanup_remove_confirm_session(key)
 
@@ -1476,6 +1485,7 @@ async def _recover_stale_control_panel(key: tuple[int, int], message) -> None:
     _cancel_message_auto_refresh(key)
     _cleanup_jump_session(key)
     _cleanup_seek_session(key)
+    _cleanup_schedule_session(key)
     _cleanup_add_channel_session(key)
     _cleanup_remove_confirm_session(key)
     _invalidate_remote_panel(key)
@@ -2177,6 +2187,7 @@ async def control_callback(client, query: CallbackQuery):
     if data == "remote_dashboard":
         _cancel_message_auto_refresh(key)
         _cleanup_seek_session(key)
+        _cleanup_schedule_session(key)
         _cleanup_add_channel_session(key)
         _invalidate_remote_panel(key)
         text, markup = _dashboard_for_key(key)
@@ -2185,6 +2196,7 @@ async def control_callback(client, query: CallbackQuery):
     if data == "remote_add_channel":
         _cancel_message_auto_refresh(key)
         _cleanup_seek_session(key)
+        _cleanup_schedule_session(key)
         _cleanup_jump_session(key)
         _cleanup_remove_confirm_session(key)
         _invalidate_remote_panel(key)
@@ -2210,6 +2222,7 @@ async def control_callback(client, query: CallbackQuery):
     if data == "remote_remove_list" or data == "remote_remove:refresh":
         _cancel_message_auto_refresh(key)
         _cleanup_seek_session(key)
+        _cleanup_schedule_session(key)
         _cleanup_add_channel_session(key)
         _cleanup_remove_confirm_session(key)
         _invalidate_remote_panel(key)
@@ -2340,6 +2353,7 @@ async def control_callback(client, query: CallbackQuery):
     # ── open channel page ───────────────────
     if data.startswith("remote_open:"):
         _cancel_message_auto_refresh(key)
+        _cleanup_schedule_session(key)
         _cleanup_add_channel_session(key)
         _cleanup_remove_confirm_session(key)
         cid  = int(data.split(":")[1])
@@ -2559,6 +2573,7 @@ async def control_callback(client, query: CallbackQuery):
 
     elif data.startswith("remote_sched:"):
         cid = int(data.split(":")[1])
+        _cancel_message_auto_refresh(key)
         _cleanup_schedule_session(key)
         rich, markup = _build_schedule_panel(cid)
         return await safe_edit(query.message, rich, reply_markup=markup)
@@ -2665,14 +2680,18 @@ def _build_schedule_panel(cid: int) -> tuple[object, object]:
     pm = controller.playlist_managers.get(cid)
     ch_name = getattr(pm, "channel_name", None) or str(cid)
     sched = dict(getattr(pm, "schedule", None) or {"enabled": False, "start_at": "", "pause_at": "", "slots": []})
-    now_hm = datetime.now(timezone).strftime("%H:%M")
+    now_dt = datetime.now(timezone)
+    now_hm = now_dt.strftime("%H:%M")
     in_pause = StreamController._is_in_scheduled_pause(sched, now_hm)
     slots = StreamController._schedule_slots(sched)
+    _, _, next_cd = fmt_schedule_countdown(sched, now_dt)
 
     rows = [
         KV_ROW(UI_LABELS["channel_id"], CODE(cid)),
         KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_pause, now_hm))),
     ]
+    if next_cd:
+        rows.append(KV_ROW("Next Timer", CODE(f"⏳ {next_cd}")))
     if slots:
         for idx, s in enumerate(slots[:8], start=1):
             st_ic = "⏸" if s.get("enabled") is False else "✅"
@@ -2714,14 +2733,17 @@ async def handle_schedule_add_prompt(client, query: CallbackQuery, cid: int):
     _cleanup_schedule_session(key)
     user_id = query.from_user.id if query.from_user else None
 
+    def _prompt_msg(remaining: int):
+        return MESSAGE(
+            H("⏰ Add Schedule Slot", size=2),
+            P(CONCAT("Send ", CODE("Start-Pause"), " in 24h format (IST), e.g. ", CODE("09:00-23:00"), " or ", CODE("18:00 22:30"), ".")),
+            FOOTER(FOOTER_CHANNEL_TIMEOUT_REMOTE.format(cid=cid, remaining=remaining)),
+        )
+
     btn = ButtonBuilder()
     btn.data_button(f"✖ {UI_BUTTONS['cancel']}", f"remote_sched:{cid}", style=ButtonStyle.DANGER)
-    prompt_rich = MESSAGE(
-        H("⏰ Add Schedule Slot", size=2),
-        P(CONCAT("Send ", CODE("Start-Pause"), " in 24h format (IST), e.g. ", CODE("09:00-23:00"), " or ", CODE("18:00 22:30"), ".")),
-        FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
-    )
-    await safe_edit(query.message, prompt_rich, reply_markup=btn.build_menu(1))
+    markup = btn.build_menu(1)
+    await safe_edit(query.message, _prompt_msg(60), reply_markup=markup)
 
     async def _on_reply(_c, msg: Message):
         parsed = _parse_schedule_slot_spec(msg.text or "")
@@ -2739,8 +2761,8 @@ async def handle_schedule_add_prompt(client, query: CallbackQuery, cid: int):
             slots.append({"enabled": True, "start_at": parsed[0], "pause_at": parsed[1]})
             controller.set_schedule(cid, True, slots=slots)
             await controller.apply_schedule_update(cid)
-        rich, markup = _build_schedule_panel(cid)
-        await safe_edit(query.message, rich, reply_markup=markup)
+        rich, panel_markup = _build_schedule_panel(cid)
+        await safe_edit(query.message, rich, reply_markup=panel_markup)
 
     grp = abs(hash((key, "sched"))) % 10000 + 200
     flt = filters.chat(query.message.chat.id) & filters.text
@@ -2750,10 +2772,18 @@ async def handle_schedule_add_prompt(client, query: CallbackQuery, cid: int):
     client.add_handler(handler, group=grp)
 
     async def _expire():
-        await asyncio.sleep(60)
-        if _cleanup_schedule_session(key):
-            rich, markup = _build_schedule_panel(cid)
-            await safe_edit(query.message, rich, reply_markup=markup)
+        try:
+            for rem in range(55, 0, -5):
+                await asyncio.sleep(5)
+                if key not in schedule_sessions:
+                    return
+                await safe_edit(query.message, _prompt_msg(rem), reply_markup=markup)
+            await asyncio.sleep(5)
+            if _cleanup_schedule_session(key):
+                rich, panel_markup = _build_schedule_panel(cid)
+                await safe_edit(query.message, rich, reply_markup=panel_markup)
+        except asyncio.CancelledError:
+            pass
 
     schedule_sessions[key] = {
         "cid": cid,

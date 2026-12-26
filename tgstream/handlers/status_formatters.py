@@ -65,6 +65,50 @@ def progress_bar(pct: float, width: int = 12) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
+def fmt_schedule_countdown(sched: dict | None, now_dt: datetime | None = None) -> tuple[str, str, str]:
+    """Return (action_icon, compact_countdown, next_detail) for the next schedule transition."""
+    if not sched or not sched.get("enabled"):
+        return "", "", ""
+    raw_slots = sched.get("slots")
+    slots = [s for s in raw_slots if isinstance(s, dict)] if isinstance(raw_slots, list) and raw_slots else []
+    if not slots and (sched.get("start_at") or sched.get("pause_at")):
+        slots = [{"enabled": True, "start_at": sched.get("start_at", ""), "pause_at": sched.get("pause_at", "")}]
+    events: list[tuple[int, str, str]] = []
+    for s in slots:
+        if s.get("enabled") is False:
+            continue
+        for key, action in (("start_at", "Start"), ("pause_at", "Pause")):
+            hhmm = str(s.get(key) or "").strip()
+            if len(hhmm) == 5 and hhmm[2] == ":":
+                try:
+                    hh, mm = int(hhmm[:2]), int(hhmm[3:])
+                    events.append((hh * 60 + mm, hhmm, action))
+                except ValueError:
+                    pass
+    if not events:
+        return "", "", ""
+    cur_dt = now_dt or datetime.now(timezone)
+    now_sec = cur_dt.hour * 3600 + cur_dt.minute * 60 + cur_dt.second
+    best_delta: int | None = None
+    best_hhmm = ""
+    best_action = ""
+    for mins, hhmm, action in events:
+        target_sec = mins * 60
+        delta = target_sec - now_sec
+        if delta <= 0:
+            delta += 86400
+        if best_delta is None or delta < best_delta:
+            best_delta = delta
+            best_hhmm = hhmm
+            best_action = action
+    assert best_delta is not None
+    h, rem = divmod(best_delta, 3600)
+    m, sec = divmod(rem, 60)
+    compact = f"{h}h {m:02d}m" if h else (f"{m}m {sec:02d}s" if m < 10 else f"{m}m")
+    icon = "▶" if best_action == "Start" else "⏸"
+    return icon, compact, f"{best_action} at {best_hhmm} (in {compact})"
+
+
 def fmt_next_schedule(sched: dict | None, now_hm: str) -> str:
     if not sched or not sched.get("enabled"):
         return "—"

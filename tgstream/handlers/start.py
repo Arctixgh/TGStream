@@ -314,6 +314,7 @@ def _build_help_main_rich(role: str = "guest"):
         KV_ROW("/jump", "Jump to msg_id (/jump [cid] <msg_id>)"),
         KV_ROW("/seek", f"Seek active stream (/seek [cid] {SEEK_FORMAT_USAGE})"),
         KV_ROW("/seekpreview", "Preview frame at seek time (/seekpreview [cid] <pos>)"),
+        KV_ROW("/schedule", "Manage channel schedule (/schedule [cid] <on|off|HH:MM-HH:MM>)"),
         KV_ROW("/check", "Check if bots & workers are in channels (/access)"),
     ]
     if role == "owner":

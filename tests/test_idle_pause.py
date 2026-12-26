@@ -508,6 +508,21 @@ class TestIdlePause(unittest.TestCase):
         self.assertIsNone(_parse_schedule_slot_spec("25:00-10:00"))
         self.assertIsNone(_parse_schedule_slot_spec("invalid"))
 
+    def test_fmt_schedule_countdown(self):
+        from datetime import datetime
+        from tgstream.handlers.status_formatters import fmt_schedule_countdown
+
+        sched = {
+            "enabled": True,
+            "slots": [{"enabled": True, "start_at": "09:00", "pause_at": "23:00"}],
+        }
+        now_dt = datetime(2026, 12, 26, 21, 15, 0)
+        ic, compact, detail = fmt_schedule_countdown(sched, now_dt)
+        self.assertEqual(ic, "⏸")
+        self.assertEqual(compact, "1h 45m")
+        self.assertIn("Pause at 23:00", detail)
+        self.assertEqual(fmt_schedule_countdown({"enabled": False}, now_dt), ("", "", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

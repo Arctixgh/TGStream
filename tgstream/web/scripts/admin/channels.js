@@ -413,8 +413,37 @@
             kvSched.dataset.state = schedState;
             const schedIsOpen = chSchedOpen.get(String(ch.cid)) === true;
             const activeSlotCount = schedSlots.filter(s => s && s.enabled !== false && (s.start_at || s.pause_at)).length;
+            let schedCountdown = "";
+            if (sched.enabled && activeSlotCount > 0) {
+              const nowD = new Date();
+              const nowSec = nowD.getHours() * 3600 + nowD.getMinutes() * 60 + nowD.getSeconds();
+              let bestDelta = null;
+              let bestAct = "";
+              for (const s of schedSlots) {
+                if (!s || s.enabled === false) continue;
+                for (const [k, act] of [["start_at", "▶"], ["pause_at", "⏸"]]) {
+                  const v = String(s[k] || "").trim();
+                  if (/^\d{2}:\d{2}$/.test(v)) {
+                    const [hh, mm] = v.split(":").map(Number);
+                    let d = hh * 3600 + mm * 60 - nowSec;
+                    if (d <= 0) d += 86400;
+                    if (bestDelta === null || d < bestDelta) {
+                      bestDelta = d;
+                      bestAct = act;
+                    }
+                  }
+                }
+              }
+              if (bestDelta !== null) {
+                const h = Math.floor(bestDelta / 3600);
+                const m = Math.floor((bestDelta % 3600) / 60);
+                const s = bestDelta % 60;
+                const txt = h ? `${h}h ${String(m).padStart(2, "0")}m` : (m < 10 ? `${m}m ${String(s).padStart(2, "0")}s` : `${m}m`);
+                schedCountdown = ` • ${bestAct} ${txt}`;
+              }
+            }
             const schedTag = sched.enabled
-              ? `${activeSlotCount} slot${activeSlotCount === 1 ? "" : "s"} • ${(ch.controller && ch.controller.in_scheduled_pause) ? "Off-hours" : "Active"}`
+              ? `${activeSlotCount} slot${activeSlotCount === 1 ? "" : "s"} • ${(ch.controller && ch.controller.in_scheduled_pause) ? "Off-hours" : "Active"}${schedCountdown}`
               : "Off";
             const slotRowsHtml = schedSlots.map((slot) => `
               <div class="ch-sched-slot has-remove" data-sched-row="1">
