@@ -797,6 +797,14 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     btn.new_row()
     btn.data_button(f"🎯 {UI_BUTTONS['jump_to']}", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"🖼 {UI_BUTTONS['seek_preview']}", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
+    _mode_labels = {
+        "loop-all": f"🔁 {UI_BUTTONS['mode_loop_all']}",
+        "shuffle": f"🔀 {UI_BUTTONS['mode_shuffle']}",
+        "loop-one": f"🔂 {UI_BUTTONS['mode_loop_one']}",
+        "stop-after-current": f"⏹ {UI_BUTTONS['mode_stop_after']}",
+    }
+    _cur_mode = (ctrl or {}).get("playback_mode") or (controller.status(cid) or {}).get("playback_mode") or "loop-all"
+    btn.data_button(_mode_labels.get(_cur_mode, f"🔁 {UI_BUTTONS['mode_loop_all']}"), f"remote_mode:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
     btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
@@ -1702,9 +1710,13 @@ async def streams_cmd(_, message: Message):
     sender = getattr(message, "from_user", None) or getattr(message, "sender_chat", None)
     is_owner = CustomFilters.is_owner(sender.id if sender else None)
 
-    dash_rows = [KV_ROW("🏠 Local Web UI", CODE(f"{local_base}/"))]
+    dash_rows = [
+        KV_ROW("🏠 Local Web UI", CODE(f"{local_base}/")),
+        KV_ROW("📺 Local M3U", CODE(f"{local_base}/playlist.m3u")),
+    ]
     if network_base:
         dash_rows.append(KV_ROW("🌐 Network (LAN)", URL(f"{network_base}/", f"{network_base}/")))
+        dash_rows.append(KV_ROW("📺 IPTV M3U", URL(f"{network_base}/playlist.m3u", f"{network_base}/playlist.m3u")))
         if is_owner:
             dash_rows.append(KV_ROW("🔐 Admin Console", URL(f"{network_base}/admin", f"{network_base}/admin")))
     elif is_owner:
@@ -2351,6 +2363,13 @@ async def control_callback(client, query: CallbackQuery):
     elif data.startswith("remote_skip:"):
         cid = int(data.split(":")[1])
         controller.skip(cid)
+
+    elif data.startswith("remote_mode:"):
+        cid = int(data.split(":")[1])
+        order = ("loop-all", "shuffle", "loop-one", "stop-after-current")
+        cur_m = (controller.status(cid) or {}).get("playback_mode") or "loop-all"
+        nxt_m = order[(order.index(cur_m) + 1) % len(order)] if cur_m in order else "shuffle"
+        controller.set_playback_mode(cid, nxt_m)
 
     elif data.startswith("remote_seek:"):
         _, raw_cid, raw_delta = data.split(":")

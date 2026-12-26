@@ -789,3 +789,62 @@ video {
     padding: 0;
   }
 }
+
+/* ── Coming Up Next Mini-EPG Strip ── */
+.player-epg {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.player-epg[hidden] { display: none; }
+.player-epg-label {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.player-epg-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 7px;
+}
+.player-epg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 0;
+  font-size: 0.76rem;
+}
+.player-epg-eta {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--emerald);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+.player-epg-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 600;
+}
+.player-epg-dur {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+}

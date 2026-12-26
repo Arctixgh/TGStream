@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import threading
+from time import time
 from traceback import format_exc
 from typing import AsyncGenerator, Dict, List, Optional
 from pyrogram.errors import FloodWait, MessageIdInvalid
@@ -37,6 +38,9 @@ class PlaylistManager:
 
         self.playlist: List[int] = []
         self.latest_id: int = 0
+        self.playback_mode: str = "loop-all"
+        self.audio_lang: str = ""
+        self.failed_tracks: Dict[int, Dict] = {}
 
         self.running = False
         self._task: Optional[asyncio.Task] = None
@@ -170,7 +174,68 @@ class PlaylistManager:
         if get_storage().delete_playlist(self.chat_id, save_path=self.save_path):
             LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist cleared", chat_id=self.chat_id)
 
+    VALID_PLAYBACK_MODES = ("loop-all", "shuffle", "loop-one", "stop-after-current")
+
+    def set_playback_mode(self, mode: str, save_now: bool = True) -> str:
+        norm = str(mode or "loop-all").strip().lower()
+        if norm not in self.VALID_PLAYBACK_MODES:
+            norm = "loop-all"
+        self.playback_mode = norm
+        if save_now:
+            self.save()
+        return self.playback_mode
+
+    def set_audio_lang(self, lang: str, save_now: bool = True) -> str:
+        norm = str(lang or "").strip().lower()
+        self.audio_lang = norm
+        if save_now:
+            self.save()
+        return self.audio_lang
+
+    def record_failed_track(self, message_id: int, reason: str, file_name: str = "") -> None:
+        try:
+            mid = int(message_id)
+        except (TypeError, ValueError):
+            return
+        prev = self.failed_tracks.get(mid) or {}
+        count = int(prev.get("count", 0)) + 1
+        self.failed_tracks[mid] = {
+            "msg_id": mid,
+            "reason": str(reason or "Playback error")[:200],
+            "file_name": str(file_name or prev.get("file_name") or ""),
+            "failed_at": int(time()),
+            "count": count,
+        }
+
+    def clear_failed_track(self, message_id: int, save_now: bool = True) -> bool:
+        try:
+            mid = int(message_id)
+        except (TypeError, ValueError):
+            return False
+        if mid in self.failed_tracks:
+            self.failed_tracks.pop(mid, None)
+            if save_now:
+                self.save()
+            return True
+        return False
+
+    def clear_all_failed_tracks(self, save_now: bool = True) -> int:
+        cnt = len(self.failed_tracks)
+        if cnt:
+            self.failed_tracks.clear()
+            if save_now:
+                self.save()
+        return cnt
+
+    def get_failed_tracks(self) -> List[Dict]:
+        return sorted(
+            self.failed_tracks.values(),
+            key=lambda x: int(x.get("failed_at", 0)),
+            reverse=True,
+        )
+
     def remove_id(self, message_id: int) -> bool:
+        self.failed_tracks.pop(message_id, None)
         if message_id in self.playlist:
             idx = self.playlist.index(message_id)
             self.playlist.pop(idx)
@@ -588,10 +653,14 @@ class PlaylistManager:
                 "channel_name": self.channel_name,
                 "latest_id": self.latest_id,
                 "playlist": self.playlist,
+                "playback_mode": self.playback_mode,
+                "audio_lang": self.audio_lang,
+                "failed_tracks": {str(k): v for k, v in self.failed_tracks.items()},
                 "player": {
                     "current_index": self.current_index,
                     "current_id": current_id,
                     "elapsed_sec": round(max(0.0, float(getattr(self, "saved_elapsed_sec", 0.0) or 0.0)), 1),
+                    "mode": self.playback_mode,
                 },
             }
             if get_storage().save_playlist(self.chat_id, data, save_path=self.save_path):
@@ -613,6 +682,20 @@ class PlaylistManager:
             self.latest_id = data.get("latest_id", 0)
             self.channel_name = data.get("channel_name", self.channel_name)
             player_data = data.get("player", {}) or {}
+            raw_mode = str(data.get("playback_mode") or player_data.get("mode") or "loop-all").strip().lower()
+            self.playback_mode = raw_mode if raw_mode in self.VALID_PLAYBACK_MODES else "loop-all"
+            self.audio_lang = str(data.get("audio_lang") or "").strip().lower()
+            raw_failed = data.get("failed_tracks") or {}
+            loaded_failed: Dict[int, Dict] = {}
+            if isinstance(raw_failed, dict):
+                for k, v in raw_failed.items():
+                    try:
+                        mid = int(k)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(v, dict):
+                        loaded_failed[mid] = dict(v, msg_id=mid)
+            self.failed_tracks = loaded_failed
             saved_id = player_data.get("current_id")
             if saved_id is not None and saved_id in self.playlist:
                 self.current_index = self.playlist.index(saved_id)

@@ -1,3 +1,51 @@
+    function renderWorkerMetrics(history, sys) {
+      const speedEl = document.getElementById("metric-speed");
+      const floodEl = document.getElementById("metric-flood");
+      const ffEl = document.getElementById("metric-ffmpeg");
+      const chartBox = document.getElementById("worker-metrics-chart");
+      const pts = Array.isArray(history) ? history : [];
+      const latest = pts.length ? pts[pts.length - 1] : null;
+
+      if (speedEl) speedEl.textContent = latest && latest.speed_bps ? `${fmtBytes(latest.speed_bps)}/s` : "0 B/s";
+      if (floodEl) floodEl.textContent = String((sys && sys.flood_waits) ?? (latest && latest.flood_waits) ?? 0);
+      if (ffEl) ffEl.textContent = String((sys && sys.ffmpeg_restarts) ?? (latest && latest.ffmpeg_restarts) ?? 0);
+      if (!chartBox) return;
+
+      if (pts.length < 2) {
+        chartBox.innerHTML = '<div class="ch-sub" style="padding:14px 0">Collecting live telemetry samples…</div>';
+        return;
+      }
+
+      const W = 640, H = 110, pad = 10;
+      const maxSpeed = Math.max(1024, ...pts.map(p => Number(p.speed_bps) || 0));
+      const maxLoad = Math.max(1, ...pts.map(p => Number(p.total_load) || 0));
+      const xStep = (W - pad * 2) / Math.max(1, pts.length - 1);
+
+      const speedCoords = pts.map((p, i) => {
+        const x = (pad + i * xStep).toFixed(1);
+        const y = (H - pad - ((Number(p.speed_bps) || 0) / maxSpeed) * (H - pad * 2)).toFixed(1);
+        return `${x},${y}`;
+      });
+      const loadCoords = pts.map((p, i) => {
+        const x = (pad + i * xStep).toFixed(1);
+        const y = (H - pad - ((Number(p.total_load) || 0) / maxLoad) * (H - pad * 2)).toFixed(1);
+        return `${x},${y}`;
+      });
+      const areaPath = `M ${pad},${H - pad} L ${speedCoords.join(" L ")} L ${(pad + (pts.length - 1) * xStep).toFixed(1)},${H - pad} Z`;
+
+      chartBox.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="worker-spark-svg" role="img" aria-label="Download speed and active jobs chart">
+          <path d="${areaPath}" fill="var(--accent-soft)" />
+          <polyline fill="none" stroke="var(--emerald)" stroke-width="2.2" stroke-linejoin="round" points="${speedCoords.join(" ")}" />
+          <polyline fill="none" stroke="var(--cyan)" stroke-width="1.8" stroke-dasharray="4 3" stroke-linejoin="round" points="${loadCoords.join(" ")}" />
+        </svg>
+        <div class="worker-metrics-legend">
+          <span><i style="background:var(--emerald)"></i> Speed (peak ${fmtBytes(maxSpeed)}/s)</span>
+          <span><i style="background:var(--cyan)"></i> Active Load (peak ${maxLoad})</span>
+        </div>
+      `;
+    }
+
     function renderWorkers(workers) {
       const grid = document.getElementById("workers-grid");
       const busyCount = workers.filter(worker => worker.status === "busy").length;

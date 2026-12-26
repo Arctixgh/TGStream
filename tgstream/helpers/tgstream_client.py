@@ -33,6 +33,8 @@ LOGGER = get_logger("tgstream.client")
 
 
 class FloodController:
+    total_flood_waits: int = 0
+
     def __init__(self):
         self.locked_until = 0.0
 
@@ -44,6 +46,7 @@ class FloodController:
             await sleep(wait_time)
 
     def set_lock(self, wait_seconds: float):
+        FloodController.total_flood_waits += 1
         unlock_time = time() + max(0.0, float(wait_seconds))
         self.locked_until = max(self.locked_until, unlock_time)
 

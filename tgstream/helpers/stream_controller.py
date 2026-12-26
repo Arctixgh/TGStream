@@ -618,6 +618,36 @@ class StreamController:
         )
         return target
 
+    def set_playback_mode(self, cid: int, mode: str) -> str:
+        player = self.playlist_players.get(cid)
+        if not player:
+            return "loop-all"
+        new_mode = player.set_mode(mode)
+        LOGGER.info(f"[{format_channel_label(cid)}] Playback mode set to {new_mode}")
+        schedule_log_alert(
+            ALERT_TITLES["playback_mode_changed"],
+            [("Channel", cid), ("Mode", new_mode)],
+            level="INFO",
+            key=f"mode_chg:{cid}",
+            cooldown=5.0,
+        )
+        return new_mode
+
+    def set_audio_lang(self, cid: int, lang: str) -> str:
+        pm = self.playlist_managers.get(cid)
+        if not pm:
+            return ""
+        new_lang = pm.set_audio_lang(lang)
+        LOGGER.info(f"[{format_channel_label(cid)}] Preferred audio set to {new_lang or 'multi-audio'}")
+        schedule_log_alert(
+            ALERT_TITLES["audio_preference_changed"],
+            [("Channel", cid), ("Audio", new_lang or "multi-audio")],
+            level="INFO",
+            key=f"audio_chg:{cid}",
+            cooldown=5.0,
+        )
+        return new_lang
+
     def status(self, cid: int):
         ctrl = self.states.get(cid)
         player = self.playlist_players[cid]
@@ -678,6 +708,26 @@ class StreamController:
             else None
         )
 
+        pm = self.playlist_managers[cid]
+        upcoming_ids = player.peek_upcoming(4) if hasattr(player, "peek_upcoming") else []
+        upcoming = []
+        running_eta = ends_at_ts
+        for uid in upcoming_ids:
+            fname = self._known_file_name(cid, uid)
+            u_dur = 0.0
+            if prebuffer and str(prebuffer.msg_id) == str(uid):
+                u_dur = float(getattr(prebuffer, "duration", 0.0) or 0.0)
+            upcoming.append({
+                "msg_id": uid,
+                "file_name": fname or f"Msg {uid}",
+                "duration_sec": round(u_dur, 1) if u_dur > 0 else None,
+                "est_start_ts": running_eta,
+            })
+            if running_eta is not None and u_dur > 0:
+                running_eta = int(running_eta + u_dur)
+            else:
+                running_eta = None
+
         return {
             "controller": ctrl,
             "stream": stream,
@@ -688,8 +738,16 @@ class StreamController:
                 "remaining_sec": round(remaining_sec, 1) if remaining_sec is not None else None,
                 "ends_at_ts": ends_at_ts,
             },
-            "playlist": self.playlist_managers[cid].status(),
+            "playlist": pm.status(),
             "player": player.status(),
+            "playback_mode": player.mode if hasattr(player, "mode") else "loop-all",
+            "audio_lang": getattr(pm, "audio_lang", "") or "",
+            "failed_count": len(getattr(pm, "failed_tracks", {}) or {}),
+            "upcoming": upcoming,
+            "media_streams": {
+                "video": dict(getattr(current_job, "video_info", {}) or {}),
+                "audio": list(getattr(current_job, "audio_streams", []) or []),
+            } if current_job else {"video": {}, "audio": []},
         }
 
     async def start_hls(self, cid: int):
@@ -742,12 +800,15 @@ class StreamController:
         previous_worker = self.last_client.get(cid)
         client_index, client = self._get_next_client(cid)
         # Worker Switched alert intentionally disabled.
+        pm = self.playlist_managers.get(cid)
+        audio_lang = getattr(pm, "audio_lang", "") if pm else ""
         job = VideoSegmentJob(
             cid=cid,
             msg_id=msg_id,
             client=client,
             client_index=client_index,
             start_offset_sec=max(0.0, float(seek_sec or 0.0)),
+            audio_lang=audio_lang,
         )
         try:
             await job.prepare()
@@ -779,9 +840,20 @@ class StreamController:
         first_video_of_session = True
         consecutive_failures = 0
 
-        def _record_failure(failed_msg_id: int) -> None:
+        def _record_failure(failed_msg_id: int, reason: str = "Playback error") -> None:
             nonlocal consecutive_failures
             consecutive_failures += 1
+            pm = self.playlist_managers.get(cid)
+            if pm and hasattr(pm, "record_failed_track") and failed_msg_id in pm.playlist:
+                pm.record_failed_track(
+                    failed_msg_id,
+                    reason=reason,
+                    file_name=self._known_file_name(cid, failed_msg_id),
+                )
+                try:
+                    pm.save()
+                except Exception:
+                    pass
             if consecutive_failures >= 3:
                 schedule_log_alert(
                     ALERT_TITLES["consecutive_failures"],
@@ -890,7 +962,7 @@ class StreamController:
                                 )
                         if not removed:
                             player.next()
-                        _record_failure(msg_id)
+                        _record_failure(msg_id, reason=str(e))
                         await asyncio.sleep(1.0)
                         continue
                 else:
@@ -1059,7 +1131,11 @@ class StreamController:
                     await current_job.stop()
 
                 if had_error:
-                    _record_failure(msg_id)
+                    _record_failure(msg_id, reason="Stream error during playback")
+                elif not skipped:
+                    pm = self.playlist_managers.get(cid)
+                    if pm and hasattr(pm, "clear_failed_track"):
+                        pm.clear_failed_track(msg_id, save_now=False)
 
                 if skipped:
                     LOGGER.info(f"[{format_channel_label(cid)}] ⏭ {LOG_MESSAGES['video_interrupted']}")
@@ -1072,6 +1148,21 @@ class StreamController:
 
                 if self.manual_jump[cid]:
                     self.manual_jump[cid] = False
+                elif getattr(player, "mode", "loop-all") == "stop-after-current" and not skipped:
+                    player.set_mode("loop-all")
+                    player.next()
+                    self.states[cid]["running"] = False
+                    self.states[cid]["paused"] = False
+                    self._persist_playback_position(cid, elapsed_sec=0.0)
+                    LOGGER.info(f"[{format_channel_label(cid)}] ⏹ {LOG_MESSAGES['stopped_after_current']}")
+                    schedule_log_alert(
+                        ALERT_TITLES["stream_stopped_after_current"],
+                        [("Channel", cid), ("Msg ID", msg_id)],
+                        level="INFO",
+                        key=f"stop_after:{cid}",
+                        cooldown=10.0,
+                    )
+                    break
                 else:
                     player.next()
                     self._persist_playback_position(cid, elapsed_sec=0.0)
@@ -1088,6 +1179,7 @@ class StreamController:
                 cooldown=60.0,
             )
         finally:
+            self.runners.pop(cid, None)
             await _cancel_prebuffer_task()
             await self._cleanup_jobs(cid)
             await hls.stop()

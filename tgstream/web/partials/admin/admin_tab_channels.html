@@ -17,6 +17,7 @@
       <input id="ch-search" type="search" placeholder="Filter channels, ID, msg ID, or file..." aria-label="Filter channels" oninput="filterChannelsGrid()" />
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button type="button" onclick="copyText(`${window.location.origin}/playlist.m3u`, 'IPTV M3U URL')" title="Copy IPTV M3U Playlist URL for VLC / TiviMate / Kodi">📺 Copy M3U</button>
       <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags" hidden>🛡 Seek Confirm: ON</button>
       <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
         <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)">▶ Start All</button>

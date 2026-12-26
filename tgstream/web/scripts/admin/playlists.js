@@ -247,6 +247,50 @@
         <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'clear', true)">🧹 Clear All</button>
         <button type="button" onclick="openJumpBrowser(${ch.cid})">🗂 Full Browser</button>
       `;
+
+      const failedCard = document.getElementById("pl-failed-card");
+      const failedBadge = document.getElementById("pl-failed-badge");
+      const failedList = document.getElementById("pl-failed-list");
+      const failedTracks = Array.isArray(ch.failed_tracks) ? ch.failed_tracks : [];
+      if (failedCard && failedBadge && failedList) {
+        failedCard.hidden = failedTracks.length === 0;
+        failedBadge.textContent = String(failedTracks.length);
+        failedList.innerHTML = failedTracks.map(ft => `
+          <div class="pl-item">
+            <div style="min-width:0;flex:1 1 220px">
+              <div style="font-weight:700;font-size:0.82rem">Msg #${esc(ft.msg_id)} ${ft.file_name ? `· ${esc(ft.file_name)}` : ""} <span class="badge paused">${esc(ft.count || 1)}×</span></div>
+              <div class="ch-sub" style="white-space:normal">${esc(ft.reason || "Playback error")}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn-sm" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, false)">Dismiss</button>
+              <button type="button" class="btn-sm btn-danger" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, true)">Remove from Playlist</button>
+            </div>
+          </div>
+        `).join("");
+      }
+    }
+
+    async function dismissFailedTrack(cid, msgId, removePlaylist) {
+      if (removePlaylist && !confirm(`Remove Msg #${msgId} from the local playlist? (Your Telegram channel will NOT be modified.)`)) {
+        return;
+      }
+      try {
+        const q = removePlaylist ? "?remove_playlist=true" : "";
+        const data = await api(`/api/v1/admin/channel/${cid}/failed/${msgId}${q}`, { method: "DELETE" });
+        if (data.overview) applyOverview(data.overview);
+        if (removePlaylist) loadPlaylistItems(plOffset, true);
+        showToast(removePlaylist ? `🗑 Removed Msg #${msgId} from playlist` : `✅ Dismissed Msg #${msgId}`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function clearAllFailedTracks() {
+      const cid = document.getElementById("pl-cid")?.value;
+      if (!cid) return;
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/failed`, { method: "DELETE" });
+        if (data.overview) applyOverview(data.overview);
+        showToast("✅ Cleared quarantine list");
+      } catch (e) { showToast("❌ " + e.message); }
     }
 
     async function playlistAction(cid, action, needConfirm = false) {

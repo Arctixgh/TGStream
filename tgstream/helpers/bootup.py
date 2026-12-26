@@ -59,8 +59,10 @@ def build_bootup_message():
     ]
     if network_base:
         rows.append(KV_ROW(UI_LABELS["network_web_ui"], URL(f"{network_base}/", f"{network_base}/")))
+        rows.append(KV_ROW("IPTV M3U", URL(f"{network_base}/playlist.m3u", f"{network_base}/playlist.m3u")))
         rows.append(KV_ROW(UI_LABELS["admin_console"], URL(f"{network_base}/admin", f"{network_base}/admin")))
     else:
+        rows.append(KV_ROW("IPTV M3U", CODE(f"{local_base}/playlist.m3u")))
         rows.append(KV_ROW(UI_LABELS["admin_console"], CODE(f"{local_base}/admin")))
     if Telegram.OWNER_ID:
         rows.append(KV_ROW(UI_LABELS["admin"], TEXT_MENTION(f"👤 {Telegram.OWNER_ID}", Telegram.OWNER_ID)))
@@ -94,6 +96,7 @@ def build_bootup_buttons():
     if network_base:
         builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
         builder.url_button("📡 Live Streams", f"{network_base}/")
+        builder.url_button("📺 IPTV M3U", f"{network_base}/playlist.m3u")
     if Telegram.OWNER_ID:
         builder.user_button("👤 Admin", Telegram.OWNER_ID)
     return builder.build_menu(b_cols=2) if (network_base or Telegram.OWNER_ID) else None

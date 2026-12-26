@@ -58,6 +58,17 @@
       <div id="pl-actions" class="pl-actions-row"></div>
     </article>
 
+    <article id="pl-failed-card" class="card pl-failed-card" hidden>
+      <div class="pl-hero-head">
+        <div>
+          <div class="ch-title" style="font-size:0.95rem">⚠ Failed / Skipped Tracks <span id="pl-failed-badge" class="badge paused">0</span></div>
+          <div class="ch-sub">Tracks that failed playback. Removing here only updates the local playlist (never deletes from your Telegram channel).</div>
+        </div>
+        <button type="button" class="btn-sm" onclick="clearAllFailedTracks()">🧹 Dismiss All</button>
+      </div>
+      <div id="pl-failed-list" class="playlist-list"></div>
+    </article>
+
     <details class="card pl-track-queue" open>
       <summary class="pl-track-header">
         <div>

@@ -1,5 +1,5 @@
 (() => {
-  const { esc, fmtBytes, fmtEndsText, selectAllInput } = window.TgUI;
+  const { esc, fmtBytes, fmtDuration, fmtEndsText, selectAllInput } = window.TgUI;
   let hlsInstance = null;
   let lastChannels = [];
   let networkBase = "";
@@ -68,14 +68,45 @@
 
   function updateActivePlayerEnds() {
     const el = document.getElementById("player-ends");
+    const epgBox = document.getElementById("player-epg");
+    const epgList = document.getElementById("player-epg-list");
     if (!el || activePlayerCid == null) return;
     const ch = lastChannels.find((c) => String(c.cid) === String(activePlayerCid));
     if (!ch) {
       el.textContent = "";
+      if (epgBox) epgBox.hidden = true;
       return;
     }
     const info = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle");
     el.textContent = info.full !== "—" ? "🏁 " + info.full : "";
+
+    if (epgBox && epgList) {
+      const upcoming = Array.isArray(ch.upcoming) ? ch.upcoming : [];
+      if (!upcoming.length) {
+        epgBox.hidden = true;
+        epgList.innerHTML = "";
+      } else {
+        epgBox.hidden = false;
+        epgList.innerHTML = upcoming.slice(0, 4).map((u, idx) => {
+          const eta = u.est_start_ts
+            ? new Date(Number(u.est_start_ts) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+            : (idx === 0 ? "Next" : `+${idx + 1}`);
+          const dur = u.duration_sec ? fmtDuration(u.duration_sec) : "";
+          return `
+            <div class="player-epg-item">
+              <span class="player-epg-eta">${esc(eta)}</span>
+              <span class="player-epg-name" title="${esc(u.file_name || "")}">${esc(u.file_name || `Msg ${u.msg_id}`)}</span>
+              ${dur ? `<span class="player-epg-dur">${esc(dur)}</span>` : ""}
+            </div>
+          `;
+        }).join("");
+      }
+    }
+  }
+
+  function copyM3uPlaylist(btn) {
+    const url = `${networkBase || window.location.origin}/playlist.m3u`;
+    copyText(url, btn);
   }
 
   function syncPlayUrlParam(cid) {
@@ -249,6 +280,8 @@
     if (pipBtn) pipBtn.style.display = "none";
     const endsEl = document.getElementById("player-ends");
     if (endsEl) endsEl.textContent = "";
+    const epgBox = document.getElementById("player-epg");
+    if (epgBox) epgBox.hidden = true;
     panel.classList.remove("active");
     if (workspace) workspace.classList.remove("is-watching");
     renderGrid();
@@ -460,6 +493,7 @@
     copyLanHome,
     copyUrl,
     copyActivePlayerUrl,
+    copyM3uPlaylist,
     changeAudioTrack,
     snapToLive,
     togglePiP,

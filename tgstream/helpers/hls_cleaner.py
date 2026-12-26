@@ -48,7 +48,21 @@ _BENIGN_FFMPEG_WARNINGS = (
 )
 
 
+_LANG_ALIASES = {
+    "eng": ("eng", "en", "english"),
+    "hin": ("hin", "hi", "hindi"),
+    "jpn": ("jpn", "ja", "jp", "japanese"),
+    "tam": ("tam", "ta", "tamil"),
+    "tel": ("tel", "te", "telugu"),
+    "kor": ("kor", "ko", "korean"),
+    "spa": ("spa", "es", "spanish"),
+    "fre": ("fre", "fra", "fr", "french"),
+    "ger": ("ger", "deu", "de", "german"),
+}
+
+
 class VideoSegmentJob:
+    total_ffmpeg_restarts: int = 0
     """
     Streams one Telegram video through an internal seekable HTTP range source
     into FFmpeg's HLS segmenter, producing bounded pre-buffered .ts segments.
@@ -64,6 +78,7 @@ class VideoSegmentJob:
         hls_time: int = 2,
         max_buffered_segments: int = 8,
         start_offset_sec: float = 0.0,
+        audio_lang: str = "",
     ):
         self.cid = cid
         self.msg_id = msg_id
@@ -72,6 +87,9 @@ class VideoSegmentJob:
         self.hls_time = hls_time
         self.max_buffered_segments = max_buffered_segments
         self.start_offset_sec: float = max(0.0, float(start_offset_sec or 0.0))
+        self.audio_lang: str = str(audio_lang or "").strip().lower()
+        self.audio_streams: list[dict] = []
+        self.video_info: dict = {}
 
         self.job_id = f"{abs(cid)}_{msg_id}_{uuid.uuid4().hex[:8]}"
         self.staging_dir = os.path.join(output_root, str(cid), "_staging", self.job_id)
@@ -221,14 +239,13 @@ class VideoSegmentJob:
         return item
 
     async def _probe_media(self, input_url: str) -> tuple[str, str, float]:
-        """Probe video codec, pixel format, and container duration via ffprobe."""
+        """Probe video/audio stream metadata and container duration via ffprobe."""
         cmd = [
             "ffprobe",
             "-v", "error",
             "-analyzeduration", "5000000",
             "-probesize", "5000000",
-            "-select_streams", "v:0",
-            "-show_entries", "format=duration:stream=codec_name,pix_fmt,width,height,duration",
+            "-show_entries", "format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height,duration,channels:stream_tags=language,title",
             "-of", "json",
             input_url,
         ]
@@ -284,7 +301,25 @@ class VideoSegmentJob:
             return "", "", 0.0
 
         streams = data.get("streams") or []
-        stream0 = streams[0] if streams else {}
+        v_streams = [s for s in streams if str(s.get("codec_type") or "").lower() == "video"]
+        a_streams = [s for s in streams if str(s.get("codec_type") or "").lower() == "audio"]
+        stream0 = v_streams[0] if v_streams else (streams[0] if streams else {})
+
+        parsed_audio: list[dict] = []
+        for a_idx, ast in enumerate(a_streams):
+            tags = ast.get("tags") or {}
+            lang = str(tags.get("language") or tags.get("LANGUAGE") or "").strip().lower()
+            title = str(tags.get("title") or tags.get("TITLE") or "").strip()
+            parsed_audio.append({
+                "audio_idx": a_idx,
+                "stream_index": ast.get("index"),
+                "codec": str(ast.get("codec_name") or "").strip().lower(),
+                "channels": int(ast.get("channels") or 0),
+                "language": lang,
+                "title": title,
+            })
+        self.audio_streams = parsed_audio
+
         codec = str(stream0.get("codec_name") or "").strip().lower()
         pix_fmt = str(stream0.get("pix_fmt") or "").strip().lower()
         fmt = data.get("format") or {}
@@ -300,6 +335,13 @@ class VideoSegmentJob:
             height = int(stream0.get("height") or 0)
         except (TypeError, ValueError):
             height = 0
+        self.video_info = {
+            "codec": codec,
+            "pix_fmt": pix_fmt,
+            "width": width,
+            "height": height,
+            "duration": max(0.0, duration),
+        }
         if duration <= 0:
             LOGGER.warning(
                 f"[{format_channel_label(self.cid)}] FFprobe found no duration for msg_id={self.msg_id}"
@@ -318,9 +360,6 @@ class VideoSegmentJob:
     async def _needs_video_transcode(self, input_url: str) -> bool:
         """Return True when video codec/pixel format needs H.264 8-bit transcoding for browsers."""
         mode = Telegram.HLS_VIDEO_MODE
-        if mode != "auto" and self.duration > 0:
-            return mode == "h264"
-
         codec, pix_fmt, probed_dur = await self._probe_media(input_url)
         if self.duration <= 0 and probed_dur <= 0:
             cache_key = getattr(self.file_id, "unique_id", None)
@@ -363,6 +402,26 @@ class VideoSegmentJob:
                 f"[{format_channel_label(self.cid)}] Video codec '{codec}' ({pix_fmt or 'unknown'}) is not browser-MSE safe; transcoding to H.264 yuv420p"
             )
         return not browser_safe
+
+    def _resolve_audio_map(self) -> str:
+        pref = str(self.audio_lang or "").strip().lower()
+        if not pref or pref == "all":
+            return "0:a?"
+        if pref.startswith("track:"):
+            try:
+                idx = max(0, int(pref.split(":", 1)[1]))
+                if self.audio_streams and idx >= len(self.audio_streams):
+                    return "0:a:0?"
+                return f"0:a:{idx}?"
+            except (TypeError, ValueError):
+                return "0:a:0?"
+        aliases = _LANG_ALIASES.get(pref, (pref,))
+        for st in self.audio_streams:
+            lang = str(st.get("language") or "").lower()
+            title = str(st.get("title") or "").lower()
+            if lang in aliases or any(al in title for al in aliases):
+                return f"0:a:{st['audio_idx']}?"
+        return "0:a:0?"
 
     async def _launch_ffmpeg(self, transcode_video: bool = False) -> tuple[int, str]:
         self._bytes_fed = 0
@@ -410,7 +469,7 @@ class VideoSegmentJob:
             *seek_args,
             "-i", input_url,
             "-map", "0:v:0",
-            "-map", "0:a?",
+            "-map", self._resolve_audio_map(),
             *vcodec_args,
             "-c:a", "aac",
             "-b:a", "128k",
@@ -531,6 +590,7 @@ class VideoSegmentJob:
             rc, err_msg = await self._launch_ffmpeg(transcode_video=use_transcode)
 
             if not self.stopped and not use_transcode and rc != 0 and self.segments_produced == 0:
+                VideoSegmentJob.total_ffmpeg_restarts += 1
                 LOGGER.warning(
                     f"[{format_channel_label(self.cid)}] FFmpeg copy failed for msg_id={self.msg_id} ({err_msg}); retrying with H.264 transcode"
                 )
@@ -551,6 +611,7 @@ class VideoSegmentJob:
                 rc, err_msg = await self._launch_ffmpeg(transcode_video=True)
 
             if not self.stopped and rc != 0 and self.segments_produced == 0:
+                VideoSegmentJob.total_ffmpeg_restarts += 1
                 schedule_log_alert(
                     ALERT_TITLES["ffmpeg_failed"],
                     [

@@ -36,6 +36,20 @@
       </div>
     </article>
   </div>
+  <article class="card worker-metrics-card" id="worker-metrics-card">
+    <div class="worker-metrics-head">
+      <div>
+        <div class="ch-title" style="font-size:0.95rem">📈 Live Throughput &amp; Stability</div>
+        <div class="ch-sub">Download speed, active jobs, FloodWaits, and FFmpeg restarts over time</div>
+      </div>
+      <div class="worker-metrics-pills">
+        <span class="telemetry-pill">Speed <b id="metric-speed">0 B/s</b></span>
+        <span class="telemetry-pill">FloodWaits <b id="metric-flood">0</b></span>
+        <span class="telemetry-pill">FFmpeg Restarts <b id="metric-ffmpeg">0</b></span>
+      </div>
+    </div>
+    <div id="worker-metrics-chart" class="worker-metrics-chart" aria-label="Worker download speed and load sparkline"></div>
+  </article>
   <div class="worker-section-heading">
     <div>
       <h3>Connected workers</h3>

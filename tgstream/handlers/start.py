@@ -68,9 +68,11 @@ def _web_admin_rows():
         rows.append(KV_ROW("Admin", TEXT_MENTION(f"👤 {Telegram.OWNER_ID}", Telegram.OWNER_ID)))
     if network_base:
         rows.append(KV_ROW("Live Streams", URL(f"📡 {network_base}/", f"{network_base}/")))
+        rows.append(KV_ROW("IPTV M3U", URL(f"📺 {network_base}/playlist.m3u", f"{network_base}/playlist.m3u")))
         rows.append(KV_ROW("Admin Web UI", URL(f"🔐 {network_base}/admin", f"{network_base}/admin")))
     else:
         rows.append(KV_ROW("Live Streams", CODE(f"{local_base}/")))
+        rows.append(KV_ROW("IPTV M3U", CODE(f"{local_base}/playlist.m3u")))
         rows.append(KV_ROW("Admin Web UI", CODE(f"{local_base}/admin")))
     return rows
 
@@ -78,8 +80,14 @@ def _web_admin_rows():
 def _web_player_rows():
     local_base, network_base = web_server.get_base_urls()
     if network_base:
-        return [KV_ROW("Live Streams", URL(f"📡 {network_base}/", f"{network_base}/"))]
-    return [KV_ROW("Live Streams", CODE(f"{local_base}/"))]
+        return [
+            KV_ROW("Live Streams", URL(f"📡 {network_base}/", f"{network_base}/")),
+            KV_ROW("IPTV M3U", URL(f"📺 {network_base}/playlist.m3u", f"{network_base}/playlist.m3u")),
+        ]
+    return [
+        KV_ROW("Live Streams", CODE(f"{local_base}/")),
+        KV_ROW("IPTV M3U", CODE(f"{local_base}/playlist.m3u")),
+    ]
 
 
 def _build_start_helper_rich(first: str, role: str = "guest"):
@@ -229,6 +237,7 @@ def _build_start_main_rich(first: str, role: str = "guest"):
     _, network_base = web_server.get_base_urls()
     if network_base:
         rows.append(KV_ROW("Live Player", URL(f"📡 {network_base}/", f"{network_base}/")))
+        rows.append(KV_ROW("IPTV M3U", URL(f"📺 {network_base}/playlist.m3u", f"{network_base}/playlist.m3u")))
     blocks = [
         H(f"👋 Hey, {first}!", size=2),
         P(CONCAT(
@@ -253,15 +262,18 @@ def _build_start_main_buttons(role: str = "guest"):
         if network_base:
             builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
             builder.url_button("📡 Live Streams", f"{network_base}/")
+            builder.url_button("📺 IPTV M3U", f"{network_base}/playlist.m3u")
     elif role == "authorized":
         if network_base:
             builder.url_button("📡 Live Streams", f"{network_base}/")
+            builder.url_button("📺 IPTV M3U", f"{network_base}/playlist.m3u")
         builder.url_button("📡 Helper Bot", f"https://t.me/{ClientManager.HNAME}")
         if Telegram.OWNER_ID:
             builder.user_button("👤 Admin", Telegram.OWNER_ID)
     else:
         if network_base:
             builder.url_button("📡 Live Player", f"{network_base}/")
+            builder.url_button("📺 IPTV M3U", f"{network_base}/playlist.m3u")
         if Telegram.OWNER_ID:
             builder.user_button("👤 Contact Admin", Telegram.OWNER_ID)
     builder.url_button("📦 Source", "https://github.com/Arctixgh/TGStream")

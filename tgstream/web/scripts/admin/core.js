@@ -228,6 +228,12 @@
       }
     }
 
+    function applyOverview(ov) {
+      if (!ov) return;
+      overviewData = ov;
+      renderOverview();
+    }
+
     function renderOverview() {
       if (!overviewData) return;
       const sys = overviewData.system;
@@ -262,6 +268,9 @@
       renderChannels(chList);
       renderPlaylistSelector(chList);
       renderWorkers(overviewData.workers || []);
+      if (typeof renderWorkerMetrics === "function") {
+        renderWorkerMetrics(overviewData.metrics_history || [], sys);
+      }
       renderAccessMatrix(chList);
     }
 

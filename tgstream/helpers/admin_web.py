@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 import hmac
 import html as html_lib
 import os
@@ -28,7 +29,7 @@ from tgstream.helpers.restart import (
     send_web_restart_codes,
     verify_web_restart_challenge,
 )
-from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.helpers.tgstream_client import ClientManager, FloodController
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES, ERROR_MESSAGES
 from tgstream.utils.pro import (
@@ -43,6 +44,29 @@ from tgstream.web import get_asset_version, load_template
 LOGGER = get_logger("tgstream.admin_web")
 
 admin_router = APIRouter(prefix="/admin", tags=["Admin API"])
+
+_METRICS_HISTORY: deque[dict] = deque(maxlen=40)
+_LAST_METRICS_SAMPLE_AT: float = 0.0
+
+
+def _sample_metrics(channels: list[dict]) -> list[dict]:
+    global _LAST_METRICS_SAMPLE_AT
+    now = monotonic()
+    if now - _LAST_METRICS_SAMPLE_AT >= 2.5 or not _METRICS_HISTORY:
+        from tgstream.helpers.hls_cleaner import VideoSegmentJob
+
+        _LAST_METRICS_SAMPLE_AT = now
+        total_speed = sum(float((ch.get("stream") or {}).get("speed") or 0) for ch in channels)
+        active_streams = sum(1 for ch in channels if ch.get("stream_state") == "live")
+        _METRICS_HISTORY.append({
+            "ts": int(time()),
+            "speed_bps": round(total_speed, 1),
+            "total_load": sum(ClientManager.work_loads.values()),
+            "active_streams": active_streams,
+            "flood_waits": FloodController.total_flood_waits,
+            "ffmpeg_restarts": VideoSegmentJob.total_ffmpeg_restarts,
+        })
+    return list(_METRICS_HISTORY)
 admin_ui_router = APIRouter()
 
 _LOGIN_MAX_ATTEMPTS = 5
@@ -299,6 +323,12 @@ def _build_overview() -> dict:
             "local_hls_url": f"{local_base}/hls/{cid}/index.m3u8",
             "network_hls_url": f"{network_base}/hls/{cid}/index.m3u8" if network_base else None,
             "membership": ClientManager.channel_membership.get(cid),
+            "playback_mode": st.get("playback_mode", "loop-all"),
+            "audio_lang": st.get("audio_lang", ""),
+            "failed_count": st.get("failed_count", 0),
+            "failed_tracks": pm.get_failed_tracks() if hasattr(pm, "get_failed_tracks") else [],
+            "media_streams": st.get("media_streams") or {"video": {}, "audio": []},
+            "upcoming": st.get("upcoming") or [],
         })
 
     workers = []
@@ -314,6 +344,9 @@ def _build_overview() -> dict:
             "status": "busy" if load > 0 else "idle",
         })
 
+    from tgstream.helpers.hls_cleaner import VideoSegmentJob
+    metrics_history = _sample_metrics(channels)
+
     return {
         "system": {
             "title": __title__,
@@ -324,12 +357,15 @@ def _build_overview() -> dict:
             "helper_bot": ClientManager.HNAME or "offline",
             "worker_count": len(ClientManager.multi_clients),
             "total_load": sum(ClientManager.work_loads.values()),
+            "flood_waits": FloodController.total_flood_waits,
+            "ffmpeg_restarts": VideoSegmentJob.total_ffmpeg_restarts,
             "local_base": local_base,
             "network_base": network_base,
             "owner_id": Telegram.OWNER_ID,
         },
         "channels": channels,
         "workers": workers,
+        "metrics_history": metrics_history,
     }
 
 
@@ -1025,6 +1061,75 @@ async def admin_channel_message_thumb(
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=300"},
     )
+
+
+class PlaybackModePayload(BaseModel):
+    mode: str = Field(..., min_length=1, max_length=32)
+
+
+class AudioLangPayload(BaseModel):
+    audio_lang: str = Field("", max_length=32)
+
+
+@admin_router.post("/channel/{cid}/mode")
+async def admin_channel_mode(cid: int, payload: PlaybackModePayload, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    mode = controller.set_playback_mode(cid, payload.mode)
+    return JSONResponse({"ok": True, "cid": cid, "playback_mode": mode, "overview": _build_overview()})
+
+
+@admin_router.post("/channel/{cid}/audio")
+async def admin_channel_audio(cid: int, payload: AudioLangPayload, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    audio_lang = controller.set_audio_lang(cid, payload.audio_lang)
+    return JSONResponse({"ok": True, "cid": cid, "audio_lang": audio_lang, "overview": _build_overview()})
+
+
+@admin_router.get("/channel/{cid}/failed")
+async def admin_channel_failed(cid: int, _: str = Depends(require_admin)):
+    pm = _get_pm(cid)
+    items = pm.get_failed_tracks() if hasattr(pm, "get_failed_tracks") else []
+    return JSONResponse({"ok": True, "cid": cid, "failed_tracks": items})
+
+
+@admin_router.delete("/channel/{cid}/failed/{msg_id}")
+async def admin_dismiss_failed_track(
+    cid: int,
+    msg_id: int,
+    remove_playlist: bool = False,
+    _: str = Depends(require_admin),
+):
+    pm = _get_pm(cid)
+    if remove_playlist:
+        if pm.remove_id(msg_id):
+            schedule_log_alert(
+                ALERT_TITLES["playlist_track_removed"],
+                [("Channel", cid), ("Msg ID", msg_id), ("Source", "Quarantine List")],
+                level="WARNING",
+                key=f"pl_del:{cid}",
+                cooldown=10.0,
+            )
+    elif hasattr(pm, "clear_failed_track"):
+        pm.clear_failed_track(msg_id)
+    return JSONResponse({"ok": True, "cid": cid, "msg_id": msg_id, "overview": _build_overview()})
+
+
+@admin_router.delete("/channel/{cid}/failed")
+async def admin_clear_failed_tracks(cid: int, _: str = Depends(require_admin)):
+    pm = _get_pm(cid)
+    if hasattr(pm, "clear_all_failed_tracks"):
+        cleared = pm.clear_all_failed_tracks()
+        if cleared:
+            schedule_log_alert(
+                ALERT_TITLES["quarantine_cleared"],
+                [("Channel", cid), ("Cleared", f"{cleared} track(s)")],
+                level="INFO",
+                key=f"quar_clr:{cid}",
+                cooldown=10.0,
+            )
+    return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
 
 
 @admin_router.delete("/channel/{cid}/playlist/{msg_id}")

@@ -333,6 +333,9 @@ def _collect_streams_payload() -> dict:
             "remaining_sec": playback.get("remaining_sec"),
             "ends_at_ts": playback.get("ends_at_ts"),
             "client_index": controller.last_client.get(cid),
+            "playback_mode": st.get("playback_mode", "loop-all"),
+            "audio_lang": st.get("audio_lang", ""),
+            "upcoming": st.get("upcoming", []),
         })
 
     # Include any external HLS folders on disk not registered in controller
@@ -374,6 +377,35 @@ def _collect_streams_payload() -> dict:
 @public_api_router.get("/streams")
 async def api_streams():
     return JSONResponse(_collect_streams_payload())
+
+
+@app.get("/playlist.m3u")
+@public_api_router.get("/playlist.m3u")
+async def m3u_playlist(request: Request):
+    payload = _collect_streams_payload()
+    base = str(request.base_url).rstrip("/")
+    lines = ["#EXTM3U"]
+    for ch in payload.get("channels") or []:
+        cid = ch.get("cid")
+        raw_name = str(ch.get("channel_name") or cid or "Channel").replace("\r", " ").replace("\n", " ").strip()
+        safe_attr_name = raw_name.replace('"', "'")
+        logo = f"{base}{ch['logo_url']}" if ch.get("logo_url") else ""
+        hls_path = ch.get("hls_url") or f"/hls/{cid}/index.m3u8"
+        stream_url = f"{base}{hls_path}"
+        logo_attr = f' tvg-logo="{logo}"' if logo else ""
+        lines.append(
+            f'#EXTINF:-1 tvg-id="{cid}" tvg-name="{safe_attr_name}"{logo_attr} group-title="TGStream",{raw_name}'
+        )
+        lines.append(stream_url)
+    body = "\n".join(lines) + "\n"
+    return Response(
+        content=body,
+        media_type="audio/x-mpegurl; charset=utf-8",
+        headers={
+            "Content-Disposition": 'inline; filename="tgstream.m3u"',
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+        },
+    )
 
 
 @app.get("/")

@@ -254,6 +254,29 @@
         const memStr = mem
           ? `Main ${mem.main.present ? "✅" : "❌"} · Helper ${mem.helper.present ? "✅" : "❌"} · Workers ${mem.ready_workers.length}/${mem.total_workers}`
           : "Not checked";
+        const ms = ch.media_streams || {};
+        const vInfo = ms.video || {};
+        const aList = Array.isArray(ms.audio) ? ms.audio : [];
+        const probeSummary = vInfo.codec
+          ? `${vInfo.codec}${vInfo.width && vInfo.height ? ` ${vInfo.width}×${vInfo.height}` : ""} · ${aList.length} audio`
+          : "—";
+        const curMode = ch.playback_mode || (ch.player && ch.player.mode) || "loop-all";
+        const curAudio = ch.audio_lang || "";
+        const trackOpts = aList.map(a => {
+          const hasLang = Boolean(a.language && a.language !== "und");
+          const val = hasLang ? a.language : `track:${a.audio_idx}`;
+          const isSel = curAudio === val || curAudio === `track:${a.audio_idx}`;
+          const labelTag = hasLang ? a.language.toUpperCase() : "Unlabeled";
+          const titlePart = a.title ? ` · ${a.title}` : "";
+          return `<option value="${esc(val)}" ${isSel ? "selected" : ""}>Track #${a.audio_idx + 1} (${esc(labelTag)}, ${esc(a.codec || "?")}, ${a.channels || "?"}ch${esc(titlePart)})</option>`;
+        }).join("");
+        const hasMatchedTrack = aList.some(a => curAudio === a.language || curAudio === `track:${a.audio_idx}`);
+        const customAudioOpt = curAudio && !hasMatchedTrack
+          ? `<option value="${esc(curAudio)}" selected>Saved: ${esc(curAudio)}</option>`
+          : "";
+        const noTracksHint = !aList.length
+          ? `<option value="" disabled>— No live tracks probed yet —</option>`
+          : "";
         const endInfo = fmtEndsText(ch.playback, ch.controller.paused, ch.controller.running);
         const trackStr = `${ch.player.current_index}/${ch.player.playlist_size}`;
         const curMsg = ch.stream.msg_id ?? "—";
@@ -298,7 +321,25 @@
             <div class="kv"><span class="kv-key">Size</span><span class="kv-val">${esc(sizeStr)}</span></div>
             <div class="kv"><span class="kv-key">Speed</span><span class="kv-val">${esc(speedStr)}</span></div>
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
+            <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
+            <div class="kv kv-stack">
+              <span class="kv-key">Playback Mode &amp; Audio</span>
+              <div class="ch-prefs-row">
+                <select aria-label="Playback mode" onchange="setChannelPlaybackMode(${ch.cid}, this.value)">
+                  <option value="loop-all" ${curMode === "loop-all" ? "selected" : ""}>🔁 Loop All</option>
+                  <option value="shuffle" ${curMode === "shuffle" ? "selected" : ""}>🔀 Shuffle</option>
+                  <option value="loop-one" ${curMode === "loop-one" ? "selected" : ""}>🔂 Loop One</option>
+                  <option value="stop-after-current" ${curMode === "stop-after-current" ? "selected" : ""}>⏹ Stop After</option>
+                </select>
+                <select aria-label="Preferred audio" onchange="setChannelAudioLang(${ch.cid}, this.value)">
+                  <option value="" ${!curAudio || curAudio === "all" ? "selected" : ""}>🎛 Multi-Audio (All Tracks)</option>
+                  ${trackOpts}
+                  ${customAudioOpt}
+                  ${noTracksHint}
+                </select>
+              </div>
+            </div>
             <div class="kv kv-stack">
               <span class="kv-key">HLS Stream URL</span>
               <div class="kv-url-row">
@@ -610,7 +651,29 @@
       if (button) button.disabled = true;
     }
 
-    function previewQuickTrack(which) {
+    async function setChannelPlaybackMode(cid, mode) {
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/mode`, {
+          method: "POST",
+          body: JSON.stringify({ mode }),
+        });
+        if (data.overview) applyOverview(data.overview);
+        showToast(`✅ Playback mode: ${mode}`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function setChannelAudioLang(cid, audioLang) {
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/audio`, {
+          method: "POST",
+          body: JSON.stringify({ audio_lang: audioLang }),
+        });
+        if (data.overview) applyOverview(data.overview);
+        showToast(`✅ Audio preference updated (applies on next track/restart)`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function previewQuickTrack(which) {
       const target = which === "next" ? jmNextMsgId : jmCurMsgId;
       if (jmCid && target) previewJumpTrack(jmCid, target);
     }
