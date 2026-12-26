@@ -275,6 +275,10 @@ def _build_overview() -> dict:
             and str(stream_mid) != str(cur_msg_id_int)
         )
 
+        from datetime import datetime
+        from tgstream import timezone as tz
+        now_hm = datetime.now(tz).strftime("%H:%M")
+
         channels.append({
             "cid": cid,
             "channel_name": plist.get("channel_name") or str(cid),
@@ -283,6 +287,7 @@ def _build_overview() -> dict:
                 "running": bool(ctrl.get("running")),
                 "paused": bool(ctrl.get("paused")),
                 "paused_idle": bool(ctrl.get("paused_idle")),
+                "in_scheduled_pause": controller._is_in_scheduled_pause(st.get("schedule"), now_hm),
                 "client_index": controller.last_client.get(cid),
             },
             "stream": {
@@ -437,19 +442,39 @@ async def admin_status(_: str = Depends(require_admin)):
 @admin_router.post("/streams/{action}")
 async def admin_all_streams(action: str, _: str = Depends(require_admin)):
     controller = _ctrl()
+    skipped_scheduled = 0
     if action == "start_all":
+        from datetime import datetime
+        from tgstream import timezone as tz
+        now_hm = datetime.now(tz).strftime("%H:%M")
+        for cid, pm in list(controller.playlist_managers.items()):
+            ctrl = controller.states.get(cid) or {}
+            if not ctrl.get("running") and controller._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm):
+                skipped_scheduled += 1
         await controller.start()
     elif action == "stop_all":
         await controller.stop()
     elif action == "pause_all":
         for cid in list(controller.playlist_managers):
-            controller.pause(cid)
+            ctrl = controller.states.get(cid) or {}
+            if ctrl.get("running") and not ctrl.get("paused"):
+                controller.pause(cid)
     elif action == "resume_all":
-        for cid in list(controller.playlist_managers):
-            controller.resume(cid)
+        from datetime import datetime
+        from tgstream import timezone as tz
+        now_hm = datetime.now(tz).strftime("%H:%M")
+        for cid, pm in list(controller.playlist_managers.items()):
+            ctrl = controller.states.get(cid) or {}
+            sched = getattr(pm, "schedule", None)
+            if ctrl.get("running") and (ctrl.get("paused") or ctrl.get("paused_idle")):
+                if ctrl.get("paused") and controller._is_in_scheduled_pause(sched, now_hm):
+                    continue
+                controller.resume(cid)
     elif action == "restart_all":
         for cid in list(controller.playlist_managers):
-            await controller.restart(cid)
+            ctrl = controller.states.get(cid) or {}
+            if ctrl.get("running") and not ctrl.get("paused"):
+                await controller.restart(cid)
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported action: {action}")
     schedule_log_alert(
@@ -459,7 +484,12 @@ async def admin_all_streams(action: str, _: str = Depends(require_admin)):
         key=f"admin_all:{action}",
         cooldown=15.0,
     )
-    return JSONResponse({"ok": True, "action": action, "overview": _build_overview()})
+    return JSONResponse({
+        "ok": True,
+        "action": action,
+        "skipped_scheduled": skipped_scheduled,
+        "overview": _build_overview(),
+    })
 
 
 @admin_router.post("/channel_access/refresh")
@@ -1107,10 +1137,17 @@ class VideoQualityPayload(BaseModel):
     quality: str = Field("auto", min_length=1, max_length=16)
 
 
+class ScheduleSlotPayload(BaseModel):
+    enabled: bool = True
+    start_at: str = Field("", max_length=8)
+    pause_at: str = Field("", max_length=8)
+
+
 class SchedulePayload(BaseModel):
     enabled: bool = False
     start_at: str = Field("", max_length=8)
     pause_at: str = Field("", max_length=8)
+    slots: Optional[List[ScheduleSlotPayload]] = None
 
 
 @admin_router.post("/channel/{cid}/mode")
@@ -1159,7 +1196,9 @@ async def admin_channel_quality(cid: int, payload: VideoQualityPayload, _: str =
 async def admin_channel_schedule(cid: int, payload: SchedulePayload, _: str = Depends(require_admin)):
     controller = _ctrl()
     _get_pm(cid)
-    sched = controller.set_schedule(cid, payload.enabled, payload.start_at, payload.pause_at)
+    raw_slots = [{"enabled": s.enabled, "start_at": s.start_at, "pause_at": s.pause_at} for s in payload.slots] if payload.slots is not None else None
+    sched = controller.set_schedule(cid, payload.enabled, payload.start_at, payload.pause_at, slots=raw_slots)
+    await controller.apply_schedule_update(cid)
     return JSONResponse({"ok": True, "cid": cid, "schedule": sched, "overview": _build_overview()})
 
 

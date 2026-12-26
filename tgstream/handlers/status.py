@@ -148,6 +148,7 @@ from tgstream.handlers.status_formatters import (
     fmt_duration,
     fmt_name,
     fmt_playback_end,
+    fmt_schedule,
     fmt_size,
     fmt_speed,
     progress_bar,
@@ -278,7 +279,9 @@ def build_status_text(
         player = data["player"]
         plist  = data["playlist"]
 
-        icon, label  = state_icon(ctrl, stream)
+        sched = data.get("schedule")
+        in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(tz).strftime("%H:%M"))
+        icon, label  = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
         client_idx   = controller.last_client.get(cid, "—")
         track_pos    = player.get("current_index", 0) + 1
         total_tracks = player.get("playlist_size", 0)
@@ -415,12 +418,16 @@ def _dashboard_page_channels(page: int = 0) -> tuple[list[int], int, int, int]:
 
 
 def _dashboard_bulk_targets() -> dict[str, list[int]]:
+    from datetime import datetime
+    from tgstream import timezone as tz
+
     channels = list(controller.playlist_managers)
+    now_hm = datetime.now(tz).strftime("%H:%M")
     targets = {
         "start": [],
         "pause": [],
         "resume": [],
-        "restart": channels,
+        "restart": [],
         "stop": [],
     }
 
@@ -428,14 +435,20 @@ def _dashboard_bulk_targets() -> dict[str, list[int]]:
         ctrl = controller.states.get(cid)
         if ctrl is None:
             continue
+        pm = controller.playlist_managers.get(cid)
+        sched = getattr(pm, "schedule", None) if pm else None
+        in_sched_pause = controller._is_in_scheduled_pause(sched, now_hm)
         running = bool(ctrl.get("running"))
-        paused = bool(ctrl.get("paused") or ctrl.get("paused_idle"))
-        if not running:
+        manual_paused = bool(ctrl.get("paused"))
+        paused = bool(manual_paused or ctrl.get("paused_idle"))
+        if not running and not in_sched_pause:
             targets["start"].append(cid)
         if running and not paused:
             targets["pause"].append(cid)
-        if running and paused:
+        if running and paused and not (manual_paused and in_sched_pause):
             targets["resume"].append(cid)
+        if running and not manual_paused:
+            targets["restart"].append(cid)
         if running:
             targets["stop"].append(cid)
 
@@ -479,7 +492,9 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
             player = data["player"]
             plist  = data["playlist"]
 
-            icon, label = state_icon(ctrl, stream)
+            sched = data.get("schedule")
+            in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(tz).strftime("%H:%M"))
+            icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
             track       = player.get("current_index", 0) + 1
             total       = player.get("playlist_size", 0)
             ch_name     = plist.get("channel_name") or str(cid)
@@ -693,7 +708,9 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
     player = data["player"]
     plist  = data["playlist"]
 
-    icon, label = state_icon(ctrl, stream)
+    sched = data.get("schedule")
+    in_sched_pause = controller._is_in_scheduled_pause(sched, datetime.now(tz).strftime("%H:%M"))
+    icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
     client_idx  = controller.last_client.get(cid, "—")
     track       = player.get("current_index", 0) + 1
     total       = player.get("playlist_size", 0)
@@ -738,6 +755,7 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
         KV_ROW(UI_LABELS["progress"], CONCAT(bar, " ", B(f"{pct:.1f}%"))),
         KV_ROW(UI_LABELS["size"], CONCAT(CODE(done), " / ", CODE(total_sz))),
         KV_ROW(UI_LABELS["next_scan"], CODE(scan_str)),
+        KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_sched_pause))),
         KV_ROW(UI_LABELS["local_url"], CODE(f"{local_base}/hls/{cid}/index.m3u8")),
     ]
     if network_base:
@@ -789,7 +807,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
 
     btn.data_button(f"⏮ {UI_BUTTONS['previous']}", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
     if is_sleeping:
-        btn.data_button("▶️ Wake Up", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
+        btn.data_button(f"▶️ {UI_BUTTONS['wake_up']}", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
     elif is_paused:
         btn.data_button(f"▶️ {UI_BUTTONS['resume']}", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
     else:
@@ -2129,7 +2147,16 @@ async def control_callback(client, query: CallbackQuery):
     if bulk_action:
         target_type, no_target_message = bulk_action
         if not _dashboard_bulk_targets()[target_type]:
-            if not controller.playlist_managers or no_target_message is None:
+            now_hm = datetime.now(tz).strftime("%H:%M")
+            has_sched_off = any(
+                controller._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm)
+                for pm in controller.playlist_managers.values()
+            )
+            if not controller.playlist_managers:
+                message = UI_MESSAGES["no_channels_available"]
+            elif target_type in ("start", "resume", "restart") and has_sched_off:
+                message = UI_MESSAGES["blocked_by_schedule"]
+            elif no_target_message is None:
                 message = UI_MESSAGES["no_channels_available"]
             else:
                 message = UI_MESSAGES[no_target_message]
@@ -2304,7 +2331,7 @@ async def control_callback(client, query: CallbackQuery):
         return await safe_edit(query.message, text, reply_markup=markup)
 
     if data == "remote_restart_all":
-        for cid in list(controller.playlist_managers):
+        for cid in _dashboard_bulk_targets()["restart"]:
             await controller.restart(cid)
         text, markup = _dashboard_for_key(key)
         return await safe_edit(query.message, text, reply_markup=markup)

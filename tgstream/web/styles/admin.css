@@ -3103,16 +3103,31 @@ details.breakdown summary {
   display: inline-block;
 }
 
-.ch-sched-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  align-items: center;
+.ch-sched-details {
   width: 100%;
+  margin-top: 2px;
+}
+
+.ch-sched-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-2, rgba(255, 255, 255, 0.025));
+  border: 1px solid var(--border-subtle);
+}
+
+.ch-sched-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .ch-sched-toggle {
-  order: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3122,16 +3137,59 @@ details.breakdown summary {
   cursor: pointer;
 }
 
-.ch-sched-row > button {
-  order: 2;
-  justify-self: end;
-  width: auto;
-  min-height: 30px;
-  padding: 5px 14px;
+.ch-sched-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ch-sched-actions > button {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+}
+
+.ch-sched-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: opacity 0.15s ease;
+}
+
+.ch-sched-box.is-disabled .ch-sched-slots {
+  opacity: 0.45;
+}
+
+.ch-sched-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+  width: 100%;
+}
+
+.ch-sched-slot.has-remove {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+.ch-sched-slot-toggle {
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ch-sched-remove {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ch-sched-field {
-  order: 3;
   display: flex;
   flex-direction: column;
   align-items: stretch;

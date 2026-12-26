@@ -353,6 +353,145 @@ class TestIdlePause(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_is_in_scheduled_pause_window(self):
+        day_sched = {"enabled": True, "start_at": "09:00", "pause_at": "23:00"}
+        self.assertTrue(StreamController._is_in_scheduled_pause(day_sched, "23:30"))
+        self.assertTrue(StreamController._is_in_scheduled_pause(day_sched, "02:00"))
+        self.assertFalse(StreamController._is_in_scheduled_pause(day_sched, "09:00"))
+        self.assertFalse(StreamController._is_in_scheduled_pause(day_sched, "14:00"))
+
+        night_sched = {"enabled": True, "start_at": "22:00", "pause_at": "06:00"}
+        self.assertTrue(StreamController._is_in_scheduled_pause(night_sched, "08:00"))
+        self.assertFalse(StreamController._is_in_scheduled_pause(night_sched, "23:00"))
+        self.assertFalse(StreamController._is_in_scheduled_pause({"enabled": False, "start_at": "09:00", "pause_at": "23:00"}, "02:00"))
+
+    def test_playlist_m3u_excludes_idle_and_paused_channels(self):
+        from tgstream.helpers.web_server import m3u_playlist
+
+        fake_payload = {
+            "channels": [
+                {"cid": -1001, "channel_name": "Live Ch", "state": "live", "hls_url": "/hls/-1001/index.m3u8"},
+                {"cid": -1002, "channel_name": "Sleeping Ch", "state": "sleeping", "hls_url": "/hls/-1002/index.m3u8"},
+                {"cid": -1003, "channel_name": "Scheduled Off Ch", "state": "idle", "hls_url": "/hls/-1003/index.m3u8"},
+                {"cid": -1004, "channel_name": "Paused Ch", "state": "paused", "hls_url": "/hls/-1004/index.m3u8"},
+            ]
+        }
+        fake_req = types.SimpleNamespace(base_url="http://127.0.0.1:8080/")
+        with patch("tgstream.helpers.web_server._collect_streams_payload", return_value=fake_payload):
+            resp = asyncio.run(m3u_playlist(fake_req))
+            body = resp.body.decode("utf-8")
+            self.assertIn("Live Ch", body)
+            self.assertIn("Sleeping Ch", body)
+            self.assertNotIn("Scheduled Off Ch", body)
+            self.assertNotIn("Paused Ch", body)
+
+    def test_multiple_schedule_slots_window_and_persistence(self):
+        from tgstream.helpers.playlist_manager import PlaylistManager
+
+        pm = PlaylistManager.__new__(PlaylistManager)
+        pm.schedule = {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
+        pm.save = lambda: None
+        sched = pm.set_schedule(
+            True,
+            slots=[
+                {"start_at": "09:00", "pause_at": "12:00"},
+                {"start_at": "18:00", "pause_at": "23:00"},
+            ],
+            save_now=False,
+        )
+        self.assertEqual(sched["start_at"], "09:00")
+        self.assertEqual(sched["pause_at"], "12:00")
+        self.assertEqual(len(sched["slots"]), 2)
+
+        # Active in either slot; paused outside both slots
+        self.assertFalse(StreamController._is_in_scheduled_pause(sched, "10:00"))
+        self.assertTrue(StreamController._is_in_scheduled_pause(sched, "15:00"))
+        self.assertFalse(StreamController._is_in_scheduled_pause(sched, "20:00"))
+        self.assertTrue(StreamController._is_in_scheduled_pause(sched, "23:30"))
+
+        # Disabled individual slot is ignored while other slot stays active
+        sched_partial = pm.set_schedule(
+            True,
+            slots=[
+                {"enabled": False, "start_at": "09:00", "pause_at": "12:00"},
+                {"enabled": True, "start_at": "18:00", "pause_at": "23:00"},
+            ],
+            save_now=False,
+        )
+        self.assertTrue(StreamController._is_in_scheduled_pause(sched_partial, "10:00"))
+        self.assertFalse(StreamController._is_in_scheduled_pause(sched_partial, "20:00"))
+
+    def test_status_formatters_schedule_display(self):
+        from tgstream.handlers.status_formatters import fmt_schedule, state_icon
+
+        sched = {
+            "enabled": True,
+            "slots": [
+                {"start_at": "09:00", "pause_at": "12:00"},
+                {"start_at": "18:00", "pause_at": "23:00"},
+            ],
+        }
+        self.assertEqual(fmt_schedule(sched, in_sched_pause=True), "09:00–12:00, 18:00–23:00 (Off-hours)")
+        self.assertEqual(fmt_schedule(sched, in_sched_pause=False), "09:00–12:00, 18:00–23:00 (Active)")
+        self.assertEqual(fmt_schedule({"enabled": False}, in_sched_pause=False), "Off")
+        self.assertEqual(state_icon({"running": False, "paused": False}, {}, in_sched_pause=True), ("⏰", "Scheduled"))
+        self.assertEqual(state_icon({"running": True, "paused": True}, {}, in_sched_pause=True), ("⏰", "Scheduled Pause"))
+
+    def test_disabling_schedule_auto_starts_skipped_and_resumes_paused(self):
+        async def _run():
+            loop = asyncio.get_running_loop()
+            ctrl = StreamController(loop)
+            cid_skip = -100777
+            cid_pause = -100888
+
+            pm_skip = _FakePlaylistManager(cid_skip)
+            pm_skip.schedule = {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
+            pm_pause = _FakePlaylistManager(cid_pause)
+            pm_pause.schedule = {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
+
+            ctrl.playlist_managers[cid_skip] = pm_skip
+            ctrl.playlist_managers[cid_pause] = pm_pause
+            ctrl.states[cid_skip] = {"running": False, "paused": False, "paused_idle": False}
+            ctrl.states[cid_pause] = {"running": True, "paused": True, "paused_idle": False}
+            ctrl._scheduled_skipped.add(cid_skip)
+            ctrl._scheduled_paused.add(cid_pause)
+
+            started = []
+            resumed = []
+
+            async def _fake_start(cid=None):
+                started.append(cid)
+
+            ctrl.start = _fake_start
+            ctrl.resume = lambda cid: resumed.append(cid)
+
+            await ctrl.apply_schedule_update(cid_skip)
+            await ctrl.apply_schedule_update(cid_pause)
+
+            self.assertEqual(started, [cid_skip])
+            self.assertEqual(resumed, [cid_pause])
+            self.assertNotIn(cid_skip, ctrl._scheduled_skipped)
+            self.assertNotIn(cid_pause, ctrl._scheduled_paused)
+
+            # Saving an off-hours schedule on a running channel pauses it immediately
+            pm_live = _FakePlaylistManager(-100999)
+            pm_live.schedule = {
+                "enabled": True,
+                "start_at": "09:00",
+                "pause_at": "10:00",
+                "slots": [{"enabled": True, "start_at": "09:00", "pause_at": "10:00"}],
+            }
+            ctrl.playlist_managers[-100999] = pm_live
+            ctrl.states[-100999] = {"running": True, "paused": False, "paused_idle": False}
+            paused_calls = []
+            ctrl.pause = lambda cid: paused_calls.append(cid)
+            with patch.object(StreamController, "_is_in_scheduled_pause", return_value=True):
+                await ctrl.apply_schedule_update(-100999)
+            self.assertEqual(paused_calls, [-100999])
+            self.assertIn(-100999, ctrl._scheduled_paused)
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

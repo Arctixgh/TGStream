@@ -1,4 +1,5 @@
     const chBreakdownOpen = new Map();
+    const chSchedOpen = new Map();
     const chCoverCache = new Map();
     const chLogoCache = new Map();
     const channelFilenameMeasureContext = document.createElement("canvas").getContext("2d");
@@ -77,6 +78,10 @@
 
     function setBreakdownState(cid, isOpen) {
       chBreakdownOpen.set(String(cid), Boolean(isOpen));
+    }
+
+    function setSchedOpenState(cid, isOpen) {
+      chSchedOpen.set(String(cid), Boolean(isOpen));
     }
 
     function openCurrentPreview(cid) {
@@ -304,7 +309,8 @@
         const badgeEl = card.querySelector('[data-slot="badge"]');
         if (badgeEl) {
           badgeEl.className = `badge ${ch.stream_state || "idle"}`;
-          badgeEl.textContent = isSleeping ? "💤 sleeping" : (ch.stream_state || "idle");
+          const isSchedOff = (ch.stream_state === "idle") && Boolean(ch.controller && ch.controller.in_scheduled_pause);
+          badgeEl.textContent = isSleeping ? "💤 sleeping" : (isSchedOff ? "⏰ scheduled" : (ch.stream_state || "idle"));
         }
 
         // Update status border color
@@ -393,20 +399,50 @@
             `;
           }
 
-          const schedFocused = Boolean(activeEl && kvSched.contains(activeEl));
-          const schedState = `${Boolean(sched.enabled)}|${sched.start_at || ""}|${sched.pause_at || ""}`;
-          if (!schedFocused && kvSched.dataset.state !== schedState) {
+          const schedFocused = Boolean(
+            activeEl
+            && kvSched.contains(activeEl)
+            && (activeEl.tagName === "INPUT" && activeEl.type === "time")
+          );
+          const schedDirty = kvSched.dataset.dirty === "1";
+          const schedSlots = (Array.isArray(sched.slots) && sched.slots.length)
+            ? sched.slots
+            : [{ enabled: true, start_at: sched.start_at || "", pause_at: sched.pause_at || "" }];
+          const schedState = `${Boolean(sched.enabled)}|${Boolean(ch.controller && ch.controller.in_scheduled_pause)}|${JSON.stringify(schedSlots)}`;
+          if (!schedFocused && !schedDirty && kvSched.dataset.state !== schedState) {
             kvSched.dataset.state = schedState;
-            kvSched.innerHTML = `
-              <div class="kv kv-stack">
-                <span class="kv-key">Schedule (Auto-Start / Auto-Pause)</span>
-                <div class="ch-sched-row">
-                  <label class="ch-sched-toggle"><input type="checkbox" id="sched-en-${ch.cid}" ${sched.enabled ? "checked" : ""} /> Enabled</label>
-                  <label class="ch-sched-field"><span>Start</span><input type="time" id="sched-start-${ch.cid}" value="${esc(sched.start_at || "")}" title="Auto-Start Time (24h)" /></label>
-                  <label class="ch-sched-field"><span>Pause</span><input type="time" id="sched-pause-${ch.cid}" value="${esc(sched.pause_at || "")}" title="Auto-Pause Time (24h)" /></label>
-                  <button type="button" class="mini-copy" onclick="saveChannelSchedule(${ch.cid})">Save</button>
-                </div>
+            const schedIsOpen = chSchedOpen.get(String(ch.cid)) === true;
+            const activeSlotCount = schedSlots.filter(s => s && s.enabled !== false && (s.start_at || s.pause_at)).length;
+            const schedTag = sched.enabled
+              ? `${activeSlotCount} slot${activeSlotCount === 1 ? "" : "s"} • ${(ch.controller && ch.controller.in_scheduled_pause) ? "Off-hours" : "Active"}`
+              : "Off";
+            const slotRowsHtml = schedSlots.map((slot) => `
+              <div class="ch-sched-slot has-remove" data-sched-row="1">
+                <label class="ch-sched-slot-toggle" title="Enable/disable this slot"><input type="checkbox" data-sched-slot-en="1" ${slot.enabled !== false ? "checked" : ""} onchange="markScheduleDirty(${ch.cid})" /></label>
+                <label class="ch-sched-field"><span>Start</span><input type="time" data-sched-start="1" value="${esc(slot.start_at || "")}" title="Auto-Start Time (24h)" oninput="markScheduleDirty(${ch.cid})" /></label>
+                <label class="ch-sched-field"><span>Pause</span><input type="time" data-sched-pause="1" value="${esc(slot.pause_at || "")}" title="Auto-Pause Time (24h)" oninput="markScheduleDirty(${ch.cid})" /></label>
+                <button type="button" class="mini-copy ch-sched-remove" onclick="removeScheduleSlot(this, ${ch.cid})" title="Remove / clear slot">✖</button>
               </div>
+            `).join("");
+            kvSched.innerHTML = `
+              <details class="ch-breakdown ch-sched-details" ${schedIsOpen ? "open" : ""} ontoggle="setSchedOpenState(${ch.cid}, this.open)">
+                <summary class="ch-breakdown-sum">
+                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow">▸</span><span>⏰ Schedule</span></span>
+                  <span class="ch-breakdown-tag">${esc(schedTag)}</span>
+                </summary>
+                <div class="ch-sched-box${sched.enabled ? "" : " is-disabled"}" id="sched-box-${ch.cid}" style="margin-top:8px">
+                  <div class="ch-sched-head">
+                    <label class="ch-sched-toggle"><input type="checkbox" id="sched-en-${ch.cid}" ${sched.enabled ? "checked" : ""} onchange="onScheduleMasterToggle(${ch.cid}, this.checked)" /> Enabled</label>
+                    <div class="ch-sched-actions">
+                      <button type="button" class="mini-copy" onclick="addScheduleSlot(${ch.cid})">+ Slot</button>
+                      <button type="button" class="mini-copy btn-primary" onclick="saveChannelSchedule(${ch.cid})">Save</button>
+                    </div>
+                  </div>
+                  <div id="sched-slots-${ch.cid}" class="ch-sched-slots">
+                    ${slotRowsHtml}
+                  </div>
+                </div>
+              </details>
             `;
           }
 
@@ -537,7 +573,11 @@
           const res = await api(`/api/v1/admin/streams/${action}`, { method: "POST" });
           overviewData = res.overview;
           renderOverview();
-          showToast("✅ Action completed: " + action);
+          if (res.skipped_scheduled > 0) {
+            showToast(`✅ ${action} (${res.skipped_scheduled} skipped: scheduled off-hours)`);
+          } else {
+            showToast("✅ Action completed: " + action);
+          }
         });
       } catch (e) { showToast("❌ " + e.message); }
     }
@@ -761,17 +801,84 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
+    function markScheduleDirty(cid) {
+      const box = document.getElementById(`sched-box-${cid}`);
+      const kvSched = box && box.closest('[data-slot="kv-sched"]');
+      if (kvSched) kvSched.dataset.dirty = "1";
+    }
+
+    function onScheduleMasterToggle(cid, checked) {
+      const box = document.getElementById(`sched-box-${cid}`);
+      if (box) box.classList.toggle("is-disabled", !checked);
+      markScheduleDirty(cid);
+    }
+
+    function addScheduleSlot(cid) {
+      const box = document.getElementById(`sched-slots-${cid}`);
+      if (!box) return;
+      markScheduleDirty(cid);
+      const row = document.createElement("div");
+      row.className = "ch-sched-slot has-remove";
+      row.dataset.schedRow = "1";
+      row.innerHTML = `
+        <label class="ch-sched-slot-toggle" title="Enable/disable this slot"><input type="checkbox" data-sched-slot-en="1" checked onchange="markScheduleDirty(${cid})" /></label>
+        <label class="ch-sched-field"><span>Start</span><input type="time" data-sched-start="1" value="" title="Auto-Start Time (24h)" oninput="markScheduleDirty(${cid})" /></label>
+        <label class="ch-sched-field"><span>Pause</span><input type="time" data-sched-pause="1" value="" title="Auto-Pause Time (24h)" oninput="markScheduleDirty(${cid})" /></label>
+        <button type="button" class="mini-copy ch-sched-remove" onclick="removeScheduleSlot(this, ${cid})" title="Remove / clear slot">✖</button>
+      `;
+      box.appendChild(row);
+    }
+
+    function removeScheduleSlot(btn, cid) {
+      const row = btn && btn.closest('[data-sched-row="1"]');
+      const box = row && row.parentElement;
+      if (!row || !box) return;
+      markScheduleDirty(cid);
+      const rows = box.querySelectorAll('[data-sched-row="1"]');
+      if (rows.length > 1) {
+        row.remove();
+      } else {
+        const slotEn = row.querySelector('[data-sched-slot-en="1"]');
+        const st = row.querySelector('[data-sched-start="1"]');
+        const pa = row.querySelector('[data-sched-pause="1"]');
+        if (slotEn) slotEn.checked = true;
+        if (st) st.value = "";
+        if (pa) pa.value = "";
+        const en = document.getElementById(`sched-en-${cid}`);
+        if (en) {
+          en.checked = false;
+          onScheduleMasterToggle(cid, false);
+        }
+      }
+    }
+
     async function saveChannelSchedule(cid) {
       const enabled = Boolean(document.getElementById(`sched-en-${cid}`)?.checked);
-      const startAt = document.getElementById(`sched-start-${cid}`)?.value || "";
-      const pauseAt = document.getElementById(`sched-pause-${cid}`)?.value || "";
+      const box = document.getElementById(`sched-slots-${cid}`);
+      const slots = [];
+      if (box) {
+        for (const row of box.querySelectorAll('[data-sched-row="1"]')) {
+          const slotEn = Boolean(row.querySelector('[data-sched-slot-en="1"]')?.checked);
+          const st = row.querySelector('[data-sched-start="1"]')?.value || "";
+          const pa = row.querySelector('[data-sched-pause="1"]')?.value || "";
+          if (st || pa) slots.push({ enabled: slotEn, start_at: st, pause_at: pa });
+        }
+      }
+      const first = slots[0] || { start_at: "", pause_at: "" };
       try {
         const data = await api(`/api/v1/admin/channel/${cid}/schedule`, {
           method: "POST",
-          body: JSON.stringify({ enabled, start_at: startAt, pause_at: pauseAt }),
+          body: JSON.stringify({ enabled, start_at: first.start_at, pause_at: first.pause_at, slots }),
         });
+        const schedBox = document.getElementById(`sched-box-${cid}`);
+        const kvSched = schedBox && schedBox.closest('[data-slot="kv-sched"]');
+        if (kvSched) {
+          kvSched.dataset.dirty = "";
+          kvSched.dataset.state = "";
+        }
         if (data.overview) applyOverview(data.overview);
-        showToast(enabled ? `⏰ Schedule saved (${startAt || "—"} / ${pauseAt || "—"})` : "⏰ Schedule disabled");
+        const summary = slots.map(s => `${s.start_at || "—"}–${s.pause_at || "—"}`).join(", ");
+        showToast(enabled ? `⏰ Schedule saved (${summary || "no slots"})` : "⏰ Schedule disabled");
       } catch (e) { showToast("❌ " + e.message); }
     }
 

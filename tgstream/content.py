@@ -180,6 +180,8 @@ ALERT_TITLES = {
     "ffmpeg_failed": "FFmpeg Job Failed",
     "stream_seeked": "Stream Seeked",
     "stream_resumed_position": "Playback Resumed",
+    "idle_pause": "Channel Idle Pause",
+    "idle_wake": "Channel Viewer Wake-Up",
     "consecutive_failures": "Channel Consecutive Failures",
     "unreadable_video_skipped": "Unreadable Video Skipped",
     "deleted_video_removed": "Deleted Video Removed",
@@ -320,6 +322,7 @@ UI_LABELS = {
     "latest_id": "Latest ID",
     "interval": "Interval",
     "next_scan": "Next Scan",
+    "schedule": "Schedule",
     "batch_size": "Batch Size",
     "next_up": "Next Up",
     "action": "Action",
@@ -442,6 +445,7 @@ UI_MESSAGES = {
     "remove_channel_select": "Select a channel below to stop and remove it permanently:",
     "remove_channel_confirm": "Stops the stream and removes this channel from saved channels. This cannot be undone.",
     "select_channel_multiple": "Multiple channels are configured. Choose one below or pass the channel ID:",
+    "blocked_by_schedule": "⏰ Blocked by active schedule (currently in off-hours).",
 }
 
 UI_BUTTONS = {
@@ -460,6 +464,7 @@ UI_BUTTONS = {
     "pause": "Pause",
     "pause_all": "Pause All",
     "resume": "Resume",
+    "wake_up": "Wake Up",
     "resume_all": "Resume All",
     "restart": "Restart",
     "restart_all": "Restart All",
@@ -538,6 +543,8 @@ LOG_MESSAGES = {
     "stream_paused": "Paused",
     "stream_resumed": "Resumed",
     "stream_restarted": "Restarted",
+    "idle_pause_sleeping": "Idle pause ({idle_sec:.0f}s without viewers); sleeping until viewer connects",
+    "idle_wake_resuming": "Viewer connected; resuming stream from saved position",
     "hard_reset_started": "Performing hard reset",
     "hard_reset_complete": "Hard restarted",
     "next_track": "Next track",

@@ -42,7 +42,7 @@ class PlaylistManager:
         self.audio_lang: str = ""
         self.video_quality: str = "auto"
         self.play_next_queue: List[int] = []
-        self.schedule: Dict = {"enabled": False, "start_at": "", "pause_at": ""}
+        self.schedule: Dict = {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
         self.track_meta: Dict[int, Dict] = {}
         self.failed_tracks: Dict[int, Dict] = {}
 
@@ -190,7 +190,14 @@ class PlaylistManager:
             self.save()
         return self.video_quality
 
-    def set_schedule(self, enabled: bool, start_at: str = "", pause_at: str = "", save_now: bool = True) -> Dict:
+    def set_schedule(
+        self,
+        enabled: bool,
+        start_at: str = "",
+        pause_at: str = "",
+        slots: Optional[List[Dict]] = None,
+        save_now: bool = True,
+    ) -> Dict:
         def _norm_hhmm(val: str) -> str:
             s = str(val or "").strip()
             if len(s) == 5 and s[2] == ":":
@@ -201,10 +208,29 @@ class PlaylistManager:
                 except ValueError:
                     pass
             return ""
+
+        norm_slots: List[Dict] = []
+        if isinstance(slots, list):
+            for item in slots[:12]:
+                if not isinstance(item, dict):
+                    continue
+                st = _norm_hhmm(item.get("start_at", ""))
+                pa = _norm_hhmm(item.get("pause_at", ""))
+                slot_en = bool(item.get("enabled", True))
+                if st or pa:
+                    norm_slots.append({"enabled": slot_en, "start_at": st, "pause_at": pa})
+        else:
+            st = _norm_hhmm(start_at)
+            pa = _norm_hhmm(pause_at)
+            if st or pa:
+                norm_slots.append({"enabled": True, "start_at": st, "pause_at": pa})
+
+        first = norm_slots[0] if norm_slots else {"start_at": "", "pause_at": ""}
         self.schedule = {
             "enabled": bool(enabled),
-            "start_at": _norm_hhmm(start_at),
-            "pause_at": _norm_hhmm(pause_at),
+            "start_at": first["start_at"],
+            "pause_at": first["pause_at"],
+            "slots": norm_slots,
         }
         if save_now:
             self.save()
@@ -774,10 +800,11 @@ class PlaylistManager:
                     bool(raw_sched.get("enabled")),
                     str(raw_sched.get("start_at") or ""),
                     str(raw_sched.get("pause_at") or ""),
+                    slots=raw_sched.get("slots") if isinstance(raw_sched.get("slots"), list) else None,
                     save_now=False,
                 )
             else:
-                self.schedule = {"enabled": False, "start_at": "", "pause_at": ""}
+                self.schedule = {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
             raw_meta = data.get("track_meta") or {}
             loaded_meta: Dict[int, Dict] = {}
             if isinstance(raw_meta, dict):

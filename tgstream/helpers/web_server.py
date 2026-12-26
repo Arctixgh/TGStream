@@ -389,6 +389,8 @@ async def m3u_playlist(request: Request):
     base = str(request.base_url).rstrip("/")
     lines = ["#EXTM3U"]
     for ch in payload.get("channels") or []:
+        if ch.get("state") in ("idle", "paused"):
+            continue
         cid = ch.get("cid")
         raw_name = str(ch.get("channel_name") or cid or "Channel").replace("\r", " ").replace("\n", " ").strip()
         safe_attr_name = raw_name.replace('"', "'")

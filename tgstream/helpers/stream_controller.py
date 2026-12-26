@@ -55,6 +55,8 @@ class StreamController:
         self._buffering_channels: Set[int] = set()
         self._scheduler_task: Optional[asyncio.Task] = None
         self._last_sched_minute: Dict[int, str] = {}
+        self._scheduled_skipped: Set[int] = set()
+        self._scheduled_paused: Set[int] = set()
 
         # auto-pause on viewer inactivity
         self.idle_pause_sec: float = float(getattr(Telegram, "IDLE_PAUSE_SEC", 0) or 0)
@@ -181,6 +183,8 @@ class StreamController:
         self._viewer_events.pop(cid, None)
         self.last_viewer_at.pop(cid, None)
         self._warmed_up_at.pop(cid, None)
+        self._scheduled_skipped.discard(cid)
+        self._scheduled_paused.discard(cid)
         self._buffering_channels.discard(cid)
         self.last_client.pop(cid, None)
         self.byte_streamers.pop(cid, None)
@@ -239,9 +243,50 @@ class StreamController:
         if cid not in self.hls_sessions:
             self.hls_sessions[cid] = HLSStreamSession(cid)
 
+    @staticmethod
+    def _schedule_slots(sched: dict | None) -> list[dict]:
+        if not sched:
+            return []
+        raw_slots = sched.get("slots")
+        if isinstance(raw_slots, list) and raw_slots:
+            return [s for s in raw_slots if isinstance(s, dict)]
+        st = str(sched.get("start_at") or "").strip()
+        pa = str(sched.get("pause_at") or "").strip()
+        if st or pa:
+            return [{"start_at": st, "pause_at": pa}]
+        return []
+
+    @staticmethod
+    def _is_in_scheduled_pause(sched: dict | None, now_hm: str) -> bool:
+        if not sched or not sched.get("enabled"):
+            return False
+        windows = []
+        for slot in StreamController._schedule_slots(sched):
+            if slot.get("enabled") is False:
+                continue
+            start_at = str(slot.get("start_at") or "").strip()
+            pause_at = str(slot.get("pause_at") or "").strip()
+            if start_at and pause_at and start_at != pause_at:
+                windows.append((start_at, pause_at))
+        if not windows:
+            return False
+        for start_at, pause_at in windows:
+            if start_at < pause_at:
+                if start_at <= now_hm < pause_at:
+                    return False
+            else:
+                if now_hm >= start_at or now_hm < pause_at:
+                    return False
+        return True
+
     async def start(self, cid: Optional[int] = None):
         self._ensure_scheduler_running()
         targets = [cid] if cid is not None else list(self.playlist_managers.keys())
+        now_hm = ""
+        if cid is None:
+            from datetime import datetime
+            from tgstream import timezone as tz
+            now_hm = datetime.now(tz).strftime("%H:%M")
 
         for target_cid in targets:
             if target_cid not in self.states:
@@ -259,6 +304,19 @@ class StreamController:
 
             await self.init_hls(target_cid)
             await self.playlist_managers[target_cid].start()
+
+            if cid is None:
+                sched = getattr(self.playlist_managers[target_cid], "schedule", None)
+                if self._is_in_scheduled_pause(sched, now_hm):
+                    self._scheduled_skipped.add(target_cid)
+                    LOGGER.info(
+                        f"[{format_channel_label(target_cid)}] ⏰ Skipping auto-start "
+                        f"(scheduled off-hours {sched.get('pause_at')}–{sched.get('start_at')})"
+                    )
+                    continue
+
+            self._scheduled_skipped.discard(target_cid)
+            self._scheduled_paused.discard(target_cid)
 
             self.skip_flags[target_cid] = False
             self.manual_jump[target_cid] = False
@@ -316,35 +374,41 @@ class StreamController:
                         continue
                     if self._last_sched_minute.get(cid) == now_hm:
                         continue
-                    start_at = sched.get("start_at") or ""
-                    pause_at = sched.get("pause_at") or ""
                     ctrl = self.states.get(cid) or {}
-                    if start_at and now_hm == start_at:
-                        self._last_sched_minute[cid] = now_hm
-                        if not ctrl.get("running"):
-                            await self.start(cid)
-                        elif ctrl.get("paused"):
-                            self.resume(cid)
-                        LOGGER.info(f"[{format_channel_label(cid)}] ⏰ Scheduled start/resume triggered ({now_hm})")
-                        schedule_log_alert(
-                            ALERT_TITLES["scheduled_action"],
-                            [("Channel", cid), ("Action", f"Auto-Start at {now_hm}")],
-                            level="INFO",
-                            key=f"sched_start:{cid}",
-                            cooldown=55.0,
-                        )
-                    elif pause_at and now_hm == pause_at:
-                        self._last_sched_minute[cid] = now_hm
-                        if ctrl.get("running") and not ctrl.get("paused"):
-                            self.pause(cid)
-                            LOGGER.info(f"[{format_channel_label(cid)}] ⏰ Scheduled pause triggered ({now_hm})")
+                    for slot in self._schedule_slots(sched):
+                        if slot.get("enabled") is False:
+                            continue
+                        start_at = str(slot.get("start_at") or "").strip()
+                        pause_at = str(slot.get("pause_at") or "").strip()
+                        if start_at and now_hm == start_at:
+                            self._last_sched_minute[cid] = now_hm
+                            if not ctrl.get("running"):
+                                await self.start(cid)
+                            elif ctrl.get("paused"):
+                                self.resume(cid)
+                            LOGGER.info(f"[{format_channel_label(cid)}] ⏰ Scheduled start/resume triggered ({now_hm})")
                             schedule_log_alert(
                                 ALERT_TITLES["scheduled_action"],
-                                [("Channel", cid), ("Action", f"Auto-Pause at {now_hm}")],
+                                [("Channel", cid), ("Action", f"Auto-Start at {now_hm}")],
                                 level="INFO",
-                                key=f"sched_pause:{cid}",
+                                key=f"sched_start:{cid}",
                                 cooldown=55.0,
                             )
+                            break
+                        elif pause_at and now_hm == pause_at:
+                            self._last_sched_minute[cid] = now_hm
+                            if ctrl.get("running") and not ctrl.get("paused"):
+                                self.pause(cid)
+                                self._scheduled_paused.add(cid)
+                                LOGGER.info(f"[{format_channel_label(cid)}] ⏰ Scheduled pause triggered ({now_hm})")
+                                schedule_log_alert(
+                                    ALERT_TITLES["scheduled_action"],
+                                    [("Channel", cid), ("Action", f"Auto-Pause at {now_hm}")],
+                                    level="INFO",
+                                    key=f"sched_pause:{cid}",
+                                    cooldown=55.0,
+                                )
+                            break
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -363,6 +427,8 @@ class StreamController:
 
     async def _stop_channel(self, target_cid: int) -> None:
         self._persist_playback_position(target_cid)
+        self._scheduled_skipped.discard(target_cid)
+        self._scheduled_paused.discard(target_cid)
         self.pending_seek.pop(target_cid, None)
         if target_cid in self.states:
             self.states[target_cid]["running"] = False
@@ -432,6 +498,7 @@ class StreamController:
             )
 
     def pause(self, cid: int):
+        self._scheduled_paused.discard(cid)
         self._persist_playback_position(cid)
         if cid in self.states:
             self.states[cid]["paused"] = True
@@ -448,6 +515,7 @@ class StreamController:
         )
 
     def resume(self, cid: int):
+        self._scheduled_paused.discard(cid)
         was_idle = bool(self.states.get(cid, {}).get("paused_idle"))
         if cid in self.states:
             self.states[cid]["paused"] = False
@@ -466,8 +534,11 @@ class StreamController:
         )
 
     async def restart(self, cid: int):
+        was_paused = bool(self.states.get(cid, {}).get("paused"))
         await self.stop(cid)
         await self.start(cid)
+        if was_paused:
+            self.pause(cid)
         LOGGER.info(f"[{format_channel_label(cid)}] {LOG_MESSAGES['stream_restarted']}")
         schedule_log_alert(
             ALERT_TITLES["stream_restarted"],
@@ -530,11 +601,10 @@ class StreamController:
         if cid in self.states:
             self.states[cid]["paused_idle"] = True
         LOGGER.info(
-            f"[{format_channel_label(cid)}] 💤 Idle pause ({idle_sec:.0f}s without viewers); "
-            "sleeping until viewer connects"
+            f"[{format_channel_label(cid)}] 💤 {LOG_MESSAGES['idle_pause_sleeping'].format(idle_sec=idle_sec)}"
         )
         schedule_log_alert(
-            "Channel Idle Pause",
+            ALERT_TITLES["idle_pause"],
             [("Channel", cid), ("Timeout", f"{idle_sec:.0f}s without viewers")],
             level="INFO",
             key=f"idle_pause:{cid}",
@@ -566,9 +636,9 @@ class StreamController:
         if not self.states.get(cid, {}).get("running"):
             return False
 
-        LOGGER.info(f"[{format_channel_label(cid)}] ▶ Viewer connected; resuming stream from saved position")
+        LOGGER.info(f"[{format_channel_label(cid)}] ▶ {LOG_MESSAGES['idle_wake_resuming']}")
         schedule_log_alert(
-            "Channel Viewer Wake-Up",
+            ALERT_TITLES["idle_wake"],
             [("Channel", cid), ("Status", "Viewer connected; resuming")],
             level="INFO",
             key=f"idle_wake:{cid}",
@@ -814,6 +884,30 @@ class StreamController:
             return 0
         return pm.clear_play_next_queue()
 
+    async def apply_schedule_update(self, cid: int) -> None:
+        """Sync channel state immediately when a schedule is saved (pause in off-hours, or start/resume in active hours)."""
+        pm = self.playlist_managers.get(cid)
+        if not pm:
+            return
+        from datetime import datetime
+        from tgstream import timezone as tz
+        now_hm = datetime.now(tz).strftime("%H:%M")
+        in_pause = self._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm)
+        ctrl = self.states.get(cid) or {}
+        if in_pause:
+            if ctrl.get("running") and not ctrl.get("paused"):
+                self.pause(cid)
+                self._scheduled_paused.add(cid)
+            elif not ctrl.get("running"):
+                self._scheduled_skipped.add(cid)
+            return
+        if not ctrl.get("running") and cid in self._scheduled_skipped:
+            self._scheduled_skipped.discard(cid)
+            await self.start(cid)
+        elif ctrl.get("running") and ctrl.get("paused") and cid in self._scheduled_paused:
+            self._scheduled_paused.discard(cid)
+            self.resume(cid)
+
     def set_video_quality(self, cid: int, quality: str) -> str:
         pm = self.playlist_managers.get(cid)
         if not pm or not hasattr(pm, "set_video_quality"):
@@ -829,11 +923,11 @@ class StreamController:
         )
         return q
 
-    def set_schedule(self, cid: int, enabled: bool, start_at: str = "", pause_at: str = "") -> dict:
+    def set_schedule(self, cid: int, enabled: bool, start_at: str = "", pause_at: str = "", slots: Optional[list] = None) -> dict:
         pm = self.playlist_managers.get(cid)
         if not pm or not hasattr(pm, "set_schedule"):
-            return {"enabled": False, "start_at": "", "pause_at": ""}
-        sched = pm.set_schedule(enabled, start_at, pause_at)
+            return {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
+        sched = pm.set_schedule(enabled, start_at, pause_at, slots=slots)
         self._ensure_scheduler_running()
         LOGGER.info(f"[{format_channel_label(cid)}] Schedule updated: {sched}")
         schedule_log_alert(
