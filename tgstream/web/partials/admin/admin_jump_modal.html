@@ -10,7 +10,7 @@
 
     <div id="jm-picker-view" style="display:none;flex-direction:column;gap:10px">
       <div class="jm-toolbar">
-        <input id="jm-search" type="search" placeholder="Search Msg ID or #track (e.g. #500)..." oninput="jmRangesOpen=false;loadJumpPage(0)" style="flex:1 1 170px" />
+        <input id="jm-search" type="search" placeholder="Search Msg ID, #track, or title..." oninput="jmRangesOpen=false;loadJumpPage(0)" style="flex:1 1 170px" />
         <div class="jm-quick-row">
           <button type="button" class="chip-btn" id="jm-jump-cur-btn" style="display:none" onclick="previewQuickTrack('cur')">▶ Now</button>
           <button type="button" class="chip-btn" id="jm-jump-next-btn" style="display:none" onclick="previewQuickTrack('next')">⏭ Next</button>
@@ -55,6 +55,7 @@
         <button type="button" id="jm-back-btn" onclick="backToJumpPicker()">⬅️ Back to IDs</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
+          <button type="button" id="jm-queue-btn" onclick="queueJumpNext()">⏭ Queue Next</button>
           <button type="button" class="btn-primary" id="jm-play-btn" onclick="playJumpPreview()">▶ Play It</button>
         </div>
       </div>

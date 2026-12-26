@@ -262,6 +262,9 @@
           : "—";
         const curMode = ch.playback_mode || (ch.player && ch.player.mode) || "loop-all";
         const curAudio = ch.audio_lang || "";
+        const curQual = ch.video_quality || "auto";
+        const qList = Array.isArray(ch.play_next_queue) ? ch.play_next_queue : [];
+        const sched = ch.schedule || { enabled: false, start_at: "", pause_at: "" };
         const trackOpts = aList.map(a => {
           const hasLang = Boolean(a.language && a.language !== "und");
           const val = hasLang ? a.language : `track:${a.audio_idx}`;
@@ -324,7 +327,7 @@
             <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
             <div class="kv kv-stack">
-              <span class="kv-key">Playback Mode &amp; Audio</span>
+              <span class="kv-key">Playback Mode, Quality &amp; Audio</span>
               <div class="ch-prefs-row">
                 <select aria-label="Playback mode" onchange="setChannelPlaybackMode(${ch.cid}, this.value)">
                   <option value="loop-all" ${curMode === "loop-all" ? "selected" : ""}>🔁 Loop All</option>
@@ -332,12 +335,37 @@
                   <option value="loop-one" ${curMode === "loop-one" ? "selected" : ""}>🔂 Loop One</option>
                   <option value="stop-after-current" ${curMode === "stop-after-current" ? "selected" : ""}>⏹ Stop After</option>
                 </select>
+                <select aria-label="Video quality" onchange="setChannelVideoQuality(${ch.cid}, this.value)">
+                  <option value="auto" ${curQual === "auto" ? "selected" : ""}>🎞 Quality: Auto</option>
+                  <option value="copy" ${curQual === "copy" ? "selected" : ""}>⚡ Copy (Zero CPU)</option>
+                  <option value="1080p" ${curQual === "1080p" ? "selected" : ""}>📺 1080p H.264</option>
+                  <option value="720p" ${curQual === "720p" ? "selected" : ""}>📺 720p H.264</option>
+                  <option value="480p" ${curQual === "480p" ? "selected" : ""}>📱 480p Data-Saver</option>
+                </select>
                 <select aria-label="Preferred audio" onchange="setChannelAudioLang(${ch.cid}, this.value)">
-                  <option value="" ${!curAudio || curAudio === "all" ? "selected" : ""}>🎛 Multi-Audio (All Tracks)</option>
+                  <option value="" ${!curAudio || curAudio === "all" ? "selected" : ""}>🎛 Multi-Audio (All)</option>
                   ${trackOpts}
                   ${customAudioOpt}
                   ${noTracksHint}
                 </select>
+              </div>
+            </div>
+            ${qList.length ? `
+              <div class="kv">
+                <span class="kv-key">Play Next Queue</span>
+                <div class="kv-url-row">
+                  <span class="kv-val">${qList.map(id => `Msg ${id}`).join(", ")}</span>
+                  <button type="button" class="mini-copy" onclick="clearPlayNextQueue(${ch.cid})">Clear</button>
+                </div>
+              </div>
+            ` : ""}
+            <div class="kv kv-stack">
+              <span class="kv-key">Schedule (Auto-Start / Auto-Pause)</span>
+              <div class="ch-sched-row">
+                <label class="ch-sched-toggle"><input type="checkbox" id="sched-en-${ch.cid}" ${sched.enabled ? "checked" : ""} /> Enabled</label>
+                <label class="ch-sched-field"><span>Start</span><input type="time" id="sched-start-${ch.cid}" value="${esc(sched.start_at || "")}" title="Auto-Start Time (24h)" /></label>
+                <label class="ch-sched-field"><span>Pause</span><input type="time" id="sched-pause-${ch.cid}" value="${esc(sched.pause_at || "")}" title="Auto-Pause Time (24h)" /></label>
+                <button type="button" class="mini-copy" onclick="saveChannelSchedule(${ch.cid})">Save</button>
               </div>
             </div>
             <div class="kv kv-stack">
@@ -673,6 +701,52 @@
       } catch (e) { showToast("❌ " + e.message); }
     }
 
+    async function setChannelVideoQuality(cid, quality) {
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/quality`, {
+          method: "POST",
+          body: JSON.stringify({ quality }),
+        });
+        if (data.overview) applyOverview(data.overview);
+        showToast(`✅ Quality preset: ${quality} (applies on next track/restart)`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function saveChannelSchedule(cid) {
+      const enabled = Boolean(document.getElementById(`sched-en-${cid}`)?.checked);
+      const startAt = document.getElementById(`sched-start-${cid}`)?.value || "";
+      const pauseAt = document.getElementById(`sched-pause-${cid}`)?.value || "";
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/schedule`, {
+          method: "POST",
+          body: JSON.stringify({ enabled, start_at: startAt, pause_at: pauseAt }),
+        });
+        if (data.overview) applyOverview(data.overview);
+        showToast(enabled ? `⏰ Schedule saved (${startAt || "—"} / ${pauseAt || "—"})` : "⏰ Schedule disabled");
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function clearPlayNextQueue(cid) {
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/queue-next`, { method: "DELETE" });
+        if (data.overview) applyOverview(data.overview);
+        showToast("🧹 Cleared Play Next queue");
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function queueJumpNext() {
+      if (!jmCid || !jmSelectedMsgId) return;
+      try {
+        const data = await api(`/api/v1/admin/channel/${jmCid}/queue-next`, {
+          method: "POST",
+          body: JSON.stringify({ msg_id: jmSelectedMsgId }),
+        });
+        if (data.overview) applyOverview(data.overview);
+        showToast(`⏭ Queued Msg ${jmSelectedMsgId} to play next`);
+        closeJumpModal();
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
     async function previewQuickTrack(which) {
       const target = which === "next" ? jmNextMsgId : jmCurMsgId;
       if (jmCid && target) previewJumpTrack(jmCid, target);
@@ -837,11 +911,18 @@
         }
         grid.innerHTML = data.items.map(it => {
           const cls = it.is_current ? "is-current" : (it.is_next ? "is-next" : "");
-          const pill = it.is_current ? '<span class="id-pick-pill">NOW</span>' : (it.is_next ? '<span class="id-pick-pill">NEXT</span>' : "");
+          const pill = it.is_current
+            ? '<span class="id-pick-pill">NOW</span>'
+            : (it.is_queued ? '<span class="id-pick-pill">QUEUED</span>' : (it.is_next ? '<span class="id-pick-pill">NEXT</span>' : ""));
+          const durTxt = it.duration_sec > 0 ? fmtDurSec(it.duration_sec) : "";
+          const metaLine = it.file_name || durTxt
+            ? `<div class="id-pick-meta" title="${esc(it.file_name || "")}">${esc(it.file_name || "")}${it.file_name && durTxt ? " · " : ""}${esc(durTxt)}</div>`
+            : "";
           return `
             <button type="button" class="id-pick-btn ${cls}" onclick="previewJumpTrack(${jmCid}, ${it.msg_id})">
               <div class="id-pick-top"><span>#${it.index}</span>${pill}</div>
               <span class="id-pick-num">${it.is_current ? "▶ " : ""}${it.msg_id}</span>
+              ${metaLine}
             </button>
           `;
         }).join("");

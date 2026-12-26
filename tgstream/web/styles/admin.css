@@ -3009,17 +3009,27 @@ details.breakdown summary {
 /* ── Playback Mode, Audio Prefs, Failed Quarantine & Worker Metrics ── */
 .ch-prefs-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
+  align-items: center;
+}
+
+.ch-prefs-row > select:nth-child(3) {
+  grid-column: 1 / -1;
 }
 
 .ch-prefs-row select {
   width: 100%;
   min-width: 0;
+  height: 36px;
   min-height: 36px;
   padding: 6px 10px;
   font-size: 0.78rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pl-failed-card {
@@ -3088,4 +3098,63 @@ details.breakdown summary {
   height: 3px;
   border-radius: 2px;
   display: inline-block;
+}
+
+.ch-sched-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+.ch-sched-toggle {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ch-sched-row > button {
+  order: 2;
+  justify-self: end;
+  width: auto;
+  min-height: 30px;
+  padding: 5px 14px;
+}
+
+.ch-sched-field {
+  order: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ch-sched-field input[type="time"] {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+
+.id-pick-meta {
+  width: 100%;
+  font-family: var(--font-sans);
+  font-size: 0.68rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

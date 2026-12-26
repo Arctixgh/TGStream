@@ -40,6 +40,10 @@ class PlaylistManager:
         self.latest_id: int = 0
         self.playback_mode: str = "loop-all"
         self.audio_lang: str = ""
+        self.video_quality: str = "auto"
+        self.play_next_queue: List[int] = []
+        self.schedule: Dict = {"enabled": False, "start_at": "", "pause_at": ""}
+        self.track_meta: Dict[int, Dict] = {}
         self.failed_tracks: Dict[int, Dict] = {}
 
         self.running = False
@@ -175,6 +179,73 @@ class PlaylistManager:
             LOGGER.info_debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] Playlist cleared", chat_id=self.chat_id)
 
     VALID_PLAYBACK_MODES = ("loop-all", "shuffle", "loop-one", "stop-after-current")
+    VALID_VIDEO_QUALITIES = ("auto", "copy", "h264", "1080p", "720p", "480p")
+
+    def set_video_quality(self, quality: str, save_now: bool = True) -> str:
+        norm = str(quality or "auto").strip().lower()
+        if norm not in self.VALID_VIDEO_QUALITIES:
+            norm = "auto"
+        self.video_quality = norm
+        if save_now:
+            self.save()
+        return self.video_quality
+
+    def set_schedule(self, enabled: bool, start_at: str = "", pause_at: str = "", save_now: bool = True) -> Dict:
+        def _norm_hhmm(val: str) -> str:
+            s = str(val or "").strip()
+            if len(s) == 5 and s[2] == ":":
+                try:
+                    hh, mm = int(s[:2]), int(s[3:])
+                    if 0 <= hh <= 23 and 0 <= mm <= 59:
+                        return f"{hh:02d}:{mm:02d}"
+                except ValueError:
+                    pass
+            return ""
+        self.schedule = {
+            "enabled": bool(enabled),
+            "start_at": _norm_hhmm(start_at),
+            "pause_at": _norm_hhmm(pause_at),
+        }
+        if save_now:
+            self.save()
+        return dict(self.schedule)
+
+    def queue_next(self, message_id: int, save_now: bool = True) -> bool:
+        try:
+            mid = int(message_id)
+        except (TypeError, ValueError):
+            return False
+        if mid not in self.playlist:
+            return False
+        if mid not in self.play_next_queue:
+            self.play_next_queue.append(mid)
+            if save_now:
+                self.save()
+        return True
+
+    def clear_play_next_queue(self, save_now: bool = True) -> int:
+        cnt = len(self.play_next_queue)
+        if cnt:
+            self.play_next_queue.clear()
+            if save_now:
+                self.save()
+        return cnt
+
+    def cache_track_meta(self, message_id: int, file_name: str = "", duration_sec: float = 0.0) -> None:
+        try:
+            mid = int(message_id)
+        except (TypeError, ValueError):
+            return
+        if mid not in self.playlist:
+            return
+        prev = self.track_meta.get(mid) or {}
+        fn = str(file_name or prev.get("file_name") or "").strip()
+        dur = round(max(0.0, float(duration_sec or prev.get("duration_sec") or 0.0)), 1)
+        if fn or dur > 0:
+            self.track_meta[mid] = {
+                "file_name": fn,
+                "duration_sec": dur,
+            }
 
     def set_playback_mode(self, mode: str, save_now: bool = True) -> str:
         norm = str(mode or "loop-all").strip().lower()
@@ -236,6 +307,9 @@ class PlaylistManager:
 
     def remove_id(self, message_id: int) -> bool:
         self.failed_tracks.pop(message_id, None)
+        self.track_meta.pop(message_id, None)
+        if message_id in self.play_next_queue:
+            self.play_next_queue = [m for m in self.play_next_queue if m != message_id]
         if message_id in self.playlist:
             idx = self.playlist.index(message_id)
             self.playlist.pop(idx)
@@ -655,6 +729,10 @@ class PlaylistManager:
                 "playlist": self.playlist,
                 "playback_mode": self.playback_mode,
                 "audio_lang": self.audio_lang,
+                "video_quality": self.video_quality,
+                "play_next_queue": list(self.play_next_queue),
+                "schedule": dict(self.schedule),
+                "track_meta": {str(k): v for k, v in self.track_meta.items()},
                 "failed_tracks": {str(k): v for k, v in self.failed_tracks.items()},
                 "player": {
                     "current_index": self.current_index,
@@ -685,6 +763,35 @@ class PlaylistManager:
             raw_mode = str(data.get("playback_mode") or player_data.get("mode") or "loop-all").strip().lower()
             self.playback_mode = raw_mode if raw_mode in self.VALID_PLAYBACK_MODES else "loop-all"
             self.audio_lang = str(data.get("audio_lang") or "").strip().lower()
+            raw_qual = str(data.get("video_quality") or "auto").strip().lower()
+            self.video_quality = raw_qual if raw_qual in self.VALID_VIDEO_QUALITIES else "auto"
+            pl_set = set(self.playlist)
+            raw_q = data.get("play_next_queue") or []
+            self.play_next_queue = [int(m) for m in raw_q if isinstance(m, (int, str)) and str(m).lstrip("-").isdigit() and int(m) in pl_set]
+            raw_sched = data.get("schedule") or {}
+            if isinstance(raw_sched, dict):
+                self.set_schedule(
+                    bool(raw_sched.get("enabled")),
+                    str(raw_sched.get("start_at") or ""),
+                    str(raw_sched.get("pause_at") or ""),
+                    save_now=False,
+                )
+            else:
+                self.schedule = {"enabled": False, "start_at": "", "pause_at": ""}
+            raw_meta = data.get("track_meta") or {}
+            loaded_meta: Dict[int, Dict] = {}
+            if isinstance(raw_meta, dict):
+                for k, v in raw_meta.items():
+                    try:
+                        mid = int(k)
+                    except (TypeError, ValueError):
+                        continue
+                    if mid in pl_set and isinstance(v, dict):
+                        loaded_meta[mid] = {
+                            "file_name": str(v.get("file_name") or ""),
+                            "duration_sec": round(max(0.0, float(v.get("duration_sec") or 0.0)), 1),
+                        }
+            self.track_meta = loaded_meta
             raw_failed = data.get("failed_tracks") or {}
             loaded_failed: Dict[int, Dict] = {}
             if isinstance(raw_failed, dict):

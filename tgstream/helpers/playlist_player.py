@@ -67,11 +67,24 @@ class PlaylistPlayer:
 
         return self.manager.playlist[self.manager.current_index]
 
+    def _valid_queue(self) -> list[int]:
+        q = getattr(self.manager, "play_next_queue", None)
+        if not q:
+            return []
+        pl_set = set(self.manager.playlist)
+        cleaned = [m for m in q if m in pl_set]
+        if len(cleaned) != len(q):
+            self.manager.play_next_queue = cleaned
+        return cleaned
+
     def get_next(self):
         if not self.manager.playlist:
             return None
 
         self._validate_index()
+        q = self._valid_queue()
+        if q:
+            return q[0]
         mode = self.mode
         if mode == "loop-one":
             return self.get_current()
@@ -91,26 +104,40 @@ class PlaylistPlayer:
         if not pl or count <= 0:
             return []
         self._validate_index()
+        q = self._valid_queue()
+        out = list(q[:count])
+        rem = count - len(out)
+        if rem <= 0:
+            return out
         mode = self.mode
         if mode == "stop-after-current":
-            return []
+            return out
         if mode == "loop-one":
             cur = self.get_current()
-            return [cur] * min(count, len(pl)) if cur is not None else []
+            if cur is not None:
+                out.extend([cur] * min(rem, len(pl)))
+            return out[:count]
         if mode == "shuffle":
-            self._fill_shuffle_queue(count)
-            return list(self._shuffle_queue[:count])
+            self._fill_shuffle_queue(rem)
+            out.extend(self._shuffle_queue[:rem])
+            return out[:count]
         n = len(pl)
-        out = []
-        for step in range(1, min(count, n) + 1):
+        for step in range(1, min(rem, n) + 1):
             out.append(pl[(self.manager.current_index + step) % n])
-        return out
+        return out[:count]
 
     def next(self):
         if not self.manager.playlist:
             return None
 
         self._validate_index()
+        q = self._valid_queue()
+        if q:
+            nxt = q.pop(0)
+            self.manager.play_next_queue = q
+            self.manager.current_index = self.manager.playlist.index(nxt)
+            self.manager.save()
+            return nxt
         mode = self.mode
         if mode == "loop-one":
             self.manager.save()

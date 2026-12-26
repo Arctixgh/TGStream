@@ -52,6 +52,8 @@ class StreamController:
         self.pending_seek: Dict[int, float] = {}
         self._interrupt_events: Dict[int, asyncio.Event] = {}
         self._buffering_channels: Set[int] = set()
+        self._scheduler_task: Optional[asyncio.Task] = None
+        self._last_sched_minute: Dict[int, str] = {}
 
     def load_channels(self, env_channels: Iterable[int]) -> List[int]:
         """Merge .env CHANNELS with persisted playlist/channels.json state."""
@@ -226,6 +228,7 @@ class StreamController:
             self.hls_sessions[cid] = HLSStreamSession(cid)
 
     async def start(self, cid: Optional[int] = None):
+        self._ensure_scheduler_running()
         targets = [cid] if cid is not None else list(self.playlist_managers.keys())
 
         for target_cid in targets:
@@ -275,6 +278,62 @@ class StreamController:
             self.runners[target_cid] = running_loop.create_task(self._runner(target_cid))
 
             LOGGER.info(f"[{format_channel_label(target_cid)}] {LOG_MESSAGES['controller_started']}")
+
+    def _ensure_scheduler_running(self) -> None:
+        if self._scheduler_task and not self._scheduler_task.done():
+            return
+        try:
+            running_loop = asyncio.get_running_loop()
+            self._scheduler_task = running_loop.create_task(self._scheduler_loop())
+        except RuntimeError:
+            pass
+
+    async def _scheduler_loop(self) -> None:
+        from datetime import datetime
+        from tgstream import timezone as tz
+        while True:
+            try:
+                await asyncio.sleep(25.0)
+                now_hm = datetime.now(tz).strftime("%H:%M")
+                for cid, pm in list(self.playlist_managers.items()):
+                    sched = getattr(pm, "schedule", None) or {}
+                    if not sched.get("enabled"):
+                        continue
+                    if self._last_sched_minute.get(cid) == now_hm:
+                        continue
+                    start_at = sched.get("start_at") or ""
+                    pause_at = sched.get("pause_at") or ""
+                    ctrl = self.states.get(cid) or {}
+                    if start_at and now_hm == start_at:
+                        self._last_sched_minute[cid] = now_hm
+                        if not ctrl.get("running"):
+                            await self.start(cid)
+                        elif ctrl.get("paused"):
+                            self.resume(cid)
+                        LOGGER.info(f"[{format_channel_label(cid)}] ⏰ Scheduled start/resume triggered ({now_hm})")
+                        schedule_log_alert(
+                            ALERT_TITLES["scheduled_action"],
+                            [("Channel", cid), ("Action", f"Auto-Start at {now_hm}")],
+                            level="INFO",
+                            key=f"sched_start:{cid}",
+                            cooldown=55.0,
+                        )
+                    elif pause_at and now_hm == pause_at:
+                        self._last_sched_minute[cid] = now_hm
+                        if ctrl.get("running") and not ctrl.get("paused"):
+                            self.pause(cid)
+                            LOGGER.info(f"[{format_channel_label(cid)}] ⏰ Scheduled pause triggered ({now_hm})")
+                            schedule_log_alert(
+                                ALERT_TITLES["scheduled_action"],
+                                [("Channel", cid), ("Action", f"Auto-Pause at {now_hm}")],
+                                level="INFO",
+                                key=f"sched_pause:{cid}",
+                                cooldown=55.0,
+                            )
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                LOGGER.warning(f"Scheduler loop error: {e}")
 
     def _persist_playback_position(self, cid: int, elapsed_sec: Optional[float] = None) -> None:
         pm = self.playlist_managers.get(cid)
@@ -342,6 +401,13 @@ class StreamController:
 
         if not targets:
             return
+        if cid is None and self._scheduler_task and not self._scheduler_task.done():
+            self._scheduler_task.cancel()
+            try:
+                await self._scheduler_task
+            except BaseException:
+                pass
+            self._scheduler_task = None
         if len(targets) == 1:
             await self._stop_channel(targets[0])
         else:
@@ -436,6 +502,11 @@ class StreamController:
             job = pool.get(cid)
             if job and getattr(job, "msg_id", None) == msg_id and getattr(job, "file_name", None):
                 return str(job.file_name).strip()[:80]
+        pm = self.playlist_managers.get(cid)
+        if pm and hasattr(pm, "track_meta"):
+            meta = pm.track_meta.get(int(msg_id)) if str(msg_id).lstrip("-").isdigit() else None
+            if meta and meta.get("file_name"):
+                return str(meta["file_name"]).strip()[:80]
         return ""
 
     def _emit_track_switch_alert(
@@ -618,6 +689,59 @@ class StreamController:
         )
         return target
 
+    def queue_next(self, cid: int, msg_id: int) -> bool:
+        pm = self.playlist_managers.get(cid)
+        if not pm or not hasattr(pm, "queue_next"):
+            return False
+        ok = pm.queue_next(msg_id)
+        if ok:
+            LOGGER.info(f"[{format_channel_label(cid)}] ⏭ Queued Msg {msg_id} to play next")
+            schedule_log_alert(
+                ALERT_TITLES["track_queued_next"],
+                [("Channel", cid), ("Msg ID", msg_id)],
+                level="INFO",
+                key=f"qnext:{cid}:{msg_id}",
+                cooldown=5.0,
+            )
+        return ok
+
+    def clear_play_next_queue(self, cid: int) -> int:
+        pm = self.playlist_managers.get(cid)
+        if not pm or not hasattr(pm, "clear_play_next_queue"):
+            return 0
+        return pm.clear_play_next_queue()
+
+    def set_video_quality(self, cid: int, quality: str) -> str:
+        pm = self.playlist_managers.get(cid)
+        if not pm or not hasattr(pm, "set_video_quality"):
+            return "auto"
+        q = pm.set_video_quality(quality)
+        LOGGER.info(f"[{format_channel_label(cid)}] Video quality preset set to {q}")
+        schedule_log_alert(
+            ALERT_TITLES["video_quality_changed"],
+            [("Channel", cid), ("Quality", q)],
+            level="INFO",
+            key=f"qual_chg:{cid}",
+            cooldown=5.0,
+        )
+        return q
+
+    def set_schedule(self, cid: int, enabled: bool, start_at: str = "", pause_at: str = "") -> dict:
+        pm = self.playlist_managers.get(cid)
+        if not pm or not hasattr(pm, "set_schedule"):
+            return {"enabled": False, "start_at": "", "pause_at": ""}
+        sched = pm.set_schedule(enabled, start_at, pause_at)
+        self._ensure_scheduler_running()
+        LOGGER.info(f"[{format_channel_label(cid)}] Schedule updated: {sched}")
+        schedule_log_alert(
+            ALERT_TITLES["schedule_updated"],
+            [("Channel", cid), ("Enabled", str(sched["enabled"])), ("Start", sched["start_at"] or "—"), ("Pause", sched["pause_at"] or "—")],
+            level="INFO",
+            key=f"sched_upd:{cid}",
+            cooldown=5.0,
+        )
+        return sched
+
     def set_playback_mode(self, cid: int, mode: str) -> str:
         player = self.playlist_players.get(cid)
         if not player:
@@ -717,6 +841,9 @@ class StreamController:
             u_dur = 0.0
             if prebuffer and str(prebuffer.msg_id) == str(uid):
                 u_dur = float(getattr(prebuffer, "duration", 0.0) or 0.0)
+            elif hasattr(pm, "track_meta"):
+                u_meta = pm.track_meta.get(int(uid)) or {}
+                u_dur = float(u_meta.get("duration_sec") or 0.0)
             upcoming.append({
                 "msg_id": uid,
                 "file_name": fname or f"Msg {uid}",
@@ -742,6 +869,9 @@ class StreamController:
             "player": player.status(),
             "playback_mode": player.mode if hasattr(player, "mode") else "loop-all",
             "audio_lang": getattr(pm, "audio_lang", "") or "",
+            "video_quality": getattr(pm, "video_quality", "auto") or "auto",
+            "play_next_queue": list(getattr(pm, "play_next_queue", []) or []),
+            "schedule": dict(getattr(pm, "schedule", {}) or {"enabled": False, "start_at": "", "pause_at": ""}),
             "failed_count": len(getattr(pm, "failed_tracks", {}) or {}),
             "upcoming": upcoming,
             "media_streams": {
@@ -802,6 +932,7 @@ class StreamController:
         # Worker Switched alert intentionally disabled.
         pm = self.playlist_managers.get(cid)
         audio_lang = getattr(pm, "audio_lang", "") if pm else ""
+        video_quality = getattr(pm, "video_quality", "auto") if pm else "auto"
         job = VideoSegmentJob(
             cid=cid,
             msg_id=msg_id,
@@ -809,9 +940,12 @@ class StreamController:
             client_index=client_index,
             start_offset_sec=max(0.0, float(seek_sec or 0.0)),
             audio_lang=audio_lang,
+            video_quality=video_quality,
         )
         try:
             await job.prepare()
+            if pm and hasattr(pm, "cache_track_meta"):
+                pm.cache_track_meta(msg_id, job.file_name, job.duration)
             return job
         except Exception as e:
             await job.stop()

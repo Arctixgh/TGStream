@@ -79,6 +79,7 @@ class VideoSegmentJob:
         max_buffered_segments: int = 8,
         start_offset_sec: float = 0.0,
         audio_lang: str = "",
+        video_quality: str = "auto",
     ):
         self.cid = cid
         self.msg_id = msg_id
@@ -88,6 +89,7 @@ class VideoSegmentJob:
         self.max_buffered_segments = max_buffered_segments
         self.start_offset_sec: float = max(0.0, float(start_offset_sec or 0.0))
         self.audio_lang: str = str(audio_lang or "").strip().lower()
+        self.video_quality: str = str(video_quality or "auto").strip().lower()
         self.audio_streams: list[dict] = []
         self.video_info: dict = {}
 
@@ -389,6 +391,10 @@ class VideoSegmentJob:
                 self.start_offset_sec = clamp_seek_seconds(self.start_offset_sec, self.duration)
             self._refresh_seek_baseline()
 
+        if self.video_quality in ("h264", "1080p", "720p", "480p"):
+            return True
+        if self.video_quality == "copy":
+            return False
         if mode == "h264":
             return True
         if mode == "copy":
@@ -439,8 +445,14 @@ class VideoSegmentJob:
         out_m3u8 = Path(self.playlist_path).as_posix()
         input_url = f"http://127.0.0.1:{web_server.ACTIVE_PORT}/_internal/media/{self.job_id}"
 
+        scale_args = []
+        if transcode_video and self.video_quality in ("1080p", "720p", "480p"):
+            target_h = {"1080p": 1080, "720p": 720, "480p": 480}[self.video_quality]
+            scale_args = ["-vf", f"scale=-2:'min(ih,{target_h})'"]
+
         vcodec_args = (
             [
+                *scale_args,
                 "-c:v", "libx264",
                 "-preset", "veryfast",
                 "-crf", "23",

@@ -325,6 +325,9 @@ def _build_overview() -> dict:
             "membership": ClientManager.channel_membership.get(cid),
             "playback_mode": st.get("playback_mode", "loop-all"),
             "audio_lang": st.get("audio_lang", ""),
+            "video_quality": st.get("video_quality", "auto"),
+            "play_next_queue": st.get("play_next_queue", []),
+            "schedule": st.get("schedule") or {"enabled": False, "start_at": "", "pause_at": ""},
             "failed_count": st.get("failed_count", 0),
             "failed_tracks": pm.get_failed_tracks() if hasattr(pm, "get_failed_tracks") else [],
             "media_streams": st.get("media_streams") or {"video": {}, "audio": []},
@@ -780,20 +783,38 @@ async def admin_playlist_items(
     next_id = controller.playlist_players[cid].peek_next() if cid in controller.playlist_players else None
 
     raw_q = q.strip()
+    low_q = raw_q.lower()
     pl = list(pm.playlist)
     full_total = len(pl)
+    track_meta = getattr(pm, "track_meta", {}) or {}
+    queued_set = set(getattr(pm, "play_next_queue", []) or [])
+
+    def _build_item(idx: int, mid: int) -> dict:
+        meta = track_meta.get(mid) or {}
+        return {
+            "index": idx + 1,
+            "msg_id": mid,
+            "is_current": mid == current_id,
+            "is_next": mid == next_id,
+            "is_queued": mid in queued_set,
+            "file_name": str(meta.get("file_name") or ""),
+            "duration_sec": float(meta.get("duration_sec") or 0.0),
+        }
+
     if raw_q.startswith("#"):
         num_q = raw_q[1:].strip()
         items = [
-            {"index": idx + 1, "msg_id": mid, "is_current": mid == current_id, "is_next": mid == next_id}
+            _build_item(idx, mid)
             for idx, mid in enumerate(pl)
             if not num_q or str(idx + 1).startswith(num_q)
         ]
     else:
         items = [
-            {"index": idx + 1, "msg_id": mid, "is_current": mid == current_id, "is_next": mid == next_id}
+            _build_item(idx, mid)
             for idx, mid in enumerate(pl)
-            if not raw_q or raw_q in str(mid)
+            if not raw_q
+            or raw_q in str(mid)
+            or low_q in str((track_meta.get(mid) or {}).get("file_name") or "").lower()
         ]
 
     ranges = []
@@ -908,6 +929,9 @@ async def admin_channel_message_preview(
     if cap:
         cap = " ".join(str(cap).split())
         out["caption"] = cap if len(cap) <= 300 else cap[:297] + "…"
+
+    if hasattr(pm, "cache_track_meta") and (out.get("file_name") or out.get("duration")):
+        pm.cache_track_meta(msg_id, out.get("file_name", ""), float(out.get("duration") or 0.0))
 
     return JSONResponse(out)
 
@@ -1071,6 +1095,20 @@ class AudioLangPayload(BaseModel):
     audio_lang: str = Field("", max_length=32)
 
 
+class QueueNextPayload(BaseModel):
+    msg_id: int
+
+
+class VideoQualityPayload(BaseModel):
+    quality: str = Field("auto", min_length=1, max_length=16)
+
+
+class SchedulePayload(BaseModel):
+    enabled: bool = False
+    start_at: str = Field("", max_length=8)
+    pause_at: str = Field("", max_length=8)
+
+
 @admin_router.post("/channel/{cid}/mode")
 async def admin_channel_mode(cid: int, payload: PlaybackModePayload, _: str = Depends(require_admin)):
     controller = _ctrl()
@@ -1085,6 +1123,40 @@ async def admin_channel_audio(cid: int, payload: AudioLangPayload, _: str = Depe
     _get_pm(cid)
     audio_lang = controller.set_audio_lang(cid, payload.audio_lang)
     return JSONResponse({"ok": True, "cid": cid, "audio_lang": audio_lang, "overview": _build_overview()})
+
+
+@admin_router.post("/channel/{cid}/queue-next")
+async def admin_channel_queue_next(cid: int, payload: QueueNextPayload, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    ok = controller.queue_next(cid, payload.msg_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Message ID {payload.msg_id} not found in playlist")
+    return JSONResponse({"ok": True, "cid": cid, "msg_id": payload.msg_id, "overview": _build_overview()})
+
+
+@admin_router.delete("/channel/{cid}/queue-next")
+async def admin_channel_clear_queue(cid: int, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    controller.clear_play_next_queue(cid)
+    return JSONResponse({"ok": True, "cid": cid, "overview": _build_overview()})
+
+
+@admin_router.post("/channel/{cid}/quality")
+async def admin_channel_quality(cid: int, payload: VideoQualityPayload, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    quality = controller.set_video_quality(cid, payload.quality)
+    return JSONResponse({"ok": True, "cid": cid, "video_quality": quality, "overview": _build_overview()})
+
+
+@admin_router.post("/channel/{cid}/schedule")
+async def admin_channel_schedule(cid: int, payload: SchedulePayload, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    sched = controller.set_schedule(cid, payload.enabled, payload.start_at, payload.pause_at)
+    return JSONResponse({"ok": True, "cid": cid, "schedule": sched, "overview": _build_overview()})
 
 
 @admin_router.get("/channel/{cid}/failed")
