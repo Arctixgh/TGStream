@@ -433,6 +433,14 @@ class TestIdlePause(unittest.TestCase):
         }
         self.assertEqual(fmt_schedule(sched, in_sched_pause=True), "09:00–12:00, 18:00–23:00 (Off-hours)")
         self.assertEqual(fmt_schedule(sched, in_sched_pause=False), "09:00–12:00, 18:00–23:00 (Active)")
+        self.assertEqual(
+            fmt_schedule(sched, in_sched_pause=False, now_hm="20:00"),
+            "09:00–12:00, 18:00–23:00 (Active) · Next: Pause at 23:00",
+        )
+        self.assertEqual(
+            fmt_schedule(sched, in_sched_pause=True, now_hm="23:30"),
+            "09:00–12:00, 18:00–23:00 (Off-hours) · Next: Start at 09:00",
+        )
         self.assertEqual(fmt_schedule({"enabled": False}, in_sched_pause=False), "Off")
         self.assertEqual(state_icon({"running": False, "paused": False}, {}, in_sched_pause=True), ("⏰", "Scheduled"))
         self.assertEqual(state_icon({"running": True, "paused": True}, {}, in_sched_pause=True), ("⏰", "Scheduled Pause"))

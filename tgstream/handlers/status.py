@@ -707,7 +707,8 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
     plist  = data["playlist"]
 
     sched = data.get("schedule")
-    in_sched_pause = StreamController._is_in_scheduled_pause(sched, datetime.now(timezone).strftime("%H:%M"))
+    now_hm = datetime.now(timezone).strftime("%H:%M")
+    in_sched_pause = StreamController._is_in_scheduled_pause(sched, now_hm)
     icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
     client_idx  = controller.last_client.get(cid, "—")
     track       = player.get("current_index", 0) + 1
@@ -753,7 +754,7 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
         KV_ROW(UI_LABELS["progress"], CONCAT(bar, " ", B(f"{pct:.1f}%"))),
         KV_ROW(UI_LABELS["size"], CONCAT(CODE(done), " / ", CODE(total_sz))),
         KV_ROW(UI_LABELS["next_scan"], CODE(scan_str)),
-        KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_sched_pause))),
+        KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_sched_pause, now_hm))),
         KV_ROW(UI_LABELS["local_url"], CODE(f"{local_base}/hls/{cid}/index.m3u8")),
     ]
     if network_base:

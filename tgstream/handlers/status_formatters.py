@@ -65,7 +65,34 @@ def progress_bar(pct: float, width: int = 12) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
-def fmt_schedule(sched: dict | None, in_sched_pause: bool = False) -> str:
+def fmt_next_schedule(sched: dict | None, now_hm: str) -> str:
+    if not sched or not sched.get("enabled"):
+        return "—"
+    raw_slots = sched.get("slots")
+    slots = [s for s in raw_slots if isinstance(s, dict)] if isinstance(raw_slots, list) and raw_slots else []
+    if not slots and (sched.get("start_at") or sched.get("pause_at")):
+        slots = [{"enabled": True, "start_at": sched.get("start_at", ""), "pause_at": sched.get("pause_at", "")}]
+    events: list[tuple[str, str]] = []
+    for s in slots:
+        if s.get("enabled") is False:
+            continue
+        st = str(s.get("start_at") or "").strip()
+        pa = str(s.get("pause_at") or "").strip()
+        if st:
+            events.append((st, "Start"))
+        if pa:
+            events.append((pa, "Pause"))
+    if not events:
+        return "—"
+    events.sort(key=lambda item: item[0])
+    for hhmm, action in events:
+        if hhmm > now_hm:
+            return f"{action} at {hhmm}"
+    hhmm, action = events[0]
+    return f"{action} at {hhmm}"
+
+
+def fmt_schedule(sched: dict | None, in_sched_pause: bool = False, now_hm: str = "") -> str:
     if not sched or not sched.get("enabled"):
         return "Off"
     raw_slots = sched.get("slots")
@@ -80,7 +107,12 @@ def fmt_schedule(sched: dict | None, in_sched_pause: bool = False) -> str:
         for s in slots
     ]
     suffix = " (Off-hours)" if in_sched_pause else " (Active)"
-    return ", ".join(parts) + suffix
+    out = ", ".join(parts) + suffix
+    if now_hm:
+        nxt = fmt_next_schedule(sched, now_hm)
+        if nxt != "—":
+            out += f" · Next: {nxt}"
+    return out
 
 
 def state_icon(ctrl: dict, stream: dict, in_sched_pause: bool = False) -> tuple[str, str]:
