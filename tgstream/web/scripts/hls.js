@@ -336,8 +336,11 @@
             ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
             : "";
         const isSleeping = ch.state === "sleeping" || Boolean(ch.paused_idle);
-        const endInfo = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
-        const badgeLabel = isSleeping ? "💤 sleeping" : ch.state;
+        const isScheduled = ch.state === "scheduled";
+        const endInfo = isScheduled
+          ? { full: ch.schedule?.start_at ? `Starts ${ch.schedule.start_at}` : "Scheduled", short: ch.schedule?.start_at || "Scheduled" }
+          : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
+        const badgeLabel = isSleeping ? "💤 sleeping" : (isScheduled ? "⏰ scheduled" : ch.state);
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
         return `

@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.6.2-0ea5e9?style=for-the-badge" alt="Version v6.6.2" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.7.0-0ea5e9?style=for-the-badge" alt="Version v6.7.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -280,6 +280,8 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 | `GET /api/v1` | API version and resource discovery |
 | `GET /api/v1/health` | Liveness and aggregate client/playlist counts |
 | `GET /api/v1/streams` | Live channel state, track progress, `Ends` ETA, throughput, and base URLs |
+| `GET /playlist.m3u` | IPTV M3U playlist with `url-tvg` EPG auto-discovery, `tvg-id`, `tvg-chno`, and `tvg-logo` (excludes `idle`, `paused`, and `scheduled` off-hours channels) |
+| `GET /epg.xml` | Standard XMLTV EPG (Now Playing + upcoming queue with auto-cached track metadata); gzipped alias at `/epg.xml.gz` |
 | `GET /api/v1/channel/{cid}/logo` | Cached Telegram channel logo JPEG (`404` when unavailable) |
 | `GET /hls/{cid}/{file_name}` | Live `.m3u8` playlist and `.ts` media segments |
 | `GET /health` | Backwards-compatible liveness alias |
@@ -326,7 +328,7 @@ TgStream3.0Code/
 │   ├── wrangler.toml               # compatibility_date = "2026-01-01" & nodejs_compat
 │   └── README.md                   # Worker setup & deployment guide
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v6.6.2), loop & controller init
+│   ├── __init__.py                 # Version metadata (v6.7.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image

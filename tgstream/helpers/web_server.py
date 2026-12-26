@@ -1,12 +1,16 @@
 import asyncio
 import contextlib
+import gzip
 import html as html_lib
 import os
 import re
 import socket
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
+from xml.sax.saxutils import escape as xml_escape
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
@@ -303,8 +307,13 @@ def _collect_streams_payload() -> dict:
             hls and hls.running and (hls.latest_playlist or (Path(HLS_PATH) / str(cid) / "index.m3u8").is_file())
         )
 
+        sched = st.get("schedule") or {}
+        is_sched_off = (
+            cid in (getattr(controller, "_scheduled_skipped", None) or ())
+            or cid in (getattr(controller, "_scheduled_paused", None) or ())
+        )
         if not ctrl.get("running"):
-            state = "idle"
+            state = "scheduled" if is_sched_off else "idle"
         elif ctrl.get("paused"):
             state = "paused"
         elif ctrl.get("paused_idle"):
@@ -314,11 +323,18 @@ def _collect_streams_payload() -> dict:
         else:
             state = "buffering"
 
+        default_name = (
+            f"Scheduled off-hours (starts {sched.get('start_at')})"
+            if state == "scheduled" and sched.get("start_at")
+            else ("Scheduled off-hours" if state == "scheduled" else ("Sleeping..." if ctrl.get("paused_idle") else "Preparing..."))
+        )
+
         channels.append({
             "cid": cid,
             "channel_name": plist.get("channel_name") or str(cid),
             "state": state,
             "paused_idle": bool(ctrl.get("paused_idle")),
+            "schedule": sched,
             "hls_ready": hls_ready,
             "hls_url": f"/hls/{cid}/index.m3u8",
             "logo_url": f"/api/v1/channel/{cid}/logo",
@@ -326,7 +342,7 @@ def _collect_streams_payload() -> dict:
             "playlist_size": player.get("playlist_size", 0),
             "msg_id": stream.get("msg_id") or player.get("current_id"),
             "next_id": player.get("next_id"),
-            "file_name": stream.get("file_name") or ("Sleeping..." if ctrl.get("paused_idle") else "Preparing..."),
+            "file_name": stream.get("file_name") or default_name,
             "progress": stream.get("progress", 0),
             "speed_bps": stream.get("speed", 0),
             "bytes_sent": stream.get("bytes_sent", 0),
@@ -387,10 +403,13 @@ async def api_streams():
 async def m3u_playlist(request: Request):
     payload = _collect_streams_payload()
     base = str(request.base_url).rstrip("/")
-    lines = ["#EXTM3U"]
+    epg_url = f"{base}/epg.xml"
+    lines = [f'#EXTM3U url-tvg="{epg_url}" x-tvg-url="{epg_url}"']
+    chno = 0
     for ch in payload.get("channels") or []:
-        if ch.get("state") in ("idle", "paused"):
+        if ch.get("state") in ("idle", "paused", "scheduled"):
             continue
+        chno += 1
         cid = ch.get("cid")
         raw_name = str(ch.get("channel_name") or cid or "Channel").replace("\r", " ").replace("\n", " ").strip()
         safe_attr_name = raw_name.replace('"', "'")
@@ -399,7 +418,7 @@ async def m3u_playlist(request: Request):
         stream_url = f"{base}{hls_path}"
         logo_attr = f' tvg-logo="{logo}"' if logo else ""
         lines.append(
-            f'#EXTINF:-1 tvg-id="{cid}" tvg-name="{safe_attr_name}"{logo_attr} group-title="TGStream",{raw_name}'
+            f'#EXTINF:-1 tvg-id="{cid}" tvg-chno="{chno}" tvg-name="{safe_attr_name}"{logo_attr} group-title="TGStream",{raw_name}'
         )
         lines.append(stream_url)
     body = "\n".join(lines) + "\n"
@@ -408,6 +427,156 @@ async def m3u_playlist(request: Request):
         media_type="audio/x-mpegurl; charset=utf-8",
         headers={
             "Content-Disposition": 'inline; filename="tgstream.m3u"',
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+        },
+    )
+
+
+_EPG_EXT_RE = re.compile(r"\.(mp4|mkv|avi|mov|webm|ts|m4v)$", re.IGNORECASE)
+_EPG_DEFAULT_DURATION_SEC = 1800.0
+
+
+def _clean_epg_title(raw_name: str) -> str:
+    cleaned = _EPG_EXT_RE.sub("", (raw_name or "").strip())
+    cleaned = re.sub(r"[_]+", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or "Live Stream"
+
+
+def _format_xmltv_time(ts: float) -> str:
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y%m%d%H%M%S +0000")
+
+
+def _build_xmltv_epg(base_url: str, now_ts: Optional[float] = None) -> str:
+    payload = _collect_streams_payload()
+    base = (base_url or "").rstrip("/")
+    now = float(now_ts if now_ts is not None else time.time())
+    active_channels = [
+        ch for ch in (payload.get("channels") or [])
+        if ch.get("state") not in ("idle", "paused", "scheduled")
+    ]
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<tv generator-info-name="{xml_escape(__title__)}" generator-info-url="{xml_escape(base)}">',
+    ]
+
+    for ch in active_channels:
+        cid = str(ch.get("cid"))
+        raw_name = str(ch.get("channel_name") or cid).replace("\r", " ").replace("\n", " ").strip()
+        lines.append(f'  <channel id="{xml_escape(cid)}">')
+        lines.append(f"    <display-name>{xml_escape(raw_name)}</display-name>")
+        if ch.get("logo_url"):
+            logo_url = f"{base}{ch['logo_url']}"
+            lines.append(f'    <icon src="{xml_escape(logo_url)}" />')
+        lines.append("  </channel>")
+
+    for ch in active_channels:
+        cid = str(ch.get("cid"))
+        raw_file = str(ch.get("file_name") or "Live Stream").strip()
+        title = _clean_epg_title(raw_file)
+        elapsed = max(0.0, float(ch.get("elapsed_sec") or 0.0))
+        duration = float(ch.get("duration_sec") or 0.0)
+        ends_at = ch.get("ends_at_ts")
+
+        start_ts = now - elapsed if elapsed > 0 else now
+        if ends_at and float(ends_at) > start_ts:
+            stop_ts = float(ends_at)
+        elif duration > 0:
+            stop_ts = start_ts + max(duration, elapsed + 60.0)
+        else:
+            stop_ts = start_ts + _EPG_DEFAULT_DURATION_SEC
+
+        desc_parts = [raw_file]
+        if ch.get("track_index") and ch.get("playlist_size"):
+            desc_parts.append(f"Track {ch['track_index']}/{ch['playlist_size']}")
+        if ch.get("msg_id") is not None:
+            desc_parts.append(f"Msg {ch['msg_id']}")
+        size_bytes = int(ch.get("file_size") or 0)
+        if size_bytes > 0:
+            desc_parts.append(f"{size_bytes / (1024 * 1024):.1f} MB")
+        desc = " • ".join(desc_parts)
+
+        lines.append(
+            f'  <programme start="{_format_xmltv_time(start_ts)}" stop="{_format_xmltv_time(stop_ts)}" channel="{xml_escape(cid)}">'
+        )
+        lines.append(f'    <title lang="en">{xml_escape(title)}</title>')
+        lines.append(f'    <desc lang="en">{xml_escape(desc)}</desc>')
+        lines.append("  </programme>")
+
+        cursor_ts = stop_ts
+        for up in ch.get("upcoming") or []:
+            u_raw = str(up.get("file_name") or f"Msg {up.get('msg_id', '')}").strip()
+            u_title = _clean_epg_title(u_raw)
+            est_start = up.get("est_start_ts")
+            u_start = max(cursor_ts, float(est_start)) if est_start is not None else cursor_ts
+            u_dur = float(up.get("duration_sec") or 0.0) or _EPG_DEFAULT_DURATION_SEC
+            u_stop = u_start + u_dur
+            u_desc = f"Up Next • {u_raw}" + (f" • Msg {up['msg_id']}" if up.get("msg_id") is not None else "")
+            lines.append(
+                f'  <programme start="{_format_xmltv_time(u_start)}" stop="{_format_xmltv_time(u_stop)}" channel="{xml_escape(cid)}">'
+            )
+            lines.append(f'    <title lang="en">{xml_escape(u_title)}</title>')
+            lines.append(f'    <desc lang="en">{xml_escape(u_desc)}</desc>')
+            lines.append("  </programme>")
+            cursor_ts = u_stop
+
+    lines.append("</tv>")
+    return "\n".join(lines) + "\n"
+
+
+async def _ensure_epg_upcoming_meta() -> None:
+    try:
+        from tgstream import controller
+
+        players = getattr(controller, "playlist_players", None) or {}
+        managers = getattr(controller, "playlist_managers", None) or {}
+        tasks = []
+        for cid, pm in list(managers.items()):
+            player = players.get(cid)
+            if not player or not hasattr(pm, "ensure_track_meta"):
+                continue
+            ids = []
+            cur_id = player.get_current() if hasattr(player, "get_current") else getattr(player, "current_id", None)
+            if cur_id is not None:
+                ids.append(cur_id)
+            if hasattr(player, "peek_upcoming"):
+                ids.extend(player.peek_upcoming(5))
+            if ids:
+                tasks.append(pm.ensure_track_meta(ids))
+        if tasks:
+            await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=3.0)
+    except Exception:
+        pass
+
+
+@app.get("/epg.xml")
+@public_api_router.get("/epg.xml")
+async def xmltv_epg(request: Request):
+    await _ensure_epg_upcoming_meta()
+    base = str(request.base_url).rstrip("/")
+    body = _build_xmltv_epg(base)
+    return Response(
+        content=body,
+        media_type="application/xml; charset=utf-8",
+        headers={
+            "Content-Disposition": 'inline; filename="tgstream-epg.xml"',
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+        },
+    )
+
+
+@app.get("/epg.xml.gz")
+@public_api_router.get("/epg.xml.gz")
+async def xmltv_epg_gz(request: Request):
+    await _ensure_epg_upcoming_meta()
+    base = str(request.base_url).rstrip("/")
+    xml_bytes = _build_xmltv_epg(base).encode("utf-8")
+    return Response(
+        content=gzip.compress(xml_bytes),
+        media_type="application/gzip",
+        headers={
+            "Content-Disposition": 'inline; filename="tgstream-epg.xml.gz"',
             "Cache-Control": "no-cache, no-store, must-revalidate",
         },
     )

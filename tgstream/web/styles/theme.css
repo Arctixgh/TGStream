@@ -225,6 +225,8 @@ input:focus, select:focus, textarea:focus {
 .badge.paused .dot { background: var(--amber); }
 .badge.sleeping { color: #a5b4fc; background: rgba(129, 140, 248, 0.14); border-color: rgba(129, 140, 248, 0.35); }
 .badge.sleeping .dot { background: #818cf8; }
+.badge.scheduled { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-border); }
+.badge.scheduled .dot { background: var(--amber); }
 .badge.idle, .badge.stopped { color: var(--muted); background: var(--surface-2); }
 .badge.idle .dot { background: var(--dim); }
 

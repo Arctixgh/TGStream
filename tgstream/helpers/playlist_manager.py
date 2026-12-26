@@ -257,6 +257,88 @@ class PlaylistManager:
                 self.save()
         return cnt
 
+    @staticmethod
+    def _extract_msg_meta(msg) -> tuple[str, float]:
+        media = getattr(msg, "video", None) or getattr(msg, "document", None)
+        fname = str(getattr(media, "file_name", None) or "").strip() if media else ""
+        if not fname:
+            cap = str(getattr(msg, "caption", None) or "").strip()
+            if cap:
+                fname = cap.splitlines()[0].strip()[:120]
+        dur = float(getattr(media, "duration", 0.0) or 0.0) if media else 0.0
+        return fname, dur
+
+    def _cache_msg_meta(self, msg) -> bool:
+        try:
+            mid = int(getattr(msg, "id", 0))
+        except (TypeError, ValueError):
+            return False
+        if not mid:
+            return False
+        fname, dur = self._extract_msg_meta(msg)
+        if not fname and dur <= 0:
+            return False
+        prev = self.track_meta.get(mid) or {}
+        merged_name = fname or str(prev.get("file_name") or "").strip()
+        merged_dur = round(max(0.0, dur or float(prev.get("duration_sec") or 0.0)), 1)
+        if prev.get("file_name") == merged_name and float(prev.get("duration_sec") or 0.0) == merged_dur:
+            return False
+        self.track_meta[mid] = {
+            "file_name": merged_name,
+            "duration_sec": merged_dur,
+        }
+        return True
+
+    async def ensure_track_meta(self, message_ids: List[int]) -> int:
+        """Batch-fetch and cache metadata for playlist message IDs missing from track_meta."""
+        playlist_set = set(self.playlist)
+        attempted = getattr(self, "_meta_attempted_ids", None)
+        if attempted is None:
+            attempted = set()
+            self._meta_attempted_ids = attempted
+
+        missing: List[int] = []
+        for raw_id in message_ids:
+            try:
+                mid = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if mid not in playlist_set or mid in attempted:
+                continue
+            meta = self.track_meta.get(mid) or {}
+            if meta.get("file_name"):
+                continue
+            missing.append(mid)
+
+        if not missing:
+            return 0
+
+        batch = missing[:20]
+        attempted.update(batch)
+        try:
+            _, client = ClientManager.get_least_loaded()
+        except Exception:
+            client = ClientManager.main or ClientManager.helper
+        if not client:
+            return 0
+
+        try:
+            msgs = await client.get_messages(self.chat_id, batch)
+        except Exception as e:
+            LOGGER.debug(f"[{format_channel_label(self.chat_id, self.channel_name)}] ensure_track_meta failed: {e}")
+            return 0
+
+        if not isinstance(msgs, list):
+            msgs = [msgs] if msgs else []
+        updated = 0
+        for msg in msgs:
+            if msg and not getattr(msg, "empty", False) and self._is_video(msg):
+                if self._cache_msg_meta(msg):
+                    updated += 1
+        if updated:
+            self.save()
+        return updated
+
     def cache_track_meta(self, message_id: int, file_name: str = "", duration_sec: float = 0.0) -> None:
         try:
             mid = int(message_id)
@@ -622,6 +704,7 @@ class PlaylistManager:
                     continue
                 if self._is_video(msg):
                     temp.append(msg.id)
+                    self._cache_msg_meta(msg)
                     latest = max(latest, msg.id)
                     if len(temp) - last_log >= 200:
                         last_log = len(temp)
@@ -682,6 +765,7 @@ class PlaylistManager:
                     if self._is_video(msg) and msg.id not in playlist_set:
                         new_ids.append(msg.id)
                         playlist_set.add(msg.id)
+                        self._cache_msg_meta(msg)
                         local_latest = max(local_latest, msg.id)
 
                 if not new_ids:
