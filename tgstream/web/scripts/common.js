@@ -28,7 +28,7 @@
     return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
   }
 
-  function fmtEndsText(pb, isPaused, isRunning) {
+  function fmtEndsText(pb, isPaused, isRunning, isSleeping) {
     const info = pb || {};
     const dur = Number(info.duration_sec || 0);
     const elapsed = Number(info.elapsed_sec || 0);
@@ -38,7 +38,10 @@
 
     const pos = dur > 0 ? `${fmtDuration(elapsed)} / ${fmtDuration(dur)}` : `${fmtDuration(elapsed)} played`;
     let ends = "Calculating…";
-    if (isPaused) {
+    if (isSleeping && !isPaused) {
+      const remTxt = rem != null ? `${fmtDuration(rem)} left` : "wakes on play";
+      ends = `💤 Sleeping (${remTxt})`;
+    } else if (isPaused) {
       const remTxt = rem != null ? `${fmtDuration(rem)} left` : "—";
       ends = `⏸ Paused (${remTxt})`;
     } else if (rem != null && endsTs) {

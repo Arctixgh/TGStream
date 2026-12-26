@@ -40,6 +40,9 @@ def fmt_playback_end(ctrl: dict | None, playback: dict | None) -> tuple[str, str
     pos_str = f"{fmt_duration(elapsed)} / {fmt_duration(dur)}" if dur > 0 else f"{fmt_duration(elapsed)} played"
     if not ctrl or not ctrl.get("running"):
         return "—", "—", "—"
+    if ctrl.get("paused_idle"):
+        rem_txt = fmt_duration(rem) if rem is not None else "—"
+        return pos_str, f"💤 Sleeping ({rem_txt} left)", "Sleeping"
     if ctrl.get("paused"):
         rem_txt = fmt_duration(rem) if rem is not None else "—"
         return pos_str, f"⏸ Paused ({rem_txt} left)", "Paused"
@@ -66,6 +69,8 @@ def state_icon(ctrl: dict, stream: dict) -> tuple[str, str]:
     """Return (icon, label) for the current stream state."""
     if not ctrl["running"]:
         return "⛔", "Idle"
+    if ctrl.get("paused_idle"):
+        return "💤", "Sleeping"
     if ctrl["paused"]:
         return "⏸", "Paused"
     if stream.get("running"):

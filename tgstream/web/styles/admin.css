@@ -1867,6 +1867,9 @@ details.breakdown summary {
 .card[data-state="paused"] {
   border-top: 3px solid var(--amber);
 }
+.card[data-state="sleeping"] {
+  border-top: 3px solid #818cf8;
+}
 .card[data-state="buffering"] {
   border-top: 3px solid var(--cyan);
 }

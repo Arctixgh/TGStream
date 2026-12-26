@@ -255,6 +255,8 @@ def _build_overview() -> dict:
             stream_state = "idle"
         elif ctrl.get("paused"):
             stream_state = "paused"
+        elif ctrl.get("paused_idle"):
+            stream_state = "sleeping"
         elif stream.get("running"):
             stream_state = "live"
         else:
@@ -267,7 +269,8 @@ def _build_overview() -> dict:
             cur_msg_id_int = 0
         stream_mid = stream.get("msg_id")
         switching = bool(
-            cur_msg_id_int > 0
+            not ctrl.get("paused_idle")
+            and cur_msg_id_int > 0
             and stream_mid is not None
             and str(stream_mid) != str(cur_msg_id_int)
         )
@@ -279,13 +282,14 @@ def _build_overview() -> dict:
             "controller": {
                 "running": bool(ctrl.get("running")),
                 "paused": bool(ctrl.get("paused")),
+                "paused_idle": bool(ctrl.get("paused_idle")),
                 "client_index": controller.last_client.get(cid),
             },
             "stream": {
                 "running": bool(stream.get("running")),
                 "msg_id": cur_msg_id,
                 "thumb_url": f"/api/v1/admin/channel/{cid}/message/{cur_msg_id_int}/thumb" if cur_msg_id_int > 0 else "",
-                "file_name": f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or "Preparing..."),
+                "file_name": f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or ("Sleeping..." if ctrl.get("paused_idle") else "Preparing...")),
                 "progress": 0 if switching else stream.get("progress", 0),
                 "bytes_sent": 0 if switching else stream.get("bytes_sent", 0),
                 "file_size": 0 if switching else stream.get("file_size", 0),

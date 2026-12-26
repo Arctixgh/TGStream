@@ -1,10 +1,11 @@
 import asyncio
 import json
 import os
-from time import time
+from time import monotonic, time
 from typing import Dict, Iterable, List, Optional, Set
 from pyrogram.errors import MessageIdInvalid
 
+from tgstream.config import Telegram
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.storage import get_storage
@@ -54,6 +55,12 @@ class StreamController:
         self._buffering_channels: Set[int] = set()
         self._scheduler_task: Optional[asyncio.Task] = None
         self._last_sched_minute: Dict[int, str] = {}
+
+        # auto-pause on viewer inactivity
+        self.idle_pause_sec: float = float(getattr(Telegram, "IDLE_PAUSE_SEC", 0) or 0)
+        self.last_viewer_at: Dict[int, float] = {}
+        self._viewer_events: Dict[int, asyncio.Event] = {}
+        self._warmed_up_at: Dict[int, Optional[float]] = {}
 
     def load_channels(self, env_channels: Iterable[int]) -> List[int]:
         """Merge .env CHANNELS with persisted playlist/channels.json state."""
@@ -109,11 +116,13 @@ class StreamController:
             self.states[cid] = {
                 "running": False,
                 "paused": False,
+                "paused_idle": False,
             }
 
             self.skip_flags[cid] = False
             self.manual_jump[cid] = False
             self._interrupt_events[cid] = asyncio.Event()
+            self._viewer_events[cid] = asyncio.Event()
 
     async def add_channel(self, cid: int, start_now: bool = True) -> None:
         """Register a channel persistently, check bot access, and optionally start streaming."""
@@ -169,6 +178,9 @@ class StreamController:
         self.skip_flags.pop(cid, None)
         self.manual_jump.pop(cid, None)
         self._interrupt_events.pop(cid, None)
+        self._viewer_events.pop(cid, None)
+        self.last_viewer_at.pop(cid, None)
+        self._warmed_up_at.pop(cid, None)
         self._buffering_channels.discard(cid)
         self.last_client.pop(cid, None)
         self.byte_streamers.pop(cid, None)
@@ -251,10 +263,13 @@ class StreamController:
             self.skip_flags[target_cid] = False
             self.manual_jump[target_cid] = False
             self._interrupt_events[target_cid].clear()
+            self._viewer_events.setdefault(target_cid, asyncio.Event()).clear()
+            self._warmed_up_at[target_cid] = None
 
             self.states[target_cid] = {
                 "running": True,
                 "paused": False,
+                "paused_idle": False,
             }
             if target_cid not in self.pending_seek:
                 saved_elapsed = float(
@@ -433,11 +448,14 @@ class StreamController:
         )
 
     def resume(self, cid: int):
+        was_idle = bool(self.states.get(cid, {}).get("paused_idle"))
         if cid in self.states:
             self.states[cid]["paused"] = False
         hls = self.hls_sessions.get(cid)
         if hls:
             hls.resume()
+        if was_idle:
+            self.touch_viewer(cid)
         LOGGER.info(f"[{format_channel_label(cid)}] {LOG_MESSAGES['stream_resumed']}")
         schedule_log_alert(
             ALERT_CHANNEL_STREAM_RESUMED,
@@ -472,6 +490,91 @@ class StreamController:
             key=f"reset:{cid}",
             cooldown=30.0,
         )
+
+    def touch_viewer(self, cid: int) -> None:
+        """Record viewer activity on an HLS endpoint and wake an idle-paused channel."""
+        self.last_viewer_at[cid] = monotonic()
+        ev = self._viewer_events.get(cid)
+        if ev is not None:
+            ev.set()
+
+    def _is_idle(self, cid: int, hls: HLSStreamSession) -> bool:
+        idle_sec = float(self.idle_pause_sec or 0.0)
+        if idle_sec <= 0:
+            return False
+        min_warmup = min(3, max(1, int(getattr(hls, "list_size", 10) or 10)))
+        if len(hls.window) < min_warmup:
+            return False
+        warmed_at = self._warmed_up_at.get(cid)
+        if warmed_at is None:
+            warmed_at = monotonic()
+            self._warmed_up_at[cid] = warmed_at
+        last_seen = self.last_viewer_at.get(cid, 0.0)
+        anchor = max(last_seen, warmed_at)
+        return (monotonic() - anchor) > idle_sec
+
+    async def _wait_if_idle(self, cid: int) -> bool:
+        """Sleep with zero CPU until a viewer connects or the channel is stopped/interrupted."""
+        idle_sec = float(self.idle_pause_sec or 0.0)
+        if idle_sec <= 0 or not self.states.get(cid, {}).get("running"):
+            return bool(self.states.get(cid, {}).get("running"))
+
+        viewer_event = self._viewer_events.setdefault(cid, asyncio.Event())
+        intr_event = self._interrupt_events.setdefault(cid, asyncio.Event())
+        viewer_event.clear()
+
+        last_seen = self.last_viewer_at.get(cid, 0.0)
+        if last_seen > 0.0 and (monotonic() - last_seen) <= idle_sec:
+            return True
+
+        if cid in self.states:
+            self.states[cid]["paused_idle"] = True
+        LOGGER.info(
+            f"[{format_channel_label(cid)}] 💤 Idle pause ({idle_sec:.0f}s without viewers); "
+            "sleeping until viewer connects"
+        )
+        schedule_log_alert(
+            "Channel Idle Pause",
+            [("Channel", cid), ("Timeout", f"{idle_sec:.0f}s without viewers")],
+            level="INFO",
+            key=f"idle_pause:{cid}",
+            cooldown=15.0,
+        )
+        try:
+            while self.states.get(cid, {}).get("running"):
+                if intr_event.is_set() or viewer_event.is_set():
+                    break
+                wait_viewer = asyncio.create_task(viewer_event.wait())
+                wait_intr = asyncio.create_task(intr_event.wait())
+                _done, pending = await asyncio.wait(
+                    [wait_viewer, wait_intr],
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for p in pending:
+                    if not p.done():
+                        p.cancel()
+                    try:
+                        await p
+                    except BaseException:
+                        pass
+                if viewer_event.is_set() or intr_event.is_set():
+                    break
+        finally:
+            if cid in self.states:
+                self.states[cid]["paused_idle"] = False
+
+        if not self.states.get(cid, {}).get("running"):
+            return False
+
+        LOGGER.info(f"[{format_channel_label(cid)}] ▶ Viewer connected; resuming stream from saved position")
+        schedule_log_alert(
+            "Channel Viewer Wake-Up",
+            [("Channel", cid), ("Status", "Viewer connected; resuming")],
+            level="INFO",
+            key=f"idle_wake:{cid}",
+            cooldown=15.0,
+        )
+        return True
 
     def _trigger_skip(self, cid: int):
         self.skip_flags[cid] = True
@@ -794,6 +897,24 @@ class StreamController:
             else self.byte_streamers.get(cid)
         )
         stream = streamer.get_status() if streamer else {}
+        pm = self.playlist_managers[cid]
+        if not stream and ctrl and ctrl.get("paused_idle") and current_msg_id is not None:
+            meta = (
+                pm.track_meta.get(int(current_msg_id))
+                if hasattr(pm, "track_meta") and str(current_msg_id).lstrip("-").isdigit()
+                else None
+            ) or {}
+            fname = self._known_file_name(cid, current_msg_id) or meta.get("file_name") or "Sleeping…"
+            stream = {
+                "running": False,
+                "msg_id": current_msg_id,
+                "file_name": fname,
+                "duration": float(meta.get("duration_sec") or 0.0),
+                "file_size": int(meta.get("file_size") or 0),
+                "bytes_sent": 0,
+                "speed": 0,
+                "progress": 0.0,
+            }
         hls = self.hls_sessions.get(cid)
 
         start_offset = float(getattr(current_job, "start_offset_sec", 0.0) or 0.0)
@@ -825,14 +946,13 @@ class StreamController:
             remaining_sec = None
 
         is_running = bool(ctrl and ctrl.get("running"))
-        is_paused = bool(ctrl and ctrl.get("paused"))
+        is_paused = bool(ctrl and (ctrl.get("paused") or ctrl.get("paused_idle")))
         ends_at_ts = (
             int(time() + remaining_sec)
             if (is_running and not is_paused and remaining_sec is not None)
             else None
         )
 
-        pm = self.playlist_managers[cid]
         upcoming_ids = player.peek_upcoming(4) if hasattr(player, "peek_upcoming") else []
         upcoming = []
         running_eta = ends_at_ts
@@ -1117,6 +1237,7 @@ class StreamController:
 
                 is_first_segment_of_video = True
                 skipped = False
+                idle_aborted = False
                 had_error = False
                 last_saved_at = time()
 
@@ -1124,6 +1245,18 @@ class StreamController:
                     while self.states[cid]["running"]:
                         if self.skip_flags[cid] or self._interrupt_events[cid].is_set():
                             skipped = True
+                            break
+
+                        if self._is_idle(cid, hls):
+                            idle_aborted = True
+                            start_off = float(getattr(current_job, "start_offset_sec", 0.0) or 0.0)
+                            pub_sec = float(getattr(hls, "current_job_published_sec", 0.0) or 0.0)
+                            resume_sec = round(start_off + pub_sec, 1)
+                            dur_sec = float(getattr(current_job, "duration", 0.0) or 0.0)
+                            if dur_sec > 0:
+                                resume_sec = min(resume_sec, dur_sec)
+                            self.pending_seek[cid] = resume_sec
+                            self._persist_playback_position(cid, elapsed_sec=resume_sec)
                             break
 
                         seg_task = asyncio.create_task(current_job.next_segment())
@@ -1266,10 +1399,27 @@ class StreamController:
 
                 if had_error:
                     _record_failure(msg_id, reason="Stream error during playback")
-                elif not skipped:
+                elif not skipped and not idle_aborted:
                     pm = self.playlist_managers.get(cid)
                     if pm and hasattr(pm, "clear_failed_track"):
                         pm.clear_failed_track(msg_id, save_now=False)
+
+                if idle_aborted:
+                    await _cancel_prebuffer_task()
+                    pre_job = self.prebuffer_jobs.pop(cid, None)
+                    if pre_job:
+                        await pre_job.stop()
+                    hls.prepare_after_skip()
+                    woke = await self._wait_if_idle(cid)
+                    self._warmed_up_at[cid] = None
+                    if not woke:
+                        break
+                    if self.skip_flags[cid] and not self.manual_jump[cid]:
+                        player.next()
+                        self.pending_seek.pop(cid, None)
+                        self._persist_playback_position(cid, elapsed_sec=0.0)
+                    self.manual_jump[cid] = False
+                    continue
 
                 if skipped:
                     LOGGER.info(f"[{format_channel_label(cid)}] ⏭ {LOG_MESSAGES['video_interrupted']}")

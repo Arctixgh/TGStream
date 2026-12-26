@@ -45,6 +45,7 @@ class Telegram:
     SLEEP_THRESHOLD = int(os.getenv("SLEEP_THRESHOLD", 30))
     MAX_CONCURRENT_TRANSMISSIONS = int(os.getenv("MAX_CONCURRENT_TRANSMISSIONS", 10))
     HLS_VIDEO_MODE = os.getenv("HLS_VIDEO_MODE", "auto").strip().lower() or "auto"
+    IDLE_PAUSE_SEC = float(os.getenv("IDLE_PAUSE_SEC", "0") or 0)
     COMMAND_REACTIONS_ENABLED = (
         os.getenv("COMMAND_REACTIONS_ENABLED", "true").strip().lower()
         in ("1", "true", "yes", "on")

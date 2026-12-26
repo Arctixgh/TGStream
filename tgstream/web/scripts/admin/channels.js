@@ -169,8 +169,11 @@
       if (curKey !== wantKey) {
         grid.innerHTML = channels.map(ch => {
           const isOpen = chBreakdownOpen.get(String(ch.cid)) !== false;
-          const cardState = (ch.controller && ch.controller.running && !ch.controller.paused) ? "live" :
-                            (ch.controller && ch.controller.paused) ? "paused" :
+          const isPaused = Boolean(ch.controller && ch.controller.paused);
+          const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
+          const cardState = (ch.controller && ch.controller.running && !isPaused && !isSleeping) ? "live" :
+                            isSleeping ? "sleeping" :
+                            isPaused ? "paused" :
                             (ch.stream && ch.stream.running) ? "buffering" : "idle";
           return `
             <article class="card" data-cid="${ch.cid}" data-state="${cardState}">
@@ -280,7 +283,9 @@
         const noTracksHint = !aList.length
           ? `<option value="" disabled>— No live tracks probed yet —</option>`
           : "";
-        const endInfo = fmtEndsText(ch.playback, ch.controller.paused, ch.controller.running);
+        const isPaused = Boolean(ch.controller && ch.controller.paused);
+        const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
+        const endInfo = fmtEndsText(ch.playback, isPaused, ch.controller.running, isSleeping);
         const trackStr = `${ch.player.current_index}/${ch.player.playlist_size}`;
         const curMsg = ch.stream.msg_id ?? "—";
         const durStr = fmtDurSec((ch.stream && ch.stream.duration) || (ch.playback && ch.playback.duration_sec));
@@ -299,12 +304,13 @@
         const badgeEl = card.querySelector('[data-slot="badge"]');
         if (badgeEl) {
           badgeEl.className = `badge ${ch.stream_state || "idle"}`;
-          badgeEl.textContent = ch.stream_state;
+          badgeEl.textContent = isSleeping ? "💤 sleeping" : (ch.stream_state || "idle");
         }
 
         // Update status border color
-        const cardState = (ch.controller && ch.controller.running && !ch.controller.paused) ? "live" :
-                          (ch.controller && ch.controller.paused) ? "paused" :
+        const cardState = (ch.controller && ch.controller.running && !isPaused && !isSleeping) ? "live" :
+                          isSleeping ? "sleeping" :
+                          isPaused ? "paused" :
                           (ch.stream && ch.stream.running) ? "buffering" : "idle";
         card.dataset.state = cardState;
 
@@ -421,7 +427,7 @@
         }
 
         const actEl = card.querySelector('[data-slot="actions"]');
-        const actState = `${Boolean(ch.controller.running)}:${Boolean(ch.controller.paused)}`;
+        const actState = `${Boolean(ch.controller.running)}:${isPaused}:${isSleeping}`;
         if (actEl && actEl.dataset.state !== actState) {
           actEl.dataset.state = actState;
           actEl.innerHTML = `
@@ -429,9 +435,11 @@
               ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true, this)">🛑 Stop</button>`
               : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start', false, this)">▶ Start</button>`
             }
-            ${ch.controller.paused
-              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">▶ Resume</button>`
-              : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause', false, this)">⏸ Pause</button>`
+            ${isSleeping
+              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">▶ Wake</button>`
+              : (isPaused
+                ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">▶ Resume</button>`
+                : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause', false, this)">⏸ Pause</button>`)
             }
             <button type="button" onclick="streamAction(${ch.cid}, 'skip', false, this)">⏩ Skip</button>
             <button type="button" onclick="streamAction(${ch.cid}, 'prev', false, this)">⏮ Prev</button>

@@ -307,6 +307,8 @@ def _collect_streams_payload() -> dict:
             state = "idle"
         elif ctrl.get("paused"):
             state = "paused"
+        elif ctrl.get("paused_idle"):
+            state = "sleeping"
         elif stream.get("running"):
             state = "live"
         else:
@@ -316,6 +318,7 @@ def _collect_streams_payload() -> dict:
             "cid": cid,
             "channel_name": plist.get("channel_name") or str(cid),
             "state": state,
+            "paused_idle": bool(ctrl.get("paused_idle")),
             "hls_ready": hls_ready,
             "hls_url": f"/hls/{cid}/index.m3u8",
             "logo_url": f"/api/v1/channel/{cid}/logo",
@@ -323,7 +326,7 @@ def _collect_streams_payload() -> dict:
             "playlist_size": player.get("playlist_size", 0),
             "msg_id": stream.get("msg_id") or player.get("current_id"),
             "next_id": player.get("next_id"),
-            "file_name": stream.get("file_name") or "Preparing...",
+            "file_name": stream.get("file_name") or ("Sleeping..." if ctrl.get("paused_idle") else "Preparing..."),
             "progress": stream.get("progress", 0),
             "speed_bps": stream.get("speed", 0),
             "bytes_sent": stream.get("bytes_sent", 0),
@@ -435,12 +438,16 @@ async def hls_files(cid: str, file_name: str):
     if not _SAFE_SEGMENT_RE.match(cid) or not _SAFE_SEGMENT_RE.match(file_name):
         raise HTTPException(status_code=400, detail=ERROR_MESSAGES["invalid_path"])
 
+    from tgstream import controller
+    try:
+        cid_int: int | None = int(cid)
+    except ValueError:
+        cid_int = None
+    if cid_int is not None:
+        controller.touch_viewer(cid_int)
+
     if file_name == "index.m3u8":
-        from tgstream import controller
-        try:
-            session = controller.hls_sessions.get(int(cid))
-        except ValueError:
-            session = None
+        session = controller.hls_sessions.get(cid_int) if cid_int is not None else None
 
         if session and session.latest_playlist:
             return Response(

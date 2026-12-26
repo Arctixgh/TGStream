@@ -11,7 +11,7 @@ StartTime = time()
 
 def get_version() -> str:
     MAJOR = "6"
-    MINOR = "4"
+    MINOR = "5"
     PATCH = "0"
     STATE = ""
 

@@ -286,8 +286,10 @@ def build_status_text(
         ch_name      = fmt_name(plist.get("channel_name") or str(cid), 28)
         cur_mid_int  = _status_channel_msg_id(stream, player)
         stream_mid   = stream.get("msg_id")
+        is_sleeping  = bool(ctrl and ctrl.get("paused_idle"))
         switching    = bool(
-            cur_mid_int > 0
+            not is_sleeping
+            and cur_mid_int > 0
             and (stream_mid is None or str(stream_mid) != str(cur_mid_int))
         )
 
@@ -300,7 +302,7 @@ def build_status_text(
                 KV_ROW(UI_CLIENT, CODE(f"#{client_idx}")),
                 KV_ROW(UI_PLAYLIST, I(f"📭 {UI_PLAYLIST_EMPTY}")),
             ]
-        elif not stream.get("running"):
+        elif not stream.get("running") and not is_sleeping:
             rows = [
                 KV_ROW(UI_CHANNEL_ID, CODE(cid)),
                 KV_ROW(UI_STATUS, CONCAT(icon, " ", B(label))),
@@ -427,7 +429,7 @@ def _dashboard_bulk_targets() -> dict[str, list[int]]:
         if ctrl is None:
             continue
         running = bool(ctrl.get("running"))
-        paused = bool(ctrl.get("paused"))
+        paused = bool(ctrl.get("paused") or ctrl.get("paused_idle"))
         if not running:
             targets["start"].append(cid)
         if running and not paused:
@@ -500,8 +502,8 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
                 f"remote_open:{cid}",
                 style=(
                     ButtonStyle.SUCCESS
-                    if (ctrl and ctrl.get("running") and not ctrl.get("paused"))
-                    else (ButtonStyle.PRIMARY if (ctrl and ctrl.get("paused")) else None)
+                    if (ctrl and ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"))
+                    else (ButtonStyle.PRIMARY if (ctrl and (ctrl.get("paused") or ctrl.get("paused_idle"))) else None)
                 ),
             )
             btn.new_row()
@@ -706,8 +708,10 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
     except (TypeError, ValueError):
         cur_mid_int = 0
     stream_mid = stream.get("msg_id")
+    is_sleeping = bool(ctrl and ctrl.get("paused_idle"))
     switching = bool(
-        cur_mid_int > 0
+        not is_sleeping
+        and cur_mid_int > 0
         and (stream_mid is None or str(stream_mid) != str(cur_mid_int))
     )
 
@@ -772,6 +776,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
         except Exception:
             ctrl = None
     is_paused = bool((ctrl or {}).get("paused"))
+    is_sleeping = bool((ctrl or {}).get("paused_idle") and not is_paused)
 
     btn = ButtonBuilder()
     btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", f"remote_refresh:{cid}", "header", style=ButtonStyle.PRIMARY)
@@ -783,7 +788,9 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     )
 
     btn.data_button(f"⏮ {UI_BUTTONS['previous']}", f"remote_prev:{cid}", style=ButtonStyle.PRIMARY)
-    if is_paused:
+    if is_sleeping:
+        btn.data_button("▶️ Wake Up", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
+    elif is_paused:
         btn.data_button(f"▶️ {UI_BUTTONS['resume']}", f"remote_resume:{cid}", style=ButtonStyle.SUCCESS)
     else:
         btn.data_button(f"⏸ {UI_BUTTONS['pause']}", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)

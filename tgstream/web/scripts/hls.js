@@ -77,7 +77,7 @@
       if (epgBox) epgBox.hidden = true;
       return;
     }
-    const info = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle");
+    const info = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", ch.state === "sleeping" || Boolean(ch.paused_idle));
     el.textContent = info.full !== "—" ? "🏁 " + info.full : "";
 
     if (epgBox && epgList) {
@@ -335,7 +335,9 @@
           logoUrl && chLogoCache.get(cidKey) !== "missing"
             ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
             : "";
-        const endInfo = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle");
+        const isSleeping = ch.state === "sleeping" || Boolean(ch.paused_idle);
+        const endInfo = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
+        const badgeLabel = isSleeping ? "💤 sleeping" : ch.state;
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
         return `
@@ -348,7 +350,7 @@
                   <div class="ch-id">${cidAttr} &bull; Worker ${esc(clientStr)}</div>
                 </div>
               </div>
-              <span class="badge ${esc(ch.state)}"><span class="dot"></span>${esc(ch.state)}</span>
+              <span class="badge ${esc(ch.state)}"><span class="dot"></span>${esc(badgeLabel)}</span>
             </div>
 
             <div class="now-playing">
