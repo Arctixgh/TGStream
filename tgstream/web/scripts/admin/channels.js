@@ -323,7 +323,24 @@
 
         const kvEl = card.querySelector('[data-slot="kv"]');
         if (kvEl) {
-          kvEl.innerHTML = `
+          let kvLive = kvEl.querySelector('[data-slot="kv-live"]');
+          let kvPrefs = kvEl.querySelector('[data-slot="kv-prefs"]');
+          let kvSched = kvEl.querySelector('[data-slot="kv-sched"]');
+          let kvUrl = kvEl.querySelector('[data-slot="kv-url"]');
+          if (!kvLive || !kvPrefs || !kvSched || !kvUrl) {
+            kvEl.innerHTML = `
+              <div data-slot="kv-live" style="display:contents"></div>
+              <div data-slot="kv-prefs" style="display:contents"></div>
+              <div data-slot="kv-sched" style="display:contents"></div>
+              <div data-slot="kv-url" style="display:contents"></div>
+            `;
+            kvLive = kvEl.querySelector('[data-slot="kv-live"]');
+            kvPrefs = kvEl.querySelector('[data-slot="kv-prefs"]');
+            kvSched = kvEl.querySelector('[data-slot="kv-sched"]');
+            kvUrl = kvEl.querySelector('[data-slot="kv-url"]');
+          }
+
+          kvLive.innerHTML = `
             <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
             <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(fileName)}" title="${esc(fileName)}">${esc(fileName)}</span></div>
             <div class="kv kv-ends"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
@@ -332,30 +349,6 @@
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
             <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
-            <div class="kv kv-stack">
-              <span class="kv-key">Playback Mode, Quality &amp; Audio</span>
-              <div class="ch-prefs-row">
-                <select aria-label="Playback mode" onchange="setChannelPlaybackMode(${ch.cid}, this.value)">
-                  <option value="loop-all" ${curMode === "loop-all" ? "selected" : ""}>🔁 Loop All</option>
-                  <option value="shuffle" ${curMode === "shuffle" ? "selected" : ""}>🔀 Shuffle</option>
-                  <option value="loop-one" ${curMode === "loop-one" ? "selected" : ""}>🔂 Loop One</option>
-                  <option value="stop-after-current" ${curMode === "stop-after-current" ? "selected" : ""}>⏹ Stop After</option>
-                </select>
-                <select aria-label="Video quality" onchange="setChannelVideoQuality(${ch.cid}, this.value)">
-                  <option value="auto" ${curQual === "auto" ? "selected" : ""}>🎞 Quality: Auto</option>
-                  <option value="copy" ${curQual === "copy" ? "selected" : ""}>⚡ Copy (Zero CPU)</option>
-                  <option value="1080p" ${curQual === "1080p" ? "selected" : ""}>📺 1080p H.264</option>
-                  <option value="720p" ${curQual === "720p" ? "selected" : ""}>📺 720p H.264</option>
-                  <option value="480p" ${curQual === "480p" ? "selected" : ""}>📱 480p Data-Saver</option>
-                </select>
-                <select aria-label="Preferred audio" onchange="setChannelAudioLang(${ch.cid}, this.value)">
-                  <option value="" ${!curAudio || curAudio === "all" ? "selected" : ""}>🎛 Multi-Audio (All)</option>
-                  ${trackOpts}
-                  ${customAudioOpt}
-                  ${noTracksHint}
-                </select>
-              </div>
-            </div>
             ${qList.length ? `
               <div class="kv">
                 <span class="kv-key">Play Next Queue</span>
@@ -365,23 +358,71 @@
                 </div>
               </div>
             ` : ""}
-            <div class="kv kv-stack">
-              <span class="kv-key">Schedule (Auto-Start / Auto-Pause)</span>
-              <div class="ch-sched-row">
-                <label class="ch-sched-toggle"><input type="checkbox" id="sched-en-${ch.cid}" ${sched.enabled ? "checked" : ""} /> Enabled</label>
-                <label class="ch-sched-field"><span>Start</span><input type="time" id="sched-start-${ch.cid}" value="${esc(sched.start_at || "")}" title="Auto-Start Time (24h)" /></label>
-                <label class="ch-sched-field"><span>Pause</span><input type="time" id="sched-pause-${ch.cid}" value="${esc(sched.pause_at || "")}" title="Auto-Pause Time (24h)" /></label>
-                <button type="button" class="mini-copy" onclick="saveChannelSchedule(${ch.cid})">Save</button>
-              </div>
-            </div>
-            <div class="kv kv-stack">
-              <span class="kv-key">HLS Stream URL</span>
-              <div class="kv-url-row">
-                <span class="kv-val" title="${esc(hlsDisplay)}">${esc(hlsDisplay)}</span>
-                <button type="button" class="mini-copy" data-copy="${esc(hlsUrl)}" onclick="copyText(this.dataset.copy, 'HLS URL')">Copy</button>
-              </div>
-            </div>
           `;
+
+          const activeEl = document.activeElement;
+          const prefsFocused = Boolean(activeEl && kvPrefs.contains(activeEl));
+          const prefsState = `${curMode}|${curQual}|${curAudio}|${trackOpts}|${customAudioOpt}|${noTracksHint}`;
+          if (!prefsFocused && kvPrefs.dataset.state !== prefsState) {
+            kvPrefs.dataset.state = prefsState;
+            kvPrefs.innerHTML = `
+              <div class="kv kv-stack">
+                <span class="kv-key">Playback Mode, Quality &amp; Audio</span>
+                <div class="ch-prefs-row">
+                  <select aria-label="Playback mode" onchange="setChannelPlaybackMode(${ch.cid}, this.value)">
+                    <option value="loop-all" ${curMode === "loop-all" ? "selected" : ""}>🔁 Loop All</option>
+                    <option value="shuffle" ${curMode === "shuffle" ? "selected" : ""}>🔀 Shuffle</option>
+                    <option value="loop-one" ${curMode === "loop-one" ? "selected" : ""}>🔂 Loop One</option>
+                    <option value="stop-after-current" ${curMode === "stop-after-current" ? "selected" : ""}>⏹ Stop After</option>
+                  </select>
+                  <select aria-label="Video quality" onchange="setChannelVideoQuality(${ch.cid}, this.value)">
+                    <option value="auto" ${curQual === "auto" ? "selected" : ""}>🎞 Quality: Auto</option>
+                    <option value="copy" ${curQual === "copy" ? "selected" : ""}>⚡ Copy (Zero CPU)</option>
+                    <option value="1080p" ${curQual === "1080p" ? "selected" : ""}>📺 1080p H.264</option>
+                    <option value="720p" ${curQual === "720p" ? "selected" : ""}>📺 720p H.264</option>
+                    <option value="480p" ${curQual === "480p" ? "selected" : ""}>📱 480p Data-Saver</option>
+                  </select>
+                  <select aria-label="Preferred audio" onchange="setChannelAudioLang(${ch.cid}, this.value)">
+                    <option value="" ${!curAudio || curAudio === "all" ? "selected" : ""}>🎛 Multi-Audio (All)</option>
+                    ${trackOpts}
+                    ${customAudioOpt}
+                    ${noTracksHint}
+                  </select>
+                </div>
+              </div>
+            `;
+          }
+
+          const schedFocused = Boolean(activeEl && kvSched.contains(activeEl));
+          const schedState = `${Boolean(sched.enabled)}|${sched.start_at || ""}|${sched.pause_at || ""}`;
+          if (!schedFocused && kvSched.dataset.state !== schedState) {
+            kvSched.dataset.state = schedState;
+            kvSched.innerHTML = `
+              <div class="kv kv-stack">
+                <span class="kv-key">Schedule (Auto-Start / Auto-Pause)</span>
+                <div class="ch-sched-row">
+                  <label class="ch-sched-toggle"><input type="checkbox" id="sched-en-${ch.cid}" ${sched.enabled ? "checked" : ""} /> Enabled</label>
+                  <label class="ch-sched-field"><span>Start</span><input type="time" id="sched-start-${ch.cid}" value="${esc(sched.start_at || "")}" title="Auto-Start Time (24h)" /></label>
+                  <label class="ch-sched-field"><span>Pause</span><input type="time" id="sched-pause-${ch.cid}" value="${esc(sched.pause_at || "")}" title="Auto-Pause Time (24h)" /></label>
+                  <button type="button" class="mini-copy" onclick="saveChannelSchedule(${ch.cid})">Save</button>
+                </div>
+              </div>
+            `;
+          }
+
+          const urlState = `${hlsUrl}|${hlsDisplay}`;
+          if (kvUrl.dataset.state !== urlState) {
+            kvUrl.dataset.state = urlState;
+            kvUrl.innerHTML = `
+              <div class="kv kv-stack">
+                <span class="kv-key">HLS Stream URL</span>
+                <div class="kv-url-row">
+                  <span class="kv-val" title="${esc(hlsDisplay)}">${esc(hlsDisplay)}</span>
+                  <button type="button" class="mini-copy" data-copy="${esc(hlsUrl)}" onclick="copyText(this.dataset.copy, 'HLS URL')">Copy</button>
+                </div>
+              </div>
+            `;
+          }
         }
 
         const durSec = Number((ch.playback && ch.playback.duration_sec) || (ch.stream && ch.stream.duration) || 0);
