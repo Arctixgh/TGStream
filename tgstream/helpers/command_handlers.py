@@ -39,6 +39,7 @@ from tgstream.handlers.status import (
     jump_cmd,
     seek_cmd,
     seekpreview_cmd,
+    schedule_cmd,
     log_cmd,
     log_callback,
     addchannel_cmd,
@@ -119,6 +120,7 @@ class BotCommands:
     JumpCommand = "jump"
     SeekCommand = "seek"
     SeekPreviewCommand = "seekpreview"
+    ScheduleCommand = "schedule"
     SpeedCommand = "speed"
     LoadCommand = "load"
     LogCommand = "log"
@@ -154,6 +156,7 @@ def add_handlers():
         "jump_main": (main, jump_cmd, BotCommands.JumpCommand, CustomFilters.authorized),
         "seek_main": (main, seek_cmd, BotCommands.SeekCommand, CustomFilters.authorized),
         "seekpreview_main": (main, seekpreview_cmd, BotCommands.SeekPreviewCommand, CustomFilters.authorized),
+        "schedule_main": (main, schedule_cmd, BotCommands.ScheduleCommand, CustomFilters.authorized),
         "addchannel_main": (main, addchannel_cmd, BotCommands.AddChannelCommand, CustomFilters.owner),
         "removechannel_main": (main, removechannel_cmd, BotCommands.RemoveChannelCommand, CustomFilters.owner),
         "check_main": (main, check_cmd, BotCommands.CheckCommand, CustomFilters.authorized),

@@ -500,6 +500,14 @@ class TestIdlePause(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_telegram_schedule_slot_parser(self):
+        from tgstream.handlers.status import _parse_schedule_slot_spec
+
+        self.assertEqual(_parse_schedule_slot_spec("09:00-23:00"), ("09:00", "23:00"))
+        self.assertEqual(_parse_schedule_slot_spec("9:05 18:30"), ("09:05", "18:30"))
+        self.assertIsNone(_parse_schedule_slot_spec("25:00-10:00"))
+        self.assertIsNone(_parse_schedule_slot_spec("invalid"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -133,6 +133,7 @@ _interval_registries = (
 confirm_locks: set     = set()   # (chat_id, msg_id) blocked during confirm dialogs
 jump_sessions: dict    = {}   # (chat_id, msg_id) → interactive jump state
 seek_sessions: dict    = {}   # (chat_id, msg_id) → interactive seek prompt state
+schedule_sessions: dict = {} # (chat_id, msg_id) → interactive schedule slot prompt state
 remote_cover_cache: dict = {} # (cid, msg_id) → uploaded file_id | temp jpg path | "__NONE__"
 remote_panel_state: dict = {} # (chat_id, msg_id) → {"cid": int|None, "gen": int, "track_mid": int}
 remote_cover_tasks: dict = {} # (chat_id, msg_id) → asyncio.Task
@@ -831,6 +832,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     btn.data_button(_mode_labels.get(_cur_mode, f"🔁 {UI_BUTTONS['mode_loop_all']}"), f"remote_mode:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
+    btn.data_button(f"⏰ {UI_BUTTONS['schedule']}", f"remote_sched:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"💥 {UI_BUTTONS['hard_reset']}", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
     btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"remote_confirm:remove:{cid}", style=ButtonStyle.DANGER)
@@ -2555,9 +2557,271 @@ async def control_callback(client, query: CallbackQuery):
     elif data.startswith("remote_jump_noop:"):
         return
 
+    elif data.startswith("remote_sched:"):
+        cid = int(data.split(":")[1])
+        _cleanup_schedule_session(key)
+        rich, markup = _build_schedule_panel(cid)
+        return await safe_edit(query.message, rich, reply_markup=markup)
+
+    elif data.startswith("remote_sched_master:"):
+        cid = int(data.split(":")[1])
+        pm = controller.playlist_managers.get(cid)
+        if not pm:
+            return await query.answer(UI_TOASTS["channel_not_found"], show_alert=True)
+        sched = dict(getattr(pm, "schedule", None) or {})
+        slots = StreamController._schedule_slots(sched)
+        new_en = not bool(sched.get("enabled"))
+        controller.set_schedule(cid, new_en, sched.get("start_at", ""), sched.get("pause_at", ""), slots=slots)
+        await controller.apply_schedule_update(cid)
+        rich, markup = _build_schedule_panel(cid)
+        return await safe_edit(query.message, rich, reply_markup=markup)
+
+    elif data.startswith("remote_sched_clear:"):
+        cid = int(data.split(":")[1])
+        controller.set_schedule(cid, False, "", "", slots=[])
+        await controller.apply_schedule_update(cid)
+        rich, markup = _build_schedule_panel(cid)
+        return await safe_edit(query.message, rich, reply_markup=markup)
+
+    elif data.startswith("remote_sched_slot_toggle:"):
+        _, raw_cid, raw_idx = data.split(":")
+        cid, idx = int(raw_cid), int(raw_idx)
+        pm = controller.playlist_managers.get(cid)
+        if not pm:
+            return await query.answer(UI_TOASTS["channel_not_found"], show_alert=True)
+        sched = dict(getattr(pm, "schedule", None) or {})
+        slots = [dict(s) for s in StreamController._schedule_slots(sched)]
+        if 0 <= idx < len(slots):
+            slots[idx]["enabled"] = (slots[idx].get("enabled") is False)
+            controller.set_schedule(cid, bool(sched.get("enabled")), slots=slots)
+            await controller.apply_schedule_update(cid)
+        rich, markup = _build_schedule_panel(cid)
+        return await safe_edit(query.message, rich, reply_markup=markup)
+
+    elif data.startswith("remote_sched_slot_del:"):
+        _, raw_cid, raw_idx = data.split(":")
+        cid, idx = int(raw_cid), int(raw_idx)
+        pm = controller.playlist_managers.get(cid)
+        if not pm:
+            return await query.answer(UI_TOASTS["channel_not_found"], show_alert=True)
+        sched = dict(getattr(pm, "schedule", None) or {})
+        slots = [dict(s) for s in StreamController._schedule_slots(sched)]
+        if 0 <= idx < len(slots):
+            slots.pop(idx)
+            new_en = bool(sched.get("enabled")) and bool(slots)
+            controller.set_schedule(cid, new_en, slots=slots)
+            await controller.apply_schedule_update(cid)
+        rich, markup = _build_schedule_panel(cid)
+        return await safe_edit(query.message, rich, reply_markup=markup)
+
+    elif data.startswith("remote_sched_add:"):
+        cid = int(data.split(":")[1])
+        return await handle_schedule_add_prompt(client, query, cid)
+
     else:
         return
 
     # ── default: refresh channel page ───────
     auto = _interval_enabled(remote_intervals, key)
     await _edit_channel_page(client, query.message, cid, auto)
+
+
+
+def _parse_schedule_slot_spec(raw: str) -> tuple[str, str] | None:
+    """Parse 'HH:MM-HH:MM' or 'HH:MM HH:MM' into ('HH:MM', 'HH:MM')."""
+    txt = str(raw or "").strip()
+    m = re.match(r"^(\d{1,2}:\d{2})\s*(?:-|–|to|\s+)\s*(\d{1,2}:\d{2})$", txt, re.IGNORECASE)
+    if not m:
+        return None
+    out = []
+    for part in (m.group(1), m.group(2)):
+        hh, mm = part.split(":")
+        h_i, m_i = int(hh), int(mm)
+        if not (0 <= h_i <= 23 and 0 <= m_i <= 59):
+            return None
+        out.append(f"{h_i:02d}:{m_i:02d}")
+    return out[0], out[1]
+
+
+def _cleanup_schedule_session(key: tuple[int, int]) -> dict | None:
+    sess = schedule_sessions.pop(key, None)
+    if not sess:
+        return None
+    task = sess.get("timeout_task")
+    if task and not task.done():
+        task.cancel()
+    client = sess.get("client")
+    handler = sess.get("handler")
+    group = sess.get("group")
+    if client is not None and handler is not None and group is not None:
+        try:
+            client.remove_handler(handler, group=group)
+        except Exception:
+            pass
+    return sess
+
+
+def _build_schedule_panel(cid: int) -> tuple[object, object]:
+    pm = controller.playlist_managers.get(cid)
+    ch_name = getattr(pm, "channel_name", None) or str(cid)
+    sched = dict(getattr(pm, "schedule", None) or {"enabled": False, "start_at": "", "pause_at": "", "slots": []})
+    now_hm = datetime.now(timezone).strftime("%H:%M")
+    in_pause = StreamController._is_in_scheduled_pause(sched, now_hm)
+    slots = StreamController._schedule_slots(sched)
+
+    rows = [
+        KV_ROW(UI_LABELS["channel_id"], CODE(cid)),
+        KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_pause, now_hm))),
+    ]
+    if slots:
+        for idx, s in enumerate(slots[:8], start=1):
+            st_ic = "⏸" if s.get("enabled") is False else "✅"
+            rows.append(KV_ROW(f"Slot #{idx}", CODE(f"{st_ic} {s.get('start_at') or '—'} – {s.get('pause_at') or '—'}")))
+    else:
+        rows.append(KV_ROW("Slots", I("No schedule slots configured.")))
+
+    btn = ButtonBuilder()
+    master_on = bool(sched.get("enabled"))
+    btn.data_button(
+        "✅ Master: ON" if master_on else "⭕ Master: OFF",
+        f"remote_sched_master:{cid}",
+        style=ButtonStyle.SUCCESS if master_on else ButtonStyle.PRIMARY,
+    )
+    btn.data_button("➕ Add Slot", f"remote_sched_add:{cid}", style=ButtonStyle.PRIMARY)
+    if slots:
+        btn.data_button("🧹 Clear All", f"remote_sched_clear:{cid}", style=ButtonStyle.DANGER)
+
+    for idx, s in enumerate(slots[:6]):
+        btn.new_row()
+        st_ic = "⏸" if s.get("enabled") is False else "✅"
+        label = f"{st_ic} #{idx + 1} {s.get('start_at') or '—'}–{s.get('pause_at') or '—'}"
+        btn.data_button(label, f"remote_sched_slot_toggle:{cid}:{idx}", style=ButtonStyle.PRIMARY)
+        btn.data_button(f"✖ #{idx + 1}", f"remote_sched_slot_del:{cid}:{idx}", style=ButtonStyle.DANGER)
+
+    btn.data_button(f"◀️ {UI_BUTTONS['back']}", f"remote_open:{cid}", "footer", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
+
+    rich = MESSAGE(
+        H(f"⏰ {ch_name} — Schedule", size=2),
+        TABLE("Daily Schedule", rows, bordered=True, striped=True, compact=True),
+        FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
+    )
+    return rich, btn.build_menu(3)
+
+
+async def handle_schedule_add_prompt(client, query: CallbackQuery, cid: int):
+    key = (query.message.chat.id, query.message.id)
+    _cleanup_schedule_session(key)
+    user_id = query.from_user.id if query.from_user else None
+
+    btn = ButtonBuilder()
+    btn.data_button(f"✖ {UI_BUTTONS['cancel']}", f"remote_sched:{cid}", style=ButtonStyle.DANGER)
+    prompt_rich = MESSAGE(
+        H("⏰ Add Schedule Slot", size=2),
+        P(CONCAT("Send ", CODE("Start-Pause"), " in 24h format (IST), e.g. ", CODE("09:00-23:00"), " or ", CODE("18:00 22:30"), ".")),
+        FOOTER(FOOTER_CHANNEL_CONTROL.format(cid=cid)),
+    )
+    await safe_edit(query.message, prompt_rich, reply_markup=btn.build_menu(1))
+
+    async def _on_reply(_c, msg: Message):
+        parsed = _parse_schedule_slot_spec(msg.text or "")
+        try:
+            await msg.delete()
+        except Exception:
+            pass
+        if not parsed:
+            return
+        _cleanup_schedule_session(key)
+        pm = controller.playlist_managers.get(cid)
+        if pm:
+            sched = dict(getattr(pm, "schedule", None) or {})
+            slots = [dict(s) for s in StreamController._schedule_slots(sched)]
+            slots.append({"enabled": True, "start_at": parsed[0], "pause_at": parsed[1]})
+            controller.set_schedule(cid, True, slots=slots)
+            await controller.apply_schedule_update(cid)
+        rich, markup = _build_schedule_panel(cid)
+        await safe_edit(query.message, rich, reply_markup=markup)
+
+    grp = abs(hash((key, "sched"))) % 10000 + 200
+    flt = filters.chat(query.message.chat.id) & filters.text
+    if user_id:
+        flt &= filters.user(user_id)
+    handler = MessageHandler(_on_reply, flt)
+    client.add_handler(handler, group=grp)
+
+    async def _expire():
+        await asyncio.sleep(60)
+        if _cleanup_schedule_session(key):
+            rich, markup = _build_schedule_panel(cid)
+            await safe_edit(query.message, rich, reply_markup=markup)
+
+    schedule_sessions[key] = {
+        "cid": cid,
+        "client": client,
+        "handler": handler,
+        "group": grp,
+        "timeout_task": asyncio.create_task(_expire()),
+    }
+
+
+@new_task
+async def schedule_cmd(_, message: Message):
+    parts = (message.text or "").split(maxsplit=2)
+    channels = list(controller.playlist_managers.keys())
+    if not channels:
+        return await reply_rich(message, MESSAGE(H("⏰ Schedule", size=2), P(I(UI_MESSAGES["no_channels_available"]))))
+
+    cid = None
+    arg = ""
+    if len(parts) == 1:
+        if len(channels) == 1:
+            cid = channels[0]
+        else:
+            rich, markup = _build_channel_picker(
+                "⏰ Channel Schedule",
+                "Choose a channel to manage its schedule:",
+                "remote_sched",
+                cmd_usage="/schedule <channel_id> [on|off|clear|HH:MM-HH:MM]",
+            )
+            return await reply_rich(message, rich, reply_markup=markup)
+    elif len(parts) >= 2:
+        p1 = parts[1].strip()
+        if p1.lstrip("-").isdigit() and int(p1) in controller.playlist_managers:
+            cid = int(p1)
+            arg = parts[2].strip() if len(parts) > 2 else ""
+        else:
+            cid = await _resolve_target_channel(message, None, "/schedule <channel_id> [on|off|clear|HH:MM-HH:MM]")
+            if cid is None:
+                return
+            arg = " ".join(parts[1:]).strip()
+
+    if cid not in controller.playlist_managers:
+        return await reply_rich(message, MESSAGE(H("⏰ Schedule", size=2), P(I(UI_TOASTS["channel_not_found"]))))
+
+    pm = controller.playlist_managers[cid]
+    sched = dict(getattr(pm, "schedule", None) or {})
+    slots = [dict(s) for s in StreamController._schedule_slots(sched)]
+
+    low = arg.lower()
+    if low in ("on", "enable", "enabled"):
+        controller.set_schedule(cid, True, slots=slots)
+        await controller.apply_schedule_update(cid)
+    elif low in ("off", "disable", "disabled"):
+        controller.set_schedule(cid, False, slots=slots)
+        await controller.apply_schedule_update(cid)
+    elif low == "clear":
+        controller.set_schedule(cid, False, "", "", slots=[])
+        await controller.apply_schedule_update(cid)
+    elif arg:
+        parsed = _parse_schedule_slot_spec(arg)
+        if not parsed:
+            return await reply_rich(
+                message,
+                MESSAGE(H("⏰ Invalid Schedule", size=2), P(CONCAT("Use ", CODE("/schedule [cid] HH:MM-HH:MM"), " or ", CODE("on|off|clear"), "."))),
+            )
+        slots.append({"enabled": True, "start_at": parsed[0], "pause_at": parsed[1]})
+        controller.set_schedule(cid, True, slots=slots)
+        await controller.apply_schedule_update(cid)
+
+    rich, markup = _build_schedule_panel(cid)
+    await reply_rich(message, rich, reply_markup=markup)
