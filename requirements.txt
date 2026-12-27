@@ -9,3 +9,5 @@ pydantic_core==2.46.3
 wzgram[fast]==3.1.7
 pytz==2026.1.post1
 uvicorn==0.46.0
+python-dotenv
+itsdangerous
