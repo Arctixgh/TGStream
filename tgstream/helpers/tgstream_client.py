@@ -8,7 +8,7 @@ from asyncio import gather, sleep
 from collections import defaultdict
 from threading import Lock
 from time import time
-from typing import AsyncGenerator, Dict, Iterable, List, Optional, Sequence, Union
+from typing import AsyncGenerator, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Union
 
 from pyrogram import Client, enums, types
 from pyrogram.errors import (
@@ -146,6 +146,7 @@ class ClientManager:
     OWNER_FIRST_NAME: Optional[str] = None
 
     _lock: asyncio.Lock = asyncio.Lock()
+    _bg_start_tasks: set[asyncio.Task] = set()
 
     @classmethod
     def _ensure_session_dir(cls) -> str:
@@ -169,70 +170,113 @@ class ClientManager:
         cls,
         app: Client,
         session_name: str,
-    ) -> None:
-        """Start a client and recover SQLite or transient connection errors once."""
-        try:
-            await app.start()
-            return
-        except sqlite3.OperationalError as e:
-            error_text = str(e).lower()
-            corrupt_markers = (
-                "no such table",
-                "database is locked",
-                "database disk image is malformed",
-                "database corruption",
-                "corrupt",
-                "malformed",
-                "unable to open database",
-            )
-            if not any(marker in error_text for marker in corrupt_markers):
-                raise
+        background_floodwait: bool = True,
+        on_started: Optional[Callable[[], Awaitable[None]]] = None,
+    ) -> bool:
+        """Start a client and recover SQLite, transient connection errors, or FloodWait.
 
-            LOGGER.warning(
-                f"Corrupt SQLite session for {session_name}: {e}. "
-                "Clearing stale session files and retrying..."
-            )
+        Returns True if the client started immediately, or False if deferred to a background task.
+        """
+        async def _do_start() -> bool:
+            while True:
+                try:
+                    await app.start()
+                    if on_started is not None:
+                        await on_started()
+                    return True
+                except FloodWait as fw:
+                    wait_sec = int(getattr(fw, "value", 0) or 60) + 2
+                    LOGGER.warning(
+                        f"FloodWait starting {session_name}: Telegram rate limit requires waiting {wait_sec}s. "
+                        f"{'Retrying in background task so the bot remains online...' if background_floodwait else 'Retrying...'}"
+                    )
+                    if background_floodwait:
+                        async def _bg_retry() -> None:
+                            try:
+                                await asyncio.sleep(wait_sec)
+                                await app.start()
+                                if on_started is not None:
+                                    await on_started()
+                                LOGGER.info(f"Successfully authorized and started {session_name} after FloodWait recovery.")
+                            except asyncio.CancelledError:
+                                LOGGER.debug(f"Background start for {session_name} cancelled during shutdown.")
+                            except Exception as ex:
+                                LOGGER.error(f"Failed background start for {session_name} after FloodWait: {ex}")
 
-            storage = getattr(app, "storage", None)
-            if storage is not None:
-                close = getattr(storage, "close", None)
-                if close is not None:
+                        task = asyncio.create_task(_bg_retry(), name=f"bg_start_{session_name}")
+                        cls._bg_start_tasks.add(task)
+                        task.add_done_callback(cls._bg_start_tasks.discard)
+                        return False
+                    else:
+                        await asyncio.sleep(wait_sec)
+                        continue
+                except sqlite3.OperationalError as e:
+                    error_text = str(e).lower()
+                    corrupt_markers = (
+                        "no such table",
+                        "database is locked",
+                        "database disk image is malformed",
+                        "database corruption",
+                        "corrupt",
+                        "malformed",
+                        "unable to open database",
+                    )
+                    if not any(marker in error_text for marker in corrupt_markers):
+                        raise
+
+                    LOGGER.warning(
+                        f"Corrupt SQLite session for {session_name}: {e}. "
+                        "Clearing stale session files and retrying..."
+                    )
+
+                    storage = getattr(app, "storage", None)
+                    if storage is not None:
+                        close = getattr(storage, "close", None)
+                        if close is not None:
+                            try:
+                                await close() if asyncio.iscoroutinefunction(close) else close()
+                            except Exception:
+                                pass
+
+                    session_path = os.path.join(cls.SESSION_DIR, session_name)
+                    for pattern in (
+                        f"{session_path}.session*",
+                        f"{session_path}-journal",
+                        f"{session_path}-shm",
+                        f"{session_path}-wal",
+                    ):
+                        for sess_file in glob.glob(pattern):
+                            try:
+                                os.remove(sess_file)
+                            except Exception as remove_error:
+                                LOGGER.warning(
+                                    f"Could not remove stale session file {sess_file}: {remove_error}"
+                                )
+
+                    await app.start()
+                    if on_started is not None:
+                        await on_started()
+                    return True
+
+                except Exception as e:
+                    if not _is_tg_conn_error(e):
+                        raise
+
+                    LOGGER.warning(
+                        f"Telegram connection error for {session_name}: {e}. "
+                        "Restarting client..."
+                    )
                     try:
-                        await close() if asyncio.iscoroutinefunction(close) else close()
+                        await app.stop()
                     except Exception:
                         pass
+                    await sleep(1)
+                    await app.start()
+                    if on_started is not None:
+                        await on_started()
+                    return True
 
-            session_path = os.path.join(cls.SESSION_DIR, session_name)
-            for pattern in (
-                f"{session_path}.session*",
-                f"{session_path}-journal",
-                f"{session_path}-shm",
-                f"{session_path}-wal",
-            ):
-                for sess_file in glob.glob(pattern):
-                    try:
-                        os.remove(sess_file)
-                    except Exception as remove_error:
-                        LOGGER.warning(
-                            f"Could not remove stale session file {sess_file}: {remove_error}"
-                        )
-
-            await app.start()
-
-        except Exception as e:
-            if not _is_tg_conn_error(e):
-                raise
-
-            LOGGER.warning(
-                f"Telegram connection error for {session_name}: {e}. "
-                "Restarting client..."
-            )
-            try:
-                await app.stop()
-            except Exception:
-                pass
-            await sleep(1)
-            await app.start()
+        return await _do_start()
 
     @classmethod
     async def start(cls) -> None:
@@ -250,14 +294,20 @@ class ClientManager:
                 **_BASE_KWARGS,
             )
 
-            await cls._start_with_recovery(cls.bot, "tgStream-Main")
-            cls.BNAME = cls.bot.me.username
-            cls.ID = int(Telegram.BOT_TOKEN.split(":", 1)[0])
+            async def _on_main_started() -> None:
+                cls.BNAME = cls.bot.me.username if cls.bot and cls.bot.me else None
+                cls.ID = int(Telegram.BOT_TOKEN.split(":", 1)[0])
+                LOGGER.info_debug(
+                    f"tgStream Bot started as @{cls.BNAME}",
+                    username=cls.BNAME,
+                    bot_id=cls.ID,
+                )
+                await cls._resolve_owner_profile()
 
-            LOGGER.info_debug(
-                f"tgStream Bot started as @{cls.BNAME}",
-                username=cls.BNAME,
-                bot_id=cls.ID,
+            await cls._start_with_recovery(
+                cls.bot,
+                "tgStream-Main",
+                on_started=_on_main_started,
             )
 
             cls.helper = cls._make_live_client(
@@ -265,15 +315,18 @@ class ClientManager:
                 Telegram.HELPER_BOT_TOKEN,
             )
 
-            await cls._start_with_recovery(cls.helper, "tgStream-Helper")
-            cls.HNAME = cls.helper.me.username if cls.helper.me else "Unknown"
+            async def _on_helper_started() -> None:
+                cls.HNAME = cls.helper.me.username if cls.helper and cls.helper.me else "Unknown"
+                LOGGER.info_debug(
+                    f"tgStream Helper started as @{cls.HNAME}",
+                    username=cls.HNAME,
+                )
 
-            LOGGER.info_debug(
-                f"tgStream Helper started as @{cls.HNAME}",
-                username=cls.HNAME,
+            await cls._start_with_recovery(
+                cls.helper,
+                "tgStream-Helper",
+                on_started=_on_helper_started,
             )
-
-            await cls._resolve_owner_profile()
 
     @classmethod
     async def _resolve_owner_profile(cls) -> None:
@@ -357,19 +410,23 @@ class ClientManager:
                     no_updates=False,
                     skip_updates=True,
                 )
+                async def _on_worker_started() -> None:
+                    me = client.me
+                    async with cls._lock:
+                        with cls._work_load_lock:
+                            cls.multi_clients[cid] = client
+                            cls.work_loads[cid] = 0
+                        cls.client_dc_map[cid] = await client.storage.dc_id()
+
+                    LOGGER.debug(
+                        f"Worker {cid} started | username={(me.username if me else None) or 'NoUsername'} cid={cid} dc={cls.client_dc_map[cid]}"
+                    )
+
                 await cls._start_with_recovery(
                     client,
                     f"tgStream-HBot{cid}",
+                    on_started=_on_worker_started,
                 )
-                me = client.me
-
-                async with cls._lock:
-                    with cls._work_load_lock:
-                        cls.multi_clients[cid] = client
-                        cls.work_loads[cid] = 0
-                    cls.client_dc_map[cid] = await client.storage.dc_id()
-
-                LOGGER.debug(f"Worker {cid} started | username={me.username or 'NoUsername'} cid={cid} dc={cls.client_dc_map[cid]}")
 
             except (AccessTokenExpired, SessionRevoked, UserDeactivated, UserDeactivatedBan, AuthKeyUnregistered) as e:
                 cls.failed_workers[cid] = type(e).__name__
@@ -401,6 +458,13 @@ class ClientManager:
 
     @classmethod
     async def stop(cls) -> None:
+        bg_tasks = list(cls._bg_start_tasks)
+        for t in bg_tasks:
+            t.cancel()
+        if bg_tasks:
+            await gather(*bg_tasks, return_exceptions=True)
+        cls._bg_start_tasks.clear()
+
         async with cls._lock:
             stops = []
 
