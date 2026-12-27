@@ -1,6 +1,8 @@
 import asyncio
 import gc
+import shutil
 import signal
+from pathlib import Path
 import pyrogram.utils
 from traceback import format_exc
 
@@ -54,6 +56,14 @@ LOGGER = get_logger("tgstream.main")
 
 async def start_services() -> None:
     reset_log_file()
+    from tgstream.helpers.web_server import HLS_PATH
+    hls_dir = Path(HLS_PATH)
+    if hls_dir.exists():
+        for entry in hls_dir.iterdir():
+            if entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
     bar = banner_bar()
     LOGGER.info(bar)
     LOGGER.info(f"{__title__} {__version__}")
