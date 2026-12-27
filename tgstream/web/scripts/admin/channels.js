@@ -1,5 +1,6 @@
     const chBreakdownOpen = new Map();
     const chSchedOpen = new Map();
+    const chQueueOpen = new Map();
     const chCoverCache = new Map();
     const chLogoCache = new Map();
     const channelFilenameMeasureContext = document.createElement("canvas").getContext("2d");
@@ -82,6 +83,10 @@
 
     function setSchedOpenState(cid, isOpen) {
       chSchedOpen.set(String(cid), Boolean(isOpen));
+    }
+
+    function setQueueOpenState(cid, isOpen) {
+      chQueueOpen.set(String(cid), Boolean(isOpen));
     }
 
     function openCurrentPreview(cid) {
@@ -346,6 +351,11 @@
             kvUrl = kvEl.querySelector('[data-slot="kv-url"]');
           }
 
+          const previousQueue = kvLive.querySelector(".queue-details");
+          if (previousQueue && previousQueue.dataset.cid !== undefined) {
+            setQueueOpenState(previousQueue.dataset.cid, previousQueue.open);
+          }
+
           kvLive.innerHTML = `
             <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
             <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(fileName)}" title="${esc(fileName)}">${esc(fileName)}</span></div>
@@ -355,20 +365,18 @@
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
             <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
-            <div class="kv" style="min-height: 28px; align-items: flex-start;">
-              <span class="kv-key" style="white-space: nowrap; padding-top: 4px;">Play Next Queue</span>
+            <div class="kv" style="min-height: 30px; align-items: flex-start;">
+              <span class="kv-key" style="white-space: nowrap; line-height: 20px;">Play Next Queue</span>
               ${qList.length ? `
-              <div style="flex: 1; min-width: 0;">
-                <details class="queue-details" data-cid="${ch.cid}">
-                  <summary style="display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; list-style: none;">
-                    <span class="kv-val" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">▾ Msg ${esc(qList[0])}${qList.length > 1 ? ` (+${qList.length - 1} more)` : ""}</span>
-                    <button type="button" class="mini-copy" onclick="event.preventDefault(); event.stopPropagation(); clearPlayNextQueue(${ch.cid})">Clear</button>
-                  </summary>
-                  <div class="kv-val" style="margin-top: 4px; white-space: normal; word-break: break-word; opacity: 0.85; font-size: 0.9em;">
-                    ${qList.map(id => `Msg ${esc(id)}`).join(", ")}
-                  </div>
-                </details>
-              </div>` : `<span class="kv-val" style="padding-top: 4px;">—</span>`}
+              <details class="queue-details" data-cid="${ch.cid}" style="text-align: right; min-width: 0;">
+                <summary style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; min-height: 20px;">
+                  <span class="kv-val" style="line-height: 20px;">Msg ${esc(qList[0])}${qList.length > 1 ? ` (+${qList.length - 1})` : ""} ▾</span>
+                  <button type="button" class="mini-copy" style="min-height: 0; height: 20px; padding: 0 7px; font-size: 0.7rem; line-height: 18px;" onclick="event.preventDefault(); event.stopPropagation(); clearPlayNextQueue(${ch.cid})">Clear</button>
+                </summary>
+                <div class="kv-val" style="margin-top: 4px; white-space: normal; word-break: break-word; opacity: 0.8;">
+                  ${qList.map(id => `Msg ${esc(id)}`).join(", ")}
+                </div>
+              </details>` : `<span class="kv-val" style="line-height: 20px;">—</span>`}
             </div>
           `;
 
@@ -376,12 +384,9 @@
           if (qList.length) {
             const pqEl = kvLive.querySelector('.queue-details');
             if (pqEl && pqEl.dataset.cid !== undefined) {
-              try {
-                if (localStorage.getItem('tgstream_queue_open_' + pqEl.dataset.cid) === '1') pqEl.open = true;
-                pqEl.addEventListener('toggle', () => {
-                  localStorage.setItem('tgstream_queue_open_' + pqEl.dataset.cid, pqEl.open ? '1' : '0');
-                });
-              } catch (e) { /* storage unavailable */ }
+              const queueCid = pqEl.dataset.cid;
+              pqEl.open = chQueueOpen.get(queueCid) === true;
+              pqEl.addEventListener("toggle", () => setQueueOpenState(queueCid, pqEl.open));
             }
           }
 

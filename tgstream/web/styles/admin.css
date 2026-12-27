@@ -3220,3 +3220,103 @@ details.breakdown summary {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Channel cards: status-accented control panels */
+#channels-grid .card {
+  gap: 14px;
+  padding: clamp(15px, 1.8vw, 20px);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--border);
+  border-radius: 15px;
+  background: linear-gradient(150deg, var(--surface-solid), var(--surface));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2);
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+#channels-grid .card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-hi);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
+}
+
+#channels-grid .card[data-state="live"] {
+  border-top: 1px solid var(--border-subtle);
+  border-left-color: var(--success);
+}
+
+#channels-grid .card[data-state="paused"] {
+  border-top: 1px solid var(--border-subtle);
+  border-left-color: var(--amber);
+}
+
+#channels-grid .card[data-state="sleeping"] {
+  border-top: 1px solid var(--border-subtle);
+  border-left-color: #818cf8;
+}
+
+#channels-grid .card[data-state="buffering"] {
+  border-top: 1px solid var(--border-subtle);
+  border-left-color: var(--cyan);
+}
+
+#channels-grid .card[data-state="idle"] {
+  border-top: 1px solid var(--border-subtle);
+}
+
+#channels-grid .card-head {
+  align-items: center;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+#channels-grid .ch-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+}
+
+#channels-grid .badge {
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
+#channels-grid .ch-breakdown {
+  border-radius: 13px;
+  padding: 9px 12px;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+#channels-grid .ch-breakdown[open] {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--bg-2), var(--surface-subtle));
+}
+
+#channels-grid .ch-breakdown-sum {
+  min-height: 30px;
+}
+
+#channels-grid .progress-track {
+  height: 7px;
+  margin: 3px 0;
+}
+
+#channels-grid .seek-row,
+#channels-grid .jump-row {
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+@media (max-width: 640px) {
+  #channels-grid .card:hover {
+    transform: none;
+  }
+
+  #channels-grid .seek-row,
+  #channels-grid .jump-row {
+    padding: 6px;
+  }
+}
