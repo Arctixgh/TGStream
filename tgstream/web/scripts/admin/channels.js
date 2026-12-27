@@ -355,14 +355,35 @@
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
             <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
-            <div class="kv" style="min-height: 28px; align-items: center;">
-              <span class="kv-key" style="white-space: nowrap;">Play Next Queue</span>
-              <div class="kv-url-row" style="min-width: 0;">
-                <span class="kv-val" title="${esc(qList.length ? qList.map(id => `Msg ${id}`).join(", ") : "")}">${qList.length ? qList.map(id => `Msg ${id}`).join(", ") : "—"}</span>
-                ${qList.length ? `<button type="button" class="mini-copy" onclick="clearPlayNextQueue(${ch.cid})">Clear</button>` : ""}
-              </div>
+            <div class="kv" style="min-height: 28px; align-items: flex-start;">
+              <span class="kv-key" style="white-space: nowrap; padding-top: 4px;">Play Next Queue</span>
+              ${qList.length ? `
+              <div style="flex: 1; min-width: 0;">
+                <details class="queue-details" data-cid="${ch.cid}">
+                  <summary style="display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; list-style: none;">
+                    <span class="kv-val" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">▾ Msg ${esc(qList[0])}${qList.length > 1 ? ` (+${qList.length - 1} more)` : ""}</span>
+                    <button type="button" class="mini-copy" onclick="event.preventDefault(); event.stopPropagation(); clearPlayNextQueue(${ch.cid})">Clear</button>
+                  </summary>
+                  <div class="kv-val" style="margin-top: 4px; white-space: normal; word-break: break-word; opacity: 0.85; font-size: 0.9em;">
+                    ${qList.map(id => `Msg ${esc(id)}`).join(", ")}
+                  </div>
+                </details>
+              </div>` : `<span class="kv-val" style="padding-top: 4px;">—</span>`}
             </div>
           `;
+
+          // Persist Play Next Queue dropdown open state per channel
+          if (qList.length) {
+            const pqEl = kvLive.querySelector('.queue-details');
+            if (pqEl && pqEl.dataset.cid !== undefined) {
+              try {
+                if (localStorage.getItem('tgstream_queue_open_' + pqEl.dataset.cid) === '1') pqEl.open = true;
+                pqEl.addEventListener('toggle', () => {
+                  localStorage.setItem('tgstream_queue_open_' + pqEl.dataset.cid, pqEl.open ? '1' : '0');
+                });
+              } catch (e) { /* storage unavailable */ }
+            }
+          }
 
           const activeEl = document.activeElement;
           const prefsFocused = Boolean(activeEl && kvPrefs.contains(activeEl));
