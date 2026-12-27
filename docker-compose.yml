@@ -1,0 +1,13 @@
+services:
+  tgstream:
+    build: .
+    container_name: tgstream
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ./session:/app/session
+      - ./playlist:/app/playlist
+      - ./hls:/app/hls

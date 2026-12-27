@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.7.0-0ea5e9?style=for-the-badge" alt="Version v6.7.0" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.8.0-0ea5e9?style=for-the-badge" alt="Version v6.8.0" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -108,6 +108,20 @@ python -m tgstream
 ```
 
 On startup, TG Stream truncates `log.txt` for a clean run, binds the web server to `PORT` (falling back through `8000`, `8081`, `8082`, `8888` if busy) on `0.0.0.0`, logs the local root URL (`http://127.0.0.1:<PORT>/`) plus the network URL (`BASE_URL` when configured, otherwise `http://<LAN_IP>:<PORT>/`), checks bot channel access, registers Telegram bot command menus, and sends a Rich bootup summary (including the active database backend) to `LOG_CHANNEL` (when configured), along with storage start/stop/error alerts.
+
+### 5. Run with Docker (Optional)
+
+Ensure `.env` is configured, then build and start the container:
+
+```bash
+docker compose up -d --build
+```
+
+View logs:
+
+```bash
+docker compose logs -f
+```
 
 ---
 
@@ -328,7 +342,7 @@ TgStream3.0Code/
 │   ├── wrangler.toml               # compatibility_date = "2026-01-01" & nodejs_compat
 │   └── README.md                   # Worker setup & deployment guide
 ├── tgstream/
-│   ├── __init__.py                 # Version metadata (v6.7.0), loop & controller init
+│   ├── __init__.py                 # Version metadata (v6.8.0), loop & controller init
 │   ├── __main__.py                 # Log reset, startup banner, services & clean shutdown
 │   ├── assets/
 │   │   ├── helper_bot.jpg          # Helper bot profile image

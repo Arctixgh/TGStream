@@ -1,0 +1,46 @@
+# Git & IDE
+.git/
+.github/
+.vscode/
+.idea/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Virtual Environments
+myenv/
+venv/
+.venv/
+env/
+
+# Runtime Data & Logs (mounted as volumes)
+session/
+*.session
+*.session-journal
+playlist/
+hls/
+backups/
+log.txt
+*.log
+*.log.*
+
+# Python Caches & Artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+*.zip
+
+# Non-containerized components & docs
+cf-worker/
+tests/
+*.md
+*_names.txt
+.restartmessage
