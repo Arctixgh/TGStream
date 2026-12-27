@@ -13,11 +13,13 @@
 
 ---
 
-> [!TIP]
-> **Docker Hub:** Run directly without cloning the source code:
-> ```bash
-> docker run -d --name tgstream --env-file .env -p 8080:8080 arctixhub/tgstream:latest
-> ```
+### Docker
+
+Run directly from Docker Hub using your own `.env` file (no source code required):
+
+```bash
+docker run -d --name tgstream --env-file .env -p 8080:8080 arctixhub/tgstream:latest
+```
 
 > [!TIP]
 > **Looking for a minimal, low-resource edition?** Check out **[TGStream-Lite](https://github.com/Arctixgh/TGStream-Lite)** — a lightweight, self-contained version built for single-board computers (Raspberry Pi, low-power CPUs) that streams configured Telegram channels directly to live `.m3u8` HLS feeds and `/playlist.m3u` (with `MULTI_TOKEN` worker support and channel logos), without the web player UI, admin console, Telegram bot commands, or database service.
