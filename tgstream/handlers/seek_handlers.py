@@ -16,6 +16,7 @@ from tgstream.content import (
     FOOTER_TG_STREAM_CONTROL,
     SEEK_FORMAT_HINT,
     SEEK_FORMAT_USAGE,
+    UI_BUTTONS,
     UI_LABELS,
     UI_MESSAGES,
     UI_TITLES,
@@ -55,6 +56,21 @@ async def seek_cmd(_, message: Message):
         rich, markup = st_mod._restore_picker_origin("seek_picker")
         return await st_mod.reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
+        try:
+            maybe_cid = int(args[1])
+        except ValueError:
+            maybe_cid = None
+        if maybe_cid is not None and maybe_cid in controller.playlist_managers:
+            btn = ButtonBuilder()
+            btn.data_button(f"⏱ {UI_BUTTONS['seek']}", f"remote_seek_prompt:{maybe_cid}", style=ButtonStyle.PRIMARY)
+            return await st_mod.reply_rich(
+                message,
+                MESSAGE(
+                    H(f"ℹ️ {UI_TITLES['missing_seek_pos']}", size=3),
+                    P(CONCAT("Usage: ", CODE(f"/seek {maybe_cid} {SEEK_FORMAT_USAGE}"), " or use the button below:")),
+                ),
+                reply_markup=btn.build_menu(1),
+            )
         cid = await st_mod._resolve_target_channel(message, None, f"/seek <channel_id> {SEEK_FORMAT_USAGE}")
         raw_pos = args[1]
     elif len(args) == 3:
@@ -325,6 +341,21 @@ async def seekpreview_cmd(client, message: Message):
         rich, markup = st_mod._restore_picker_origin("seek_preview_picker")
         return await st_mod.reply_rich(message, rich, reply_markup=markup)
     if len(args) == 2:
+        try:
+            maybe_cid = int(args[1])
+        except ValueError:
+            maybe_cid = None
+        if maybe_cid is not None and maybe_cid in controller.playlist_managers:
+            btn = ButtonBuilder()
+            btn.data_button(f"🖼 {UI_BUTTONS['seek_preview']}", f"remote_seek_preview:{maybe_cid}", style=ButtonStyle.PRIMARY)
+            return await st_mod.reply_rich(
+                message,
+                MESSAGE(
+                    H(f"ℹ️ {UI_TITLES['missing_seek_pos']}", size=3),
+                    P(CONCAT("Usage: ", CODE(f"/seekpreview {maybe_cid} {SEEK_FORMAT_USAGE}"), " or use the button below:")),
+                ),
+                reply_markup=btn.build_menu(1),
+            )
         cid = await st_mod._resolve_target_channel(message, None, usage)
         raw_pos = args[1]
     elif len(args) == 3:

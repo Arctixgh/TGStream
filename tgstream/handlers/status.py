@@ -1457,6 +1457,10 @@ def _cleanup_message(chat_id: int, msg_id: int):
     _invalidate_remote_panel(key)
     remote_panel_state.pop(key, None)
     control_dashboard_pages.pop(key, None)
+    _cleanup_all_sessions(key)
+
+
+def _cleanup_all_sessions(key: tuple[int, int]) -> None:
     _cleanup_jump_session(key)
     _cleanup_seek_session(key)
     _cleanup_schedule_session(key)
@@ -1537,6 +1541,7 @@ async def confirm_action(
     key     = (chat_id, msg_id)
 
     confirm_locks.add(key)
+    _cleanup_all_sessions(key)
     _invalidate_remote_panel(key)
 
     btn = ButtonBuilder()
@@ -1636,7 +1641,7 @@ def _restore_picker_origin(return_to: str | None) -> tuple[object, object | None
     if return_to == "qnext_picker":
         return _build_channel_picker(
             f"📥 {UI_BUTTONS['queue_next']}",
-            "Choose a channel below to queue a track to play next:",
+            UI_MESSAGES["pick_channel_qnext"],
             "remote_qnext_pick",
             cmd_usage="/queuenext <msg_id>  or  /queuenext <channel_id> <msg_id>  or  /queuenext https://t.me/c/1234567890/456",
             origin_tag="picker",
@@ -2008,6 +2013,21 @@ async def queuenext_cmd(client, message: Message):
                     MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(cid)))),
                 )
         else:
+            try:
+                maybe_cid = int(args[1])
+            except ValueError:
+                maybe_cid = None
+            if maybe_cid is not None and maybe_cid in controller.playlist_managers:
+                btn = ButtonBuilder()
+                btn.data_button(f"📥 {UI_BUTTONS['queue_next']}", f"remote_qnext_pick:{maybe_cid}", style=ButtonStyle.PRIMARY)
+                return await reply_rich(
+                    message,
+                    MESSAGE(
+                        H(f"ℹ️ {UI_TITLES['missing_msg_id']}", size=3),
+                        P(CONCAT("Usage: ", CODE(f"/queuenext {maybe_cid} <msg_id>"), " or pick a track below:")),
+                    ),
+                    reply_markup=btn.build_menu(1),
+                )
             cid = await _resolve_target_channel(message, None, "/queuenext <channel_id> <msg_id>")
             if cid is None:
                 return
@@ -2016,7 +2036,7 @@ async def queuenext_cmd(client, message: Message):
             except ValueError:
                 return await reply_rich(
                     message,
-                    MESSAGE(H("❌ Invalid Message ID", size=3), P(CONCAT("Expected an integer, got: ", CODE(args[1])))),
+                    MESSAGE(H(f"❌ {UI_TITLES['invalid_msg_id']}", size=3), P(CONCAT("Expected an integer, got: ", CODE(args[1])))),
                 )
     else:
         cid = await _resolve_target_channel(message, args[1], "/queuenext <channel_id> <msg_id>")
@@ -2027,7 +2047,7 @@ async def queuenext_cmd(client, message: Message):
         except ValueError:
             return await reply_rich(
                 message,
-                MESSAGE(H("❌ Invalid Message ID", size=3), P(CONCAT("Expected an integer, got: ", CODE(args[2])))),
+                MESSAGE(H(f"❌ {UI_TITLES['invalid_msg_id']}", size=3), P(CONCAT("Expected an integer, got: ", CODE(args[2])))),
             )
 
     ok = controller.queue_next(cid, target)
@@ -2035,14 +2055,14 @@ async def queuenext_cmd(client, message: Message):
         return await reply_rich(
             message,
             MESSAGE(
-                H("❌ Queue Next Failed", size=3),
+                H(f"❌ {UI_TITLES['queue_next_failed']}", size=3),
                 P(CONCAT("Message ", CODE(target), " not found in playlist for ", CODE(cid), ".")),
             ),
         )
     return await reply_rich(
         message,
         MESSAGE(
-            H("✅ Queued Next", size=3),
+            H(f"✅ {UI_TITLES['queued_next']}", size=3),
             P(CONCAT("Added ", CODE(f"Msg {target}"), " to Play Next Queue for ", CODE(cid), ".")),
         ),
     )
@@ -2079,6 +2099,21 @@ async def jump_cmd(client, message: Message):
                     MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(cid)))),
                 )
         else:
+            try:
+                maybe_cid = int(args[1])
+            except ValueError:
+                maybe_cid = None
+            if maybe_cid is not None and maybe_cid in controller.playlist_managers:
+                btn = ButtonBuilder()
+                btn.data_button(f"🎯 {UI_BUTTONS['jump_to']}", f"remote_jump:{maybe_cid}", style=ButtonStyle.PRIMARY)
+                return await reply_rich(
+                    message,
+                    MESSAGE(
+                        H(f"ℹ️ {UI_TITLES['missing_msg_id']}", size=3),
+                        P(CONCAT("Usage: ", CODE(f"/jump {maybe_cid} <msg_id>"), " or pick a track below:")),
+                    ),
+                    reply_markup=btn.build_menu(1),
+                )
             cid = await _resolve_target_channel(message, None, "/jump <channel_id> <msg_id>")
             if cid is None:
                 return
@@ -2279,19 +2314,14 @@ async def control_callback(client, query: CallbackQuery):
     # ── dashboard ──────────────────────────
     if data == "remote_dashboard":
         _cancel_message_auto_refresh(key)
-        _cleanup_seek_session(key)
-        _cleanup_schedule_session(key)
-        _cleanup_add_channel_session(key)
+        _cleanup_all_sessions(key)
         _invalidate_remote_panel(key)
         text, markup = _dashboard_for_key(key)
         return await safe_edit(query.message, text, reply_markup=markup)
 
     if data == "remote_add_channel":
         _cancel_message_auto_refresh(key)
-        _cleanup_seek_session(key)
-        _cleanup_schedule_session(key)
-        _cleanup_jump_session(key)
-        _cleanup_remove_confirm_session(key)
+        _cleanup_all_sessions(key)
         _invalidate_remote_panel(key)
 
         async def _restore_dashboard():
@@ -2314,10 +2344,7 @@ async def control_callback(client, query: CallbackQuery):
 
     if data == "remote_remove_list" or data == "remote_remove:refresh":
         _cancel_message_auto_refresh(key)
-        _cleanup_seek_session(key)
-        _cleanup_schedule_session(key)
-        _cleanup_add_channel_session(key)
-        _cleanup_remove_confirm_session(key)
+        _cleanup_all_sessions(key)
         _invalidate_remote_panel(key)
         markup = _build_remove_list_keyboard(prefix="remote_remove", back_cb="remote_dashboard")
         return await safe_edit(query.message, _build_remove_list_rich(), reply_markup=markup)
@@ -2407,10 +2434,7 @@ async def control_callback(client, query: CallbackQuery):
     # ── switch to status panel ──────────────
     if data == "remote_status":
         _cancel_message_auto_refresh(key)
-        _cleanup_jump_session(key)
-        _cleanup_seek_session(key)
-        _cleanup_add_channel_session(key)
-        _cleanup_remove_confirm_session(key)
+        _cleanup_all_sessions(key)
         _invalidate_remote_panel(key)
         auto = _interval_enabled(status_intervals, key)
         return await _send_or_edit_status(client, query.message, auto=auto, is_reply=False, page=0)
@@ -2447,9 +2471,7 @@ async def control_callback(client, query: CallbackQuery):
     # ── open channel page ───────────────────
     if data.startswith("remote_open:"):
         _cancel_message_auto_refresh(key)
-        _cleanup_schedule_session(key)
-        _cleanup_add_channel_session(key)
-        _cleanup_remove_confirm_session(key)
+        _cleanup_all_sessions(key)
         cid  = int(data.split(":")[1])
         auto = _interval_enabled(remote_intervals, key)
         return await _edit_channel_page(client, query.message, cid, auto)
