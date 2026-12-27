@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.8.0-0ea5e9?style=for-the-badge" alt="Version v6.8.0" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.8.1-0ea5e9?style=for-the-badge" alt="Version v6.8.1" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -12,6 +12,12 @@
 </div>
 
 ---
+
+> [!TIP]
+> **Docker Hub:** Run directly without cloning the source code:
+> ```bash
+> docker run -d --name tgstream --env-file .env -p 8080:8080 arctixhub/tgstream:latest
+> ```
 
 > [!TIP]
 > **Looking for a minimal, low-resource edition?** Check out **[TGStream-Lite](https://github.com/Arctixgh/TGStream-Lite)** — a lightweight, self-contained version built for single-board computers (Raspberry Pi, low-power CPUs) that streams configured Telegram channels directly to live `.m3u8` HLS feeds and `/playlist.m3u` (with `MULTI_TOKEN` worker support and channel logos), without the web player UI, admin console, Telegram bot commands, or database service.
