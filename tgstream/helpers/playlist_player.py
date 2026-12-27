@@ -10,6 +10,7 @@ class PlaylistPlayer:
     def __init__(self, manager):
         self.manager = manager
         self._shuffle_queue: list[int] = []
+        self._shuffle_known: set[int] = set()
 
         if not hasattr(self.manager, "current_index"):
             self.manager.current_index = 0
@@ -25,6 +26,7 @@ class PlaylistPlayer:
             norm = "loop-all"
         if norm != "shuffle":
             self._shuffle_queue.clear()
+            self._shuffle_known.clear()
         if hasattr(self.manager, "set_playback_mode"):
             return self.manager.set_playback_mode(norm)
         self.manager.playback_mode = norm
@@ -35,14 +37,25 @@ class PlaylistPlayer:
         pl = self.manager.playlist
         if not pl:
             self._shuffle_queue.clear()
+            self._shuffle_known.clear()
             return
         pl_set = set(pl)
         self._shuffle_queue = [mid for mid in self._shuffle_queue if mid in pl_set]
+        if self._shuffle_queue and self._shuffle_known:
+            for mid in pl_set - self._shuffle_known:
+                pos = random.randint(0, len(self._shuffle_queue))
+                self._shuffle_queue.insert(pos, mid)
+        self._shuffle_known = pl_set
+
         cur = self.get_current()
         while len(self._shuffle_queue) < needed:
             last_id = self._shuffle_queue[-1] if self._shuffle_queue else cur
-            candidates = [mid for mid in pl if mid != last_id] or list(pl)
-            self._shuffle_queue.append(random.choice(candidates))
+            deck = list(pl)
+            random.shuffle(deck)
+            if len(deck) > 1 and deck[0] == last_id:
+                swap_idx = random.randint(1, len(deck) - 1)
+                deck[0], deck[swap_idx] = deck[swap_idx], deck[0]
+            self._shuffle_queue.extend(deck)
 
 
 
