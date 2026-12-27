@@ -2,7 +2,7 @@
   <p><img src="./tgstream/assets/tgstream-wordmark.png" alt="TGStream" width="520" /></p>
   <p><strong>Gapless Multi-Channel Telegram Live HLS Broadcaster, Web Player &amp; Interactive Admin Console</strong></p>
   <p>
-    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.8.4-0ea5e9?style=for-the-badge" alt="Version v6.8.4" /></a>
+    <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/version-v6.8.5-0ea5e9?style=for-the-badge" alt="Version v6.8.5" /></a>
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
     <a href="requirements.txt"><img src="https://img.shields.io/badge/FastAPI-0.136-009688?style=for-the-badge&amp;logo=fastapi" alt="FastAPI 0.136" /></a>
     <a href="tgstream/__init__.py"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge" alt="MIT License" /></a>
@@ -212,6 +212,7 @@ Commands are split between the **Main Bot** and **Helper Bot** and registered au
 | `/prev` | — | Authorized | Jump to previous video (`/prev [channel_id]`) |
 | `/skip` | — | Authorized | Skip current video (`/skip [channel_id]`) |
 | `/jump` | — | Authorized | Jump to message ID or post link (`/jump [channel_id] <msg_id\|t.me/c/...>`, or `/jump` for channel picker) |
+| `/queuenext` | `/qnext` | Authorized | Queue a track to play next (`/queuenext [channel_id] <msg_id\|t.me/c/...>`, or `/queuenext` for channel picker) |
 | `/seek` | — | Authorized | Seek active track (`/seek [channel_id] <05:30 \| 1:10:00 \| 1:2:3 \| 90s \| 2m \| 1.5h \| +30s \| -30s \| 50%>`, or `/seek` for channel picker) |
 | `/schedule` | — | Authorized | Manage channel daily schedules (`/schedule [channel_id] <on\|off\|clear\|HH:MM-HH:MM>` — includes `/control` `⏰ Schedule` sub-panel with live countdown & 60s add-slot timer) |
 | `/addchannel` | — | Owner | Dynamically add, check & start a channel (`/addchannel <channel_id\|t.me/c/...>`) |

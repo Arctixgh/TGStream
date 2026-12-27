@@ -887,7 +887,17 @@ class StreamController:
         pm = self.playlist_managers.get(cid)
         if not pm or not hasattr(pm, "clear_play_next_queue"):
             return 0
-        return pm.clear_play_next_queue()
+        cnt = pm.clear_play_next_queue()
+        if cnt:
+            LOGGER.info(f"[{format_channel_label(cid)}] 🧹 Cleared {cnt} track(s) from Play Next Queue")
+            schedule_log_alert(
+                ALERT_TITLES["track_queue_cleared"],
+                [("Channel", cid), ("Cleared", cnt)],
+                level="INFO",
+                key=f"qclear:{cid}",
+                cooldown=5.0,
+            )
+        return cnt
 
     async def apply_schedule_update(self, cid: int) -> None:
         """Sync channel state immediately when a schedule is saved (pause in off-hours, or start/resume in active hours)."""

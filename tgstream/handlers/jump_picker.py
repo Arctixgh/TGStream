@@ -19,6 +19,7 @@ from tgstream.content import (
     FOOTER_TOTAL_TIMEOUT,
     SEEK_PERCENTAGE_EXAMPLES,
     SEEK_START_FORMAT_HINT,
+    UI_BUTTONS,
     UI_LABELS,
     UI_MESSAGES,
 )
@@ -394,6 +395,7 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
 
     btn = ButtonBuilder()
     btn.data_button("▶ Play It", f"remote_jump_play:{cid}:{target_id}", style=ButtonStyle.SUCCESS)
+    btn.data_button(f"📥 {UI_BUTTONS['queue_next']}", f"remote_jump_qnext:{cid}:{target_id}", style=ButtonStyle.PRIMARY)
     btn.data_button("🖼 Seek Preview", f"remote_jump_preview:{cid}:{target_id}:{page}", style=ButtonStyle.PRIMARY)
     if dur_sec >= 30:
         btn.new_row()
@@ -571,6 +573,10 @@ async def handle_jump(client, query: CallbackQuery, cid: int, return_to: str | N
     chat_id = query.message.chat.id
     msg_id = query.message.id
     key = (chat_id, msg_id)
+    if key in st_mod.confirm_locks:
+        return
+    st_mod._cleanup_seek_session(key)
+    st_mod._cleanup_schedule_session(key)
     st_mod._invalidate_remote_panel(key)
     prev = _cleanup_jump_session(key)
     was_auto = prev["was_auto"] if prev else st_mod._interval_enabled(st_mod.remote_intervals, key)

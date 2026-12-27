@@ -37,6 +37,7 @@ from tgstream.handlers.status import (
     prev_cmd,
     skip_cmd,
     jump_cmd,
+    queuenext_cmd,
     seek_cmd,
     seekpreview_cmd,
     schedule_cmd,
@@ -118,6 +119,7 @@ class BotCommands:
     PrevCommand = "prev"
     SkipCommand = "skip"
     JumpCommand = "jump"
+    QueueNextCommand = ["queuenext", "qnext"]
     SeekCommand = "seek"
     SeekPreviewCommand = "seekpreview"
     ScheduleCommand = "schedule"
@@ -154,6 +156,7 @@ def add_handlers():
         "prev_main": (main, prev_cmd, BotCommands.PrevCommand, CustomFilters.authorized),
         "skip_main": (main, skip_cmd, BotCommands.SkipCommand, CustomFilters.authorized),
         "jump_main": (main, jump_cmd, BotCommands.JumpCommand, CustomFilters.authorized),
+        "queuenext_main": (main, queuenext_cmd, BotCommands.QueueNextCommand, CustomFilters.authorized),
         "seek_main": (main, seek_cmd, BotCommands.SeekCommand, CustomFilters.authorized),
         "seekpreview_main": (main, seekpreview_cmd, BotCommands.SeekPreviewCommand, CustomFilters.authorized),
         "schedule_main": (main, schedule_cmd, BotCommands.ScheduleCommand, CustomFilters.authorized),
@@ -258,6 +261,7 @@ async def register_bot_commands() -> None:
         types.BotCommand("prev", MAIN_COMMANDS["prev"]),
         types.BotCommand("skip", MAIN_COMMANDS["skip"]),
         types.BotCommand("jump", MAIN_COMMANDS["jump"]),
+        types.BotCommand("queuenext", MAIN_COMMANDS["queuenext"]),
         types.BotCommand("seek", MAIN_COMMANDS["seek"]),
         types.BotCommand("seekpreview", MAIN_COMMANDS["seekpreview"]),
         types.BotCommand("schedule", MAIN_COMMANDS["schedule"]),

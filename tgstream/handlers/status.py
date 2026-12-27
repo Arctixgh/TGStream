@@ -338,6 +338,10 @@ def build_status_text(
                 KV_ROW(UI_LABELS["speed"], CONCAT("⚡ ", CODE(speed), "  ·  🕒 ", CODE(duration))),
                 KV_ROW(UI_LABELS["parts"], CODE(f"{cur_chunk}/{tot_chunk}")),
             ]
+            _qnext_st = data.get("play_next_queue") or []
+            if _qnext_st:
+                _qnext_str = ", ".join(f"#{x}" for x in _qnext_st[:5]) + (f" (+{len(_qnext_st) - 5})" if len(_qnext_st) > 5 else "")
+                rows.append(KV_ROW(UI_LABELS["play_next_queue"], CODE(_qnext_str)))
 
         blocks.append(TABLE(f"📺 {ch_name}", rows, bordered=True, striped=True, compact=True))
 
@@ -757,8 +761,12 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
         KV_ROW(UI_LABELS["size"], CONCAT(CODE(done), " / ", CODE(total_sz))),
         KV_ROW(UI_LABELS["next_scan"], CODE(scan_str)),
         KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_sched_pause, now_hm))),
-        KV_ROW(UI_LABELS["local_url"], CODE(f"{local_base}/hls/{cid}/index.m3u8")),
     ]
+    _qnext_ctrl = data.get("play_next_queue") or []
+    if _qnext_ctrl:
+        _qnext_ctrl_str = ", ".join(f"#{x}" for x in _qnext_ctrl[:5]) + (f" (+{len(_qnext_ctrl) - 5})" if len(_qnext_ctrl) > 5 else "")
+        rows.append(KV_ROW(UI_LABELS["play_next_queue"], CODE(_qnext_ctrl_str)))
+    rows.append(KV_ROW(UI_LABELS["local_url"], CODE(f"{local_base}/hls/{cid}/index.m3u8")))
     if network_base:
         rows.append(KV_ROW(UI_LABELS["network_url"], CODE(f"{network_base}/hls/{cid}/index.m3u8")))
 
@@ -822,6 +830,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
 
     btn.new_row()
     btn.data_button(f"🎯 {UI_BUTTONS['jump_to']}", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"📥 {UI_BUTTONS['queue_next']}", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"🖼 {UI_BUTTONS['seek_preview']}", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
     _mode_labels = {
         "loop-all": f"🔁 {UI_BUTTONS['mode_loop_all']}",
@@ -831,6 +840,11 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     }
     _cur_mode = (ctrl or {}).get("playback_mode") or (controller.status(cid) or {}).get("playback_mode") or "loop-all"
     btn.data_button(_mode_labels.get(_cur_mode, f"🔁 {UI_BUTTONS['mode_loop_all']}"), f"remote_mode:{cid}", style=ButtonStyle.PRIMARY)
+
+    _qnext = (ctrl or {}).get("play_next_queue") or (controller.status(cid) or {}).get("play_next_queue") or []
+    if _qnext:
+        btn.new_row()
+        btn.data_button(f"🧹 {UI_BUTTONS['clear_queue'].format(count=len(_qnext))}", f"remote_clear_qnext:{cid}", style=ButtonStyle.DANGER)
 
     btn.new_row()
     _sched_btn_lbl = f"⏰ {UI_BUTTONS['schedule']}"
@@ -1619,6 +1633,14 @@ def _restore_picker_origin(return_to: str | None) -> tuple[object, object | None
             cmd_usage="/jump <msg_id>  or  /jump <channel_id> <msg_id>  or  /jump https://t.me/c/1234567890/456",
             origin_tag="picker",
         )
+    if return_to == "qnext_picker":
+        return _build_channel_picker(
+            f"📥 {UI_BUTTONS['queue_next']}",
+            "Choose a channel below to queue a track to play next:",
+            "remote_qnext_pick",
+            cmd_usage="/queuenext <msg_id>  or  /queuenext <channel_id> <msg_id>  or  /queuenext https://t.me/c/1234567890/456",
+            origin_tag="picker",
+        )
     if return_to == "seek_picker":
         return _build_channel_picker(
             "⏱ Seek Playback",
@@ -1955,6 +1977,77 @@ async def skip_cmd(_, message: Message):
 
 
 @new_task
+async def queuenext_cmd(client, message: Message):
+    args = (message.text or "").split()
+    if len(args) == 1:
+        rich, markup = _restore_picker_origin("qnext_picker")
+        return await reply_rich(message, rich, reply_markup=markup)
+    if len(args) == 2:
+        parsed_link = parse_telegram_post_link(args[1])
+        if parsed_link is not None:
+            raw_chat, target = parsed_link
+            if isinstance(raw_chat, str):
+                if client is None or not hasattr(client, "get_chat"):
+                    return await reply_rich(
+                        message,
+                        MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(raw_chat)))),
+                    )
+                try:
+                    chat = await client.get_chat(raw_chat)
+                    cid = int(chat.id)
+                except Exception:
+                    return await reply_rich(
+                        message,
+                        MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(raw_chat)))),
+                    )
+            else:
+                cid = raw_chat
+            if cid not in controller.playlist_managers:
+                return await reply_rich(
+                    message,
+                    MESSAGE(H("❌ Channel Not Found", size=3), P(CONCAT("Unknown channel: ", CODE(cid)))),
+                )
+        else:
+            cid = await _resolve_target_channel(message, None, "/queuenext <channel_id> <msg_id>")
+            if cid is None:
+                return
+            try:
+                target = int(args[1])
+            except ValueError:
+                return await reply_rich(
+                    message,
+                    MESSAGE(H("❌ Invalid Message ID", size=3), P(CONCAT("Expected an integer, got: ", CODE(args[1])))),
+                )
+    else:
+        cid = await _resolve_target_channel(message, args[1], "/queuenext <channel_id> <msg_id>")
+        if cid is None:
+            return
+        try:
+            target = int(args[2])
+        except ValueError:
+            return await reply_rich(
+                message,
+                MESSAGE(H("❌ Invalid Message ID", size=3), P(CONCAT("Expected an integer, got: ", CODE(args[2])))),
+            )
+
+    ok = controller.queue_next(cid, target)
+    if not ok:
+        return await reply_rich(
+            message,
+            MESSAGE(
+                H("❌ Queue Next Failed", size=3),
+                P(CONCAT("Message ", CODE(target), " not found in playlist for ", CODE(cid), ".")),
+            ),
+        )
+    return await reply_rich(
+        message,
+        MESSAGE(
+            H("✅ Queued Next", size=3),
+            P(CONCAT("Added ", CODE(f"Msg {target}"), " to Play Next Queue for ", CODE(cid), ".")),
+        ),
+    )
+
+
 async def jump_cmd(client, message: Message):
     args = (message.text or "").split()
     if len(args) == 1:
@@ -2314,6 +2407,7 @@ async def control_callback(client, query: CallbackQuery):
     # ── switch to status panel ──────────────
     if data == "remote_status":
         _cancel_message_auto_refresh(key)
+        _cleanup_jump_session(key)
         _cleanup_seek_session(key)
         _cleanup_add_channel_session(key)
         _cleanup_remove_confirm_session(key)
@@ -2527,6 +2621,10 @@ async def control_callback(client, query: CallbackQuery):
             text, markup = _dashboard_for_key(key)
             return await safe_edit(query.message, text, reply_markup=markup)
 
+    elif data.startswith("remote_qnext_pick:"):
+        cid = int(data.split(":")[1])
+        return await handle_jump(client, query, cid, return_to="qnext_picker")
+
     # ── jump-to picker & preview ────────────
     elif data.startswith("remote_jump:"):
         parts = data.split(":")
@@ -2564,12 +2662,41 @@ async def control_callback(client, query: CallbackQuery):
         start_at = float(parts[3]) if len(parts) > 3 else 0.0
         return await handle_jump_play(client, query, int(raw_cid), int(raw_mid), start_at=start_at)
 
+    elif data.startswith("remote_jump_qnext:"):
+        if key in confirm_locks:
+            return
+        parts = data.split(":")
+        cid = int(parts[1])
+        target_id = int(parts[2])
+        ok = controller.queue_next(cid, target_id)
+        try:
+            await query.answer(
+                f"📥 Queued Msg {target_id} next" if ok else f"❌ Msg {target_id} not in playlist",
+                show_alert=False,
+            )
+        except Exception:
+            pass
+        return await handle_jump_cancel(client, query, cid)
+
     elif data.startswith("remote_jump_cancel:"):
         cid = int(data.split(":")[1])
         return await handle_jump_cancel(client, query, cid)
 
     elif data.startswith("remote_jump_noop:"):
         return
+
+    elif data.startswith("remote_clear_qnext:"):
+        if key in confirm_locks:
+            return
+        cid = int(data.split(":")[1])
+        if await confirm_action(client, query, "clear_queue", cid):
+            cleared = controller.clear_play_next_queue(cid)
+            try:
+                await query.answer(f"🧹 Cleared {cleared} queued track(s)" if cleared else "Queue already empty", show_alert=False)
+            except Exception:
+                pass
+        auto = _interval_enabled(remote_intervals, key)
+        return await _edit_channel_page(client, query.message, cid, auto)
 
     elif data.startswith("remote_sched:"):
         cid = int(data.split(":")[1])
