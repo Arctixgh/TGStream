@@ -355,10 +355,10 @@
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
             <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
-            <div class="kv">
-              <span class="kv-key">Play Next Queue</span>
-              <div class="kv-url-row">
-                <span class="kv-val">${qList.length ? qList.map(id => `Msg ${id}`).join(", ") : "—"}</span>
+            <div class="kv" style="min-height: 28px; align-items: center;">
+              <span class="kv-key" style="white-space: nowrap;">Play Next Queue</span>
+              <div class="kv-url-row" style="min-width: 0;">
+                <span class="kv-val" title="${esc(qList.length ? qList.map(id => `Msg ${id}`).join(", ") : "")}">${qList.length ? qList.map(id => `Msg ${id}`).join(", ") : "—"}</span>
                 ${qList.length ? `<button type="button" class="mini-copy" onclick="clearPlayNextQueue(${ch.cid})">Clear</button>` : ""}
               </div>
             </div>
