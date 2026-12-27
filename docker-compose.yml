@@ -7,7 +7,3 @@ services:
       - .env
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
-    volumes:
-      - ./session:/app/session
-      - ./playlist:/app/playlist
-      - ./hls:/app/hls
