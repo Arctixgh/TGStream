@@ -288,7 +288,7 @@ class StreamController:
             from tgstream import timezone as tz
             now_hm = datetime.now(tz).strftime("%H:%M")
 
-        for target_cid in targets:
+        async def _start_one(target_cid: int):
             if target_cid not in self.states:
                 LOGGER.warning(f"[{format_channel_label(target_cid)}] Unknown channel")
                 schedule_log_alert(
@@ -298,9 +298,9 @@ class StreamController:
                     key=f"unknown_start:{target_cid}",
                     cooldown=60.0,
                 )
-                continue
+                return
             if self.states[target_cid]["running"]:
-                continue
+                return
 
             await self.init_hls(target_cid)
             await self.playlist_managers[target_cid].start()
@@ -313,7 +313,7 @@ class StreamController:
                         f"[{format_channel_label(target_cid)}] ⏰ Skipping auto-start "
                         f"(scheduled off-hours {sched.get('pause_at')}–{sched.get('start_at')})"
                     )
-                    continue
+                    return
 
             self._scheduled_skipped.discard(target_cid)
             self._scheduled_paused.discard(target_cid)
@@ -351,6 +351,11 @@ class StreamController:
             self.runners[target_cid] = running_loop.create_task(self._runner(target_cid))
 
             LOGGER.info(f"[{format_channel_label(target_cid)}] {LOG_MESSAGES['controller_started']}")
+
+        if len(targets) == 1:
+            await _start_one(targets[0])
+        elif targets:
+            await asyncio.gather(*(_start_one(c) for c in targets))
 
     def _ensure_scheduler_running(self) -> None:
         if self._scheduler_task and not self._scheduler_task.done():
