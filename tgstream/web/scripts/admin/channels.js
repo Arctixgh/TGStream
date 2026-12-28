@@ -178,7 +178,7 @@
 
       if (curKey !== wantKey) {
         grid.innerHTML = channels.map(ch => {
-          const isOpen = chBreakdownOpen.get(String(ch.cid)) !== false;
+          const isOpen = chBreakdownOpen.get(String(ch.cid)) === true;
           const isPaused = Boolean(ch.controller && ch.controller.paused);
           const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
           const cardState = (ch.controller && ch.controller.running && !isPaused && !isSleeping) ? "live" :
@@ -206,23 +206,22 @@
                 <div class="ch-breakdown-body">
                   <div class="ch-cover-box" data-slot="cover" data-msg-id="__init__" onclick="openCurrentPreview(${ch.cid})"></div>
                   <div class="kv-list" data-slot="kv"></div>
+                  <div class="seek-meta">
+                    <span data-slot="time-elapsed">0:00</span>
+                    <span class="seek-cd-pill" data-slot="seek-cd"></span>
+                    <span data-slot="time-dur">—</span>
+                  </div>
+                  <div class="progress-track" data-slot="progress-track" onpointerdown="startSeekDrag(event, ${ch.cid})" onpointermove="previewSeekHover(event, ${ch.cid})" onpointerleave="hideSeekPreview(this)" title="Drag or click to seek">
+                    <div class="progress-fill" data-slot="progress" style="width:0%"></div>
+                    <div class="seek-thumb" data-slot="seek-thumb" style="left:0%"></div>
+                    <div class="seek-bubble" data-slot="seek-bubble" style="left:0%">0:00</div>
+                    <div class="seek-preview" data-slot="seek-preview">
+                      <div class="seek-preview-loading" data-slot="seek-preview-loading">Loading preview…</div>
+                      <img data-slot="seek-preview-img" alt="Seek preview" />
+                    </div>
+                  </div>
                 </div>
               </details>
-
-              <div class="seek-meta">
-                <span data-slot="time-elapsed">0:00</span>
-                <span class="seek-cd-pill" data-slot="seek-cd"></span>
-                <span data-slot="time-dur">—</span>
-              </div>
-              <div class="progress-track" data-slot="progress-track" onpointerdown="startSeekDrag(event, ${ch.cid})" onpointermove="previewSeekHover(event, ${ch.cid})" onpointerleave="hideSeekPreview(this)" title="Drag or click to seek">
-                <div class="progress-fill" data-slot="progress" style="width:0%"></div>
-                <div class="seek-thumb" data-slot="seek-thumb" style="left:0%"></div>
-                <div class="seek-bubble" data-slot="seek-bubble" style="left:0%">0:00</div>
-                <div class="seek-preview" data-slot="seek-preview">
-                  <div class="seek-preview-loading" data-slot="seek-preview-loading">Loading preview…</div>
-                  <img data-slot="seek-preview-img" alt="Seek preview" />
-                </div>
-              </div>
 
               <div class="btn-grid-3" data-slot="actions"></div>
 
@@ -293,9 +292,12 @@
         const noTracksHint = !aList.length
           ? `<option value="" disabled>— No live tracks probed yet —</option>`
           : "";
-        const isPaused = Boolean(ch.controller && ch.controller.paused);
-        const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
-        const endInfo = fmtEndsText(ch.playback, isPaused, ch.controller.running, isSleeping);
+        const isScheduled = ch.stream_state === "scheduled";
+        const isPaused = !isScheduled && Boolean(ch.controller && ch.controller.paused);
+        const isSleeping = !isScheduled && Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
+        const endInfo = isScheduled
+          ? { full: sched.start_at ? `Scheduled off-hours (starts ${sched.start_at})` : "Scheduled off-hours" }
+          : fmtEndsText(ch.playback, isPaused, ch.controller.running, isSleeping);
         const trackStr = `${ch.player.current_index}/${ch.player.playlist_size}`;
         const curMsg = ch.stream.msg_id ?? "—";
         const durStr = fmtDurSec((ch.stream && ch.stream.duration) || (ch.playback && ch.playback.duration_sec));
@@ -313,13 +315,13 @@
         if (subEl) subEl.textContent = `${ch.cid} • Worker #${ch.controller.client_index ?? "—"}`;
         const badgeEl = card.querySelector('[data-slot="badge"]');
         if (badgeEl) {
-          badgeEl.className = `badge ${ch.stream_state || "idle"}`;
-          const isSchedOff = (ch.stream_state === "idle") && Boolean(ch.controller && ch.controller.in_scheduled_pause);
-          badgeEl.textContent = isSleeping ? "💤 sleeping" : (isSchedOff ? "⏰ scheduled" : (ch.stream_state || "idle"));
+          badgeEl.className = `badge ${isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"))}`;
+          badgeEl.textContent = isScheduled ? "⏰ scheduled" : (isSleeping ? "💤 sleeping" : (ch.stream_state || "idle"));
         }
 
         // Update status border color
-        const cardState = (ch.controller && ch.controller.running && !isPaused && !isSleeping) ? "live" :
+        const cardState = isScheduled ? "scheduled" :
+                          (ch.controller && ch.controller.running && !isPaused && !isSleeping) ? "live" :
                           isSleeping ? "sleeping" :
                           isPaused ? "paused" :
                           (ch.stream && ch.stream.running) ? "buffering" : "idle";
@@ -851,7 +853,7 @@
           }
           overviewData = res.overview;
           renderOverview();
-          showToast(`✅ ${action} on ${cid}`);
+          showToast(res.message || `✅ ${action} on ${cid}`);
         });
       } catch (e) { showToast("❌ " + e.message); }
     }

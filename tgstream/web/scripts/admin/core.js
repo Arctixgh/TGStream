@@ -17,8 +17,13 @@
     function syncSeekConfirmBtn() {
       const btn = document.getElementById("seek-confirm-btn");
       if (!btn) return;
-      btn.textContent = seekConfirmEnabled ? "🛡 Seek Confirm: ON" : "🔓 Seek Confirm: OFF";
-      btn.className = seekConfirmEnabled ? "btn-primary" : "";
+      const state = btn.querySelector(".seek-confirm-state");
+      btn.classList.toggle("is-enabled", seekConfirmEnabled);
+      btn.classList.toggle("is-disabled", !seekConfirmEnabled);
+      btn.setAttribute("aria-pressed", String(seekConfirmEnabled));
+      btn.setAttribute("aria-label", `Seek confirmation ${seekConfirmEnabled ? "on" : "off"}`);
+      btn.title = seekConfirmEnabled ? "Ask before seeking" : "Seek immediately without confirmation";
+      if (state) state.textContent = seekConfirmEnabled ? "ON" : "OFF";
     }
 
     function toggleSeekConfirm() {

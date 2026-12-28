@@ -1897,10 +1897,20 @@ async def pause_cmd(_, message: Message):
     )
     if cid is None:
         return
-    controller.pause(cid)
+    ctrl = controller.status(cid).get("controller") or {}
+    if not ctrl.get("running"):
+        action_message = UI_MESSAGES["no_active_stream_to_pause"]
+        title, icon = "No Change", "ℹ️"
+    elif ctrl.get("paused") or ctrl.get("paused_idle"):
+        action_message = UI_MESSAGES["channel_already_paused"]
+        title, icon = "Already Paused", "⏸"
+    else:
+        controller.pause(cid)
+        action_message = UI_MESSAGES["playback_paused_schedule_unchanged"]
+        title, icon = "Stream Paused", "⏸"
     await reply_rich(
         message,
-        _build_playback_action_rich("Stream Paused", "⏸", cid, "Live playback paused"),
+        _build_playback_action_rich(title, icon, cid, action_message),
     )
 
 
@@ -2312,6 +2322,23 @@ async def control_callback(client, query: CallbackQuery):
             text, markup = _dashboard_for_key(key)
             return await safe_edit(query.message, text, reply_markup=markup)
 
+    if data.startswith("remote_pause:"):
+        cid = int(data.split(":")[1])
+        ctrl = controller.states.get(cid) or {}
+        if not ctrl.get("running"):
+            message = UI_MESSAGES["no_active_stream_to_pause"]
+            show_alert = True
+        elif ctrl.get("paused") or ctrl.get("paused_idle"):
+            message = UI_MESSAGES["channel_already_paused"]
+            show_alert = True
+        else:
+            controller.pause(cid)
+            message = UI_MESSAGES["playback_paused_schedule_unchanged"]
+            show_alert = False
+        await query.answer(message, show_alert=show_alert)
+        auto = _interval_enabled(remote_intervals, key)
+        return await _edit_channel_page(client, query.message, cid, auto)
+
     await query.answer()
 
     # ── close ──────────────────────────────
@@ -2518,11 +2545,7 @@ async def control_callback(client, query: CallbackQuery):
         return await _edit_channel_page(client, query.message, cid, auto)
 
     # ── playback controls ───────────────────
-    if data.startswith("remote_pause:"):
-        cid = int(data.split(":")[1])
-        controller.pause(cid)
-
-    elif data.startswith("remote_resume:"):
+    if data.startswith("remote_resume:"):
         cid = int(data.split(":")[1])
         controller.resume(cid)
 

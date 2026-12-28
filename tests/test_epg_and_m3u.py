@@ -3,7 +3,7 @@ import gzip
 import unittest
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tgstream.helpers import web_server
 
@@ -199,6 +199,7 @@ class TestEpgAndM3U(unittest.TestCase):
             last_client={},
             _scheduled_skipped={-1003523724632},
             _scheduled_paused=set(),
+            _is_in_scheduled_pause=Mock(return_value=False),
             status=lambda cid: {
                 "controller": {"running": False, "paused": False, "paused_idle": False},
                 "stream": {},
@@ -216,6 +217,60 @@ class TestEpgAndM3U(unittest.TestCase):
         self.assertEqual(ch["state"], "scheduled")
         self.assertEqual(ch["file_name"], "Scheduled off-hours (starts 22:03)")
         self.assertEqual(ch["schedule"], {"enabled": True, "start_at": "22:03", "pause_at": "22:05"})
+
+    def test_scheduled_off_hours_overrides_paused_idle_state(self):
+        cid = -1003517298644
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace()},
+            playlist_players={},
+            hls_sessions={},
+            last_client={},
+            _scheduled_skipped=set(),
+            _scheduled_paused=set(),
+            _is_in_scheduled_pause=Mock(return_value=True),
+            status=lambda channel_id: {
+                "controller": {"running": True, "paused": True, "paused_idle": True},
+                "stream": {},
+                "playback": {"duration_sec": 0, "elapsed_sec": 0, "remaining_sec": None, "ends_at_ts": None},
+                "playlist": {"channel_name": "Doraemon Universe DB"},
+                "player": {"current_index": 0, "playlist_size": 2852, "current_id": 43, "next_id": 44},
+                "schedule": {"enabled": True, "start_at": "07:00", "pause_at": "12:00"},
+                "upcoming": [],
+            },
+        )
+        with patch("tgstream.controller", fake_ctrl):
+            payload = web_server._collect_streams_payload()
+
+        ch = next(channel for channel in payload["channels"] if channel["cid"] == cid)
+        self.assertEqual(ch["state"], "scheduled")
+        self.assertEqual(ch["file_name"], "Scheduled off-hours (starts 07:00)")
+
+    def test_active_stream_overrides_scheduled_off_hours_state(self):
+        cid = -1003517298644
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace()},
+            playlist_players={},
+            hls_sessions={},
+            last_client={},
+            _scheduled_skipped=set(),
+            _scheduled_paused=set(),
+            _is_in_scheduled_pause=Mock(return_value=True),
+            status=lambda channel_id: {
+                "controller": {"running": True, "paused": False, "paused_idle": False},
+                "stream": {"running": True, "file_name": "Episode.mkv", "speed": 520_000},
+                "playback": {"duration_sec": 1200, "elapsed_sec": 60, "remaining_sec": 1140, "ends_at_ts": 1800001140},
+                "playlist": {"channel_name": "Diversity Channel"},
+                "player": {"current_index": 0, "playlist_size": 100, "current_id": 43, "next_id": 44},
+                "schedule": {"enabled": True, "start_at": "07:00", "pause_at": "12:00"},
+                "upcoming": [],
+            },
+        )
+        with patch("tgstream.controller", fake_ctrl):
+            payload = web_server._collect_streams_payload()
+
+        ch = next(channel for channel in payload["channels"] if channel["cid"] == cid)
+        self.assertEqual(ch["state"], "live")
+        self.assertEqual(ch["file_name"], "Episode.mkv")
 
 
 if __name__ == "__main__":

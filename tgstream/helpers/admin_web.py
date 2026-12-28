@@ -31,7 +31,7 @@ from tgstream.helpers.restart import (
 )
 from tgstream.helpers.tgstream_client import ClientManager, FloodController
 from tgstream.logger import format_channel_label, get_logger
-from tgstream.content import ALERT_TITLES, ERROR_MESSAGES
+from tgstream.content import ALERT_TITLES, ERROR_MESSAGES, UI_MESSAGES
 from tgstream.utils.pro import (
     format_seek_ts,
     get_thumb_download_target,
@@ -251,16 +251,12 @@ def _build_overview() -> dict:
             hls and hls.running and (hls.latest_playlist or os.path.isfile(hls.playlist_path))
         )
 
-        if not ctrl.get("running"):
-            stream_state = "idle"
-        elif ctrl.get("paused"):
-            stream_state = "paused"
-        elif ctrl.get("paused_idle"):
-            stream_state = "sleeping"
-        elif stream.get("running"):
-            stream_state = "live"
-        else:
-            stream_state = "buffering"
+        from datetime import datetime
+        from tgstream import timezone as tz
+        now_hm = datetime.now(tz).strftime("%H:%M")
+        in_scheduled_pause = controller._is_in_scheduled_pause(st.get("schedule"), now_hm)
+
+        stream_state = web_server._classify_stream_state(ctrl, stream, in_scheduled_pause)
 
         cur_msg_id = player.get("current_id") or stream.get("msg_id")
         try:
@@ -275,10 +271,6 @@ def _build_overview() -> dict:
             and str(stream_mid) != str(cur_msg_id_int)
         )
 
-        from datetime import datetime
-        from tgstream import timezone as tz
-        now_hm = datetime.now(tz).strftime("%H:%M")
-
         channels.append({
             "cid": cid,
             "channel_name": plist.get("channel_name") or str(cid),
@@ -287,7 +279,7 @@ def _build_overview() -> dict:
                 "running": bool(ctrl.get("running")),
                 "paused": bool(ctrl.get("paused")),
                 "paused_idle": bool(ctrl.get("paused_idle")),
-                "in_scheduled_pause": controller._is_in_scheduled_pause(st.get("schedule"), now_hm),
+                "in_scheduled_pause": in_scheduled_pause,
                 "client_index": controller.last_client.get(cid),
             },
             "stream": {
@@ -531,13 +523,21 @@ async def admin_remove_channel(cid: int, _: str = Depends(require_admin)):
 async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_admin)):
     controller = _ctrl()
     _get_pm(cid)
+    action_message = None
     try:
         if action == "start":
             await controller.start(cid)
         elif action == "stop":
             await controller.stop(cid)
         elif action == "pause":
-            controller.pause(cid)
+            ctrl = controller.states.get(cid) or {}
+            if not ctrl.get("running"):
+                action_message = UI_MESSAGES["no_active_stream_to_pause"]
+            elif ctrl.get("paused") or ctrl.get("paused_idle"):
+                action_message = UI_MESSAGES["channel_already_paused"]
+            else:
+                controller.pause(cid)
+                action_message = UI_MESSAGES["playback_paused_schedule_unchanged"]
         elif action == "resume":
             controller.resume(cid)
         elif action == "next":
@@ -559,7 +559,10 @@ async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_a
     except Exception as e:
         _schedule_admin_action_failed(f"stream-{action}", e, cid)
         raise HTTPException(status_code=500, detail=f"Stream action failed: {e}")
-    return JSONResponse({"ok": True, "cid": cid, "action": action, "overview": _build_overview()})
+    result = {"ok": True, "cid": cid, "action": action, "overview": _build_overview()}
+    if action_message:
+        result["message"] = action_message
+    return JSONResponse(result)
 
 
 @admin_router.post("/channel/{cid}/jump")
@@ -1625,7 +1628,10 @@ def _render_html(template_name: str) -> str:
             f' &nbsp;•&nbsp; <a href="{safe_url}">👤 {safe_lbl}</a>'
         )
         owner_console_btn = (
-            f'<a class="btn" href="{safe_url}">👤 {safe_lbl}</a>'
+            f'<a class="btn owner-console-btn" href="{safe_url}" '
+            f'aria-label="Open owner profile: {safe_lbl}" title="Owner profile">'
+            f'<span aria-hidden="true">👤</span>'
+            f'<span class="owner-console-label">{safe_lbl}</span></a>'
         )
     else:
         owner_login_link = ""

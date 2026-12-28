@@ -292,10 +292,23 @@ async def internal_media_stream(job_id: str, request: Request):
     )
 
 
+def _classify_stream_state(ctrl: dict, stream: dict, is_sched_off: bool) -> str:
+    if ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"):
+        return "live" if stream.get("running") else "buffering"
+    if is_sched_off:
+        return "scheduled"
+    if not ctrl.get("running"):
+        return "idle"
+    if ctrl.get("paused"):
+        return "paused"
+    return "sleeping"
+
+
 def _collect_streams_payload() -> dict:
-    from tgstream import controller
+    from tgstream import controller, timezone as tz
 
     channels = []
+    now_hm = datetime.now(tz).strftime("%H:%M")
     for cid, pm in controller.playlist_managers.items():
         st = controller.status(cid)
         ctrl = st.get("controller") or {}
@@ -310,19 +323,11 @@ def _collect_streams_payload() -> dict:
 
         sched = st.get("schedule") or {}
         is_sched_off = (
-            cid in (getattr(controller, "_scheduled_skipped", None) or ())
+            controller._is_in_scheduled_pause(sched, now_hm)
+            or cid in (getattr(controller, "_scheduled_skipped", None) or ())
             or cid in (getattr(controller, "_scheduled_paused", None) or ())
         )
-        if not ctrl.get("running"):
-            state = "scheduled" if is_sched_off else "idle"
-        elif ctrl.get("paused"):
-            state = "paused"
-        elif ctrl.get("paused_idle"):
-            state = "sleeping"
-        elif stream.get("running"):
-            state = "live"
-        else:
-            state = "buffering"
+        state = _classify_stream_state(ctrl, stream, is_sched_off)
 
         default_name = (
             f"Scheduled off-hours (starts {sched.get('start_at')})"

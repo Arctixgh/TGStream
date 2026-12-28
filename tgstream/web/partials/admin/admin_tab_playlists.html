@@ -69,13 +69,19 @@
       <div id="pl-failed-list" class="playlist-list"></div>
     </article>
 
-    <details class="card pl-track-queue" open>
+    <details class="card pl-track-queue">
       <summary class="pl-track-header">
-        <div>
-          <div class="ch-title" style="font-size:0.95rem">🎞 Track Queue</div>
-          <div class="ch-sub" id="pl-range-sub">Tap to reveal tracks</div>
-        </div>
-        <span class="pl-track-queue-chevron" aria-hidden="true"></span>
+        <span class="pl-track-summary-leading">
+          <span class="pl-track-summary-icon" aria-hidden="true">🎞</span>
+          <span class="pl-track-summary-copy">
+            <span class="ch-title pl-track-summary-title">Track Queue</span>
+            <span class="ch-sub" id="pl-range-sub">Track page details appear here</span>
+          </span>
+        </span>
+        <span class="pl-track-summary-action">
+          <span id="pl-track-toggle-label">Browse tracks</span>
+          <span class="pl-track-queue-chevron" aria-hidden="true"></span>
+        </span>
       </summary>
       <div class="pl-track-content">
         <div class="pl-pager">

@@ -16,18 +16,37 @@
       <span class="search-field-icon" aria-hidden="true">🔍</span>
       <input id="ch-search" type="search" placeholder="Filter channels, ID, msg ID, or file..." aria-label="Filter channels" oninput="filterChannelsGrid()" />
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <div class="channel-toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button type="button" onclick="copyText(`${window.location.origin}/playlist.m3u`, 'IPTV M3U URL')" title="Copy IPTV M3U Playlist URL for VLC / TiviMate / Kodi">📺 Copy M3U</button>
-      <button type="button" id="seek-confirm-btn" onclick="toggleSeekConfirm()" title="Ask confirmation before seeking to prevent accidental drags" hidden>🛡 Seek Confirm: ON</button>
-      <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
-        <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)">▶ Start All</button>
-        <button type="button" class="btn-warn" onclick="allStreams('pause_all', false, this)">⏸ Pause All</button>
-        <button type="button" class="btn-success" onclick="allStreams('resume_all', false, this)">▶ Resume All</button>
-        <button type="button" onclick="allStreams('restart_all', true, this)">🔁 Restart All</button>
-        <button type="button" class="btn-danger" onclick="allStreams('stop_all', true, this)">🛑 Stop All</button>
-      </div>
+      <button type="button" id="seek-confirm-btn" class="seek-confirm-toggle is-enabled" onclick="toggleSeekConfirm()" aria-label="Seek confirmation on" aria-pressed="true" title="Ask before seeking" hidden>
+        <span class="seek-confirm-icon" aria-hidden="true">🛡</span>
+        <span class="seek-confirm-label">Seek confirmation</span>
+        <span class="seek-confirm-state">ON</span>
+      </button>
     </div>
   </div>
+  <details class="channel-bulk-details">
+    <summary>
+      <span class="channel-bulk-summary-leading">
+        <span class="channel-bulk-summary-icon" aria-hidden="true">🎛</span>
+        <span class="channel-bulk-summary-copy">
+          <span class="channel-bulk-summary-title">Bulk actions</span>
+          <span class="channel-bulk-summary-subtitle">Controls for all configured channels</span>
+        </span>
+      </span>
+      <span class="channel-bulk-summary-meta">
+        <span class="badge">5 actions</span>
+        <span class="channel-bulk-chevron" aria-hidden="true"></span>
+      </span>
+    </summary>
+    <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
+      <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)">▶ Start All</button>
+      <button type="button" class="btn-warn" onclick="allStreams('pause_all', false, this)">⏸ Pause All</button>
+      <button type="button" class="btn-success" onclick="allStreams('resume_all', false, this)">▶ Resume All</button>
+      <button type="button" onclick="allStreams('restart_all', true, this)">🔁 Restart All</button>
+      <button type="button" class="btn-danger" onclick="allStreams('stop_all', true, this)">🛑 Stop All</button>
+    </div>
+  </details>
   <section class="configured-channel-panel" aria-labelledby="configured-channel-title">
     <div class="configured-channel-intro">
       <div class="eyebrow">PLAYER CONFIGURATION</div>

@@ -10,9 +10,9 @@ StartTime = time()
 
 
 def get_version() -> str:
-    MAJOR = "6"
-    MINOR = "8"
-    PATCH = "11"
+    MAJOR = "7"
+    MINOR = "0"
+    PATCH = "0"
     STATE = ""
 
     base = f"v{MAJOR}.{MINOR}.{PATCH}"

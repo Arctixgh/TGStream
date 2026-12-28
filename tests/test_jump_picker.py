@@ -3,7 +3,7 @@ import os
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from pyrogram import types
 
@@ -234,6 +234,64 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             "remote_jump_play:-100999:42:0",
         ):
             self.assertEqual(status_mod._control_callback_channel_id(callback_data), -100999)
+
+    def test_remote_pause_on_stopped_channel_shows_noop_reason(self):
+        cid = -100999
+        message = SimpleNamespace(chat=SimpleNamespace(id=9001), id=77)
+        query = SimpleNamespace(
+            data=f"remote_pause:{cid}",
+            message=message,
+            answer=AsyncMock(),
+        )
+        fake_controller = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace()},
+            states={cid: {"running": False, "paused": False, "paused_idle": False}},
+            pause=Mock(),
+        )
+
+        async def run():
+            with (
+                patch.object(status_mod, "controller", fake_controller),
+                patch.object(status_mod, "_interval_enabled", return_value=False),
+                patch.object(status_mod, "_edit_channel_page", new=AsyncMock()) as edit_page,
+            ):
+                await status_mod.control_callback.__wrapped__(SimpleNamespace(), query)
+            query.answer.assert_awaited_once_with(
+                "No active stream to pause; the schedule is unchanged.",
+                show_alert=True,
+            )
+            fake_controller.pause.assert_not_called()
+            edit_page.assert_awaited_once()
+
+        asyncio.run(run())
+
+    def test_pause_command_on_stopped_channel_explains_noop(self):
+        cid = -100998
+        fake_controller = SimpleNamespace(
+            status=lambda _cid: {"controller": {"running": False, "paused": False, "paused_idle": False}},
+            pause=Mock(),
+        )
+        response = object()
+
+        async def run():
+            with (
+                patch.object(status_mod, "_resolve_target_channel", new=AsyncMock(return_value=cid)),
+                patch.object(status_mod, "controller", fake_controller),
+                patch.object(status_mod, "_build_playback_action_rich", return_value=response) as build_response,
+                patch.object(status_mod, "reply_rich", new=AsyncMock()) as reply,
+            ):
+                await status_mod.pause_cmd.__wrapped__(SimpleNamespace(), SimpleNamespace(text=f"/pause {cid}"))
+
+            build_response.assert_called_once_with(
+                "No Change",
+                "ℹ️",
+                cid,
+                "No active stream to pause; the schedule is unchanged.",
+            )
+            reply.assert_awaited_once()
+            fake_controller.pause.assert_not_called()
+
+        asyncio.run(run())
 
     def test_expired_jump_page_callbacks_cancel_after_releasing_edit_lock(self):
         async def run():

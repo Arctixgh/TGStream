@@ -161,6 +161,17 @@
       }
     });
 
+    const playlistQueue = document.querySelector(".pl-track-queue");
+    const playlistQueueToggleLabel = document.getElementById("pl-track-toggle-label");
+    if (playlistQueue) {
+      playlistQueue.open = false;
+    }
+    if (playlistQueue && playlistQueueToggleLabel) {
+      playlistQueue.addEventListener("toggle", () => {
+        playlistQueueToggleLabel.textContent = playlistQueue.open ? "Hide tracks" : "Browse tracks";
+      });
+    }
+
     function renderPlaylistSelector(channels) {
       const sel = document.getElementById("pl-cid");
       const prev = sel.value;
@@ -257,11 +268,12 @@
         failedBadge.textContent = String(failedTracks.length);
         failedList.innerHTML = failedTracks.map(ft => `
           <div class="pl-item">
-            <div style="min-width:0;flex:1 1 220px">
-              <div style="font-weight:700;font-size:0.82rem">Msg #${esc(ft.msg_id)} ${ft.file_name ? `· ${esc(ft.file_name)}` : ""} <span class="badge paused">${esc(ft.count || 1)}×</span></div>
+            <div class="pl-failed-copy">
+              <div class="pl-failed-name"><strong>Msg #${esc(ft.msg_id)}</strong><span class="badge paused">${esc(ft.count || 1)}×</span></div>
+              ${ft.file_name ? `<div class="pl-failed-file">${esc(ft.file_name).replace(/([_.-])/g, "$1<wbr>")}</div>` : ""}
               <div class="ch-sub" style="white-space:normal">${esc(ft.reason || "Playback error")}</div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <div class="pl-failed-actions">
               <button type="button" class="btn-sm" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, false)">Dismiss</button>
               <button type="button" class="btn-sm btn-danger" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, true)">Remove from Playlist</button>
             </div>
@@ -363,7 +375,7 @@
         const rangeSub = document.getElementById("pl-range-sub");
         if (rangeSub) {
           rangeSub.textContent = data.items.length
-            ? `Page ${curPage} of ${totalPages} • ${total} track(s)`
+            ? `Page ${curPage} of ${totalPages} • ${total.toLocaleString()} ${total === 1 ? "track" : "tracks"}`
             : "No tracks found • Clear filter to retry";
         }
         const statTotal = document.getElementById("pl-stat-total");

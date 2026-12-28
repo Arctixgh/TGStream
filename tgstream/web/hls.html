@@ -23,18 +23,20 @@
         <p>Select any active channel to launch the theater player or copy its HLS stream URL for VLC / MPV.</p>
       </div>
 
-      <div class="lan-banner" id="lan-banner">
-        <div class="lan-head">
+      <details class="lan-banner" id="lan-banner">
+        <summary class="lan-head">
           <span class="lan-label">🌐 Same-Network LAN Share</span>
+        </summary>
+        <div class="lan-content">
+          <div class="lan-row lan-row--url">
+            <input class="lan-input" id="lan-home-input" type="text" readonly onclick="TgUI.selectAllInput(this)" aria-label="Network Dashboard URL" />
+            <button type="button" class="btn-primary btn-sm" id="lan-copy-btn" onclick="copyLanHome(this)">📋 Copy LAN Link</button>
+          </div>
+          <div class="lan-row lan-row--playlist">
+            <button type="button" class="btn-primary btn-sm" onclick="openPrismPlaylist()">__PRISMPLAY_WEB_PLAYLIST_BUTTON__</button>
+          </div>
         </div>
-        <div class="lan-row lan-row--url">
-          <input class="lan-input" id="lan-home-input" type="text" readonly onclick="TgUI.selectAllInput(this)" aria-label="Network Dashboard URL" />
-          <button type="button" class="btn-primary btn-sm" id="lan-copy-btn" onclick="copyLanHome(this)">📋 Copy LAN Link</button>
-        </div>
-        <div class="lan-row lan-row--playlist">
-          <button type="button" class="btn-primary btn-sm" onclick="openPrismPlaylist()">__PRISMPLAY_WEB_PLAYLIST_BUTTON__</button>
-        </div>
-      </div>
+      </details>
     </section>
 
     <div class="hub-workspace" id="hub-workspace">
@@ -52,6 +54,7 @@
             <button type="button" class="tab" data-state="buffering" onclick="setFilter('buffering', this)">🔵 Buffering</button>
             <button type="button" class="tab" data-state="paused" onclick="setFilter('paused', this)">🟡 Paused</button>
             <button type="button" class="tab" data-state="sleeping" onclick="setFilter('sleeping', this)">💤 Sleeping</button>
+            <button type="button" class="tab" data-state="scheduled" onclick="setFilter('scheduled', this)">⏰ Scheduled</button>
           </div>
         </section>
 

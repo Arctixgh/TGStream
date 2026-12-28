@@ -6,6 +6,9 @@
   let activeFilter = "all";
   let activePlayerUrl = "";
   let activePlayerCid = null;
+  const cardShareOpen = new Map();
+  let lanDisclosureInitialized = false;
+  const compactLanView = window.matchMedia("(max-width: 640px)");
   const prismPlayStreamButtonLabel = document.getElementById("prismplay-stream-button-label").textContent;
   let preferredAudioLang = "";
   let preferredAudioIndex = 0;
@@ -78,7 +81,9 @@
       if (epgBox) epgBox.hidden = true;
       return;
     }
-    const info = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", ch.state === "sleeping" || Boolean(ch.paused_idle));
+    const info = ch.state === "scheduled"
+      ? { full: ch.schedule?.start_at ? `Scheduled off-hours (starts ${ch.schedule.start_at})` : "Scheduled off-hours" }
+      : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", ch.state === "sleeping" || Boolean(ch.paused_idle));
     el.textContent = info.full !== "—" ? "🏁 " + info.full : "";
 
     if (epgBox && epgList) {
@@ -305,6 +310,10 @@
     renderGrid();
   }
 
+  function setCardShareOpen(cid, isOpen) {
+    cardShareOpen.set(String(cid), Boolean(isOpen));
+  }
+
   function applyFilter() {
     renderGrid();
   }
@@ -341,17 +350,18 @@
         const { lanUrl } = getChannelUrls(ch);
         const cidKey = String(ch.cid);
         const cidAttr = esc(ch.cid);
+        const isShareOpen = cardShareOpen.get(cidKey) === true;
         const logoUrl = ch.logo_url || "";
         const logoImg =
           logoUrl && chLogoCache.get(cidKey) !== "missing"
             ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
             : "";
-        const isSleeping = ch.state === "sleeping" || Boolean(ch.paused_idle);
         const isScheduled = ch.state === "scheduled";
+        const isSleeping = !isScheduled && (ch.state === "sleeping" || Boolean(ch.paused_idle));
         const endInfo = isScheduled
           ? { full: ch.schedule?.start_at ? `Starts ${ch.schedule.start_at}` : "Scheduled", short: ch.schedule?.start_at || "Scheduled" }
           : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
-        const badgeLabel = isSleeping ? "💤 sleeping" : (isScheduled ? "⏰ scheduled" : ch.state);
+        const badgeLabel = isScheduled ? "⏰ scheduled" : (isSleeping ? "💤 sleeping" : ch.state);
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
         return `
@@ -387,17 +397,24 @@
               </div>
             </div>
 
-            <div class="url-box">
-              <input class="url-input" type="text" readonly value="${esc(lanUrl)}" onclick="TgUI.selectAllInput(this)" aria-label="Stream URL" />
-              <button type="button" class="btn-sm" onclick="copyUrl('${cidAttr}', true, this)">🌐 Copy LAN</button>
-            </div>
-
             <div class="actions">
               <button type="button" class="btn-primary actions-wide" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">${isWatching ? "📺 Watching Now" : "▶ Watch Live"}</button>
-              <a class="btn" href="${esc(prismPlayUrl("stream", lanUrl))}">${esc(prismPlayStreamButtonLabel)}</a>
-              <button type="button" onclick="copyUrl('${cidAttr}', false, this)">📋 Copy URL</button>
-              <a class="btn" href="${esc(ch.hls_url)}" target="_blank">📄 Open .m3u8</a>
             </div>
+
+            <details class="card-share-details" ${isShareOpen ? "open" : ""} ontoggle="setCardShareOpen('${cidAttr}', this.open)">
+              <summary class="card-share-summary">Stream links &amp; sharing</summary>
+              <div class="card-share-content">
+                <div class="url-box">
+                  <input class="url-input" type="text" readonly value="${esc(lanUrl)}" onclick="TgUI.selectAllInput(this)" aria-label="Stream URL" />
+                  <button type="button" class="btn-sm" onclick="copyUrl('${cidAttr}', true, this)">🌐 Copy LAN</button>
+                </div>
+                <div class="actions card-share-actions">
+                  <a class="btn" href="${esc(prismPlayUrl("stream", lanUrl))}">${esc(prismPlayStreamButtonLabel)}</a>
+                  <button type="button" onclick="copyUrl('${cidAttr}', false, this)">📋 Copy URL</button>
+                  <a class="btn" href="${esc(ch.hls_url)}" target="_blank">📄 Open .m3u8</a>
+                </div>
+              </div>
+            </details>
           </article>
         `;
       })
@@ -411,6 +428,13 @@
     const banner = document.getElementById("lan-banner");
     const lanInput = document.getElementById("lan-home-input");
     const shareBase = networkBase || location.origin;
+    if (!lanDisclosureInitialized) {
+      banner.open = !compactLanView.matches;
+      compactLanView.addEventListener("change", (event) => {
+        banner.open = !event.matches;
+      });
+      lanDisclosureInitialized = true;
+    }
     if (shareBase) {
       const lanUrl = shareBase + "/";
       if (document.activeElement !== lanInput) {
@@ -518,6 +542,7 @@
     playStream,
     closePlayer,
     setFilter,
+    setCardShareOpen,
     applyFilter,
     fetchStreams,
     chLogoCache,

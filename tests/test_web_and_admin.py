@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import uvicorn
 
@@ -165,6 +165,70 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertEqual(overview["configured_channels"], [-100123, -100456])
         self.assertEqual(overview["channels_dict"], {"-100123": "News"})
         self.assertEqual(overview["channels"], [])
+
+    def test_admin_pause_on_stopped_channel_returns_explanation_without_mutating_state(self):
+        cid = -100123
+        fake_controller = SimpleNamespace(
+            states={cid: {"running": False, "paused": False, "paused_idle": False}},
+            pause=Mock(),
+        )
+
+        async def run():
+            with (
+                patch.object(admin_web, "_ctrl", return_value=fake_controller),
+                patch.object(admin_web, "_get_pm", return_value=SimpleNamespace()),
+                patch.object(admin_web, "_build_overview", return_value={"channels": []}),
+            ):
+                return await admin_web.admin_channel_stream(cid, "pause", "admin")
+
+        response = asyncio.run(run())
+        payload = json.loads(response.body.decode("utf-8"))
+        self.assertIn("No active stream to pause", payload["message"])
+        self.assertIn("schedule is unchanged", payload["message"])
+        fake_controller.pause.assert_not_called()
+
+    def test_admin_pause_handles_already_paused_and_active_channels(self):
+        cid = -100123
+        fake_controller = SimpleNamespace(
+            states={cid: {"running": True, "paused": True, "paused_idle": False}},
+            pause=Mock(),
+        )
+
+        async def run():
+            with (
+                patch.object(admin_web, "_ctrl", return_value=fake_controller),
+                patch.object(admin_web, "_get_pm", return_value=SimpleNamespace()),
+                patch.object(admin_web, "_build_overview", return_value={"channels": []}),
+            ):
+                paused_response = await admin_web.admin_channel_stream(cid, "pause", "admin")
+                fake_controller.states[cid] = {"running": True, "paused": False, "paused_idle": False}
+                active_response = await admin_web.admin_channel_stream(cid, "pause", "admin")
+            return paused_response, active_response
+
+        paused_response, active_response = asyncio.run(run())
+        paused_payload = json.loads(paused_response.body.decode("utf-8"))
+        active_payload = json.loads(active_response.body.decode("utf-8"))
+        self.assertIn("already paused", paused_payload["message"])
+        self.assertIn("Playback paused", active_payload["message"])
+        fake_controller.pause.assert_called_once_with(cid)
+
+    def test_admin_stop_still_calls_controller_stop(self):
+        cid = -100123
+        fake_controller = SimpleNamespace(stop=AsyncMock())
+
+        async def run():
+            with (
+                patch.object(admin_web, "_ctrl", return_value=fake_controller),
+                patch.object(admin_web, "_get_pm", return_value=SimpleNamespace()),
+                patch.object(admin_web, "_build_overview", return_value={"channels": []}),
+            ):
+                return await admin_web.admin_channel_stream(cid, "stop", "admin")
+
+        response = asyncio.run(run())
+        payload = json.loads(response.body.decode("utf-8"))
+        self.assertEqual(payload["action"], "stop")
+        self.assertNotIn("message", payload)
+        fake_controller.stop.assert_awaited_once_with(cid)
 
     def test_channel_id_parser_reads_comma_separated_env_values(self):
         from tgstream.config import (
