@@ -11,25 +11,25 @@
       <div class="eyebrow">LIVE WORKER POOL</div>
       <div class="ch-sub">Connected workers update automatically with the dashboard.</div>
     </div>
-    <button type="button" class="btn-primary" onclick="refreshChannelAccess()">🔎 Re-check Channel Access</button>
+    <button type="button" class="btn-primary" onclick="refreshChannelAccess()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Re-check Channel Access</button>
   </div>
   <div class="worker-summary-grid" aria-label="Worker pool summary">
     <article class="worker-summary-card">
-      <span class="worker-summary-icon" aria-hidden="true">◉</span>
+      <span class="worker-summary-icon" aria-hidden="true"><i class="fa-solid fa-circle-nodes"></i></span>
       <div class="worker-summary-copy">
         <div class="worker-summary-label">Connected</div>
         <div class="worker-summary-value" id="worker-connected-count">—</div>
       </div>
     </article>
     <article class="worker-summary-card">
-      <span class="worker-summary-icon" aria-hidden="true">↗</span>
+      <span class="worker-summary-icon" aria-hidden="true"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
       <div class="worker-summary-copy">
         <div class="worker-summary-label">Busy now</div>
         <div class="worker-summary-value" id="worker-busy-count">—</div>
       </div>
     </article>
     <article class="worker-summary-card">
-      <span class="worker-summary-icon" aria-hidden="true">⇄</span>
+      <span class="worker-summary-icon" aria-hidden="true"><i class="fa-solid fa-right-left"></i></span>
       <div class="worker-summary-copy">
         <div class="worker-summary-label">Active load</div>
         <div class="worker-summary-value" id="worker-load-total">—</div>
@@ -39,7 +39,7 @@
   <article class="card worker-metrics-card" id="worker-metrics-card">
     <div class="worker-metrics-head">
       <div>
-        <div class="ch-title" style="font-size:0.95rem">📈 Live Throughput &amp; Stability</div>
+        <div class="ch-title" style="font-size:0.95rem"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Live Throughput &amp; Stability</div>
         <div class="ch-sub">Download speed, active jobs, FloodWaits, and FFmpeg restarts over time</div>
       </div>
       <div class="worker-metrics-pills">

@@ -7,22 +7,22 @@
     </div>
   </div>
   <div id="pl-no-channels" class="card pl-no-channels" role="status" aria-labelledby="pl-no-channels-title">
-    <div class="pl-no-channels-icon" aria-hidden="true">📋</div>
+    <div class="pl-no-channels-icon" aria-hidden="true"><i class="fa-solid fa-list"></i></div>
     <h3 id="pl-no-channels-title">No channels configured yet</h3>
     <p>Add a channel first, then its playlist, scanner controls, and track queue will appear here.</p>
-    <button type="button" class="btn-primary" onclick="openAddChannelForm()">➕ Add a channel</button>
+    <button type="button" class="btn-primary" onclick="openAddChannelForm()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a channel</button>
   </div>
   <div id="pl-shell" class="pl-shell" hidden>
     <div class="bar">
       <div class="inline-form">
         <div class="channel-picker" id="pl-channel-picker">
           <button type="button" class="channel-picker-trigger" id="pl-channel-trigger" aria-haspopup="listbox" aria-controls="pl-channel-menu" aria-expanded="false" onclick="togglePlaylistChannelPicker()" onkeydown="handlePlaylistPickerTriggerKeydown(event)">
-            <span class="channel-picker-avatar" id="pl-channel-selected-avatar" aria-hidden="true">📺</span>
+            <span class="channel-picker-avatar" id="pl-channel-selected-avatar" aria-hidden="true"><i class="fa-solid fa-tv"></i></span>
             <span class="channel-picker-text">
               <span class="channel-picker-name" id="pl-channel-selected-name">Select a channel</span>
               <span class="channel-picker-id" id="pl-channel-selected-id"></span>
             </span>
-            <span class="channel-picker-caret" aria-hidden="true">▾</span>
+            <span class="channel-picker-caret" aria-hidden="true"><i class="fa-solid fa-chevron-down"></i></span>
           </button>
           <div class="channel-picker-menu" id="pl-channel-menu" role="listbox" aria-labelledby="pl-channel-trigger" onkeydown="handlePlaylistPickerMenuKeydown(event)" hidden></div>
           <select id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)" hidden aria-hidden="true" tabindex="-1"></select>
@@ -30,16 +30,16 @@
         <input id="pl-search" type="search" placeholder="Filter Msg ID or #track..." oninput="loadPlaylistItems(0)" style="flex:1 1 160px" />
       </div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
-        <button type="button" onclick="jumpToCurrentPlaylistPage()" title="Jump to page with active track">🎯 Current</button>
-        <button type="button" onclick="refreshAll(true); loadPlaylistItems(plOffset);">🔄 Refresh</button>
-        <button type="button" id="pl-auto-btn" onclick="togglePlaylistAuto()">⏱ Auto OFF</button>
+        <button type="button" onclick="jumpToCurrentPlaylistPage()" title="Jump to page with active track"><i class="fa-solid fa-bullseye" aria-hidden="true"></i> Current</button>
+        <button type="button" class="icon-only-control" onclick="refreshAll(true); loadPlaylistItems(plOffset);" aria-label="Refresh playlist" title="Refresh playlist"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+        <button type="button" id="pl-auto-btn" onclick="togglePlaylistAuto()"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i> Auto OFF</button>
       </div>
     </div>
 
     <article class="card">
       <div class="pl-hero-head">
         <div class="ch-ident">
-          <div class="ch-avatar" id="pl-avatar">📋</div>
+          <div class="ch-avatar" id="pl-avatar"><i class="fa-solid fa-list" aria-hidden="true"></i></div>
           <div style="min-width:0;flex:1 1 0%">
             <div class="ch-title" id="pl-title">Playlist Studio</div>
             <div class="ch-sub" id="pl-meta">Select a channel to manage tracks &amp; scanner</div>
@@ -61,10 +61,10 @@
     <article id="pl-failed-card" class="card pl-failed-card" hidden>
       <div class="pl-hero-head">
         <div>
-          <div class="ch-title" style="font-size:0.95rem">⚠ Failed / Skipped Tracks <span id="pl-failed-badge" class="badge paused">0</span></div>
+          <div class="ch-title" style="font-size:0.95rem"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Failed / Skipped Tracks <span id="pl-failed-badge" class="badge paused">0</span></div>
           <div class="ch-sub">Tracks that failed playback. Removing here only updates the local playlist (never deletes from your Telegram channel).</div>
         </div>
-        <button type="button" class="btn-sm" onclick="clearAllFailedTracks()">🧹 Dismiss All</button>
+        <button type="button" class="btn-sm" onclick="clearAllFailedTracks()"><i class="fa-solid fa-broom" aria-hidden="true"></i> Dismiss All</button>
       </div>
       <div id="pl-failed-list" class="playlist-list"></div>
     </article>
@@ -72,7 +72,7 @@
     <details class="card pl-track-queue">
       <summary class="pl-track-header">
         <span class="pl-track-summary-leading">
-          <span class="pl-track-summary-icon" aria-hidden="true">🎞</span>
+          <span class="pl-track-summary-icon" aria-hidden="true"><i class="fa-solid fa-film"></i></span>
           <span class="pl-track-summary-copy">
             <span class="ch-title pl-track-summary-title">Track Queue</span>
             <span class="ch-sub" id="pl-range-sub">Track page details appear here</span>
@@ -85,7 +85,7 @@
       </summary>
       <div class="pl-track-content">
         <div class="pl-pager">
-          <button type="button" id="pl-prev-btn" onclick="plRangesOpen=false;loadPlaylistItems(Math.max(0, plOffset - 60))">⬅️ Prev</button>
+          <button type="button" id="pl-prev-btn" class="icon-only-control" onclick="plRangesOpen=false;loadPlaylistItems(Math.max(0, plOffset - 60))" aria-label="Previous playlist page" title="Previous playlist page"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
           <div class="pl-pager-wrap">
             <button type="button" id="pl-page-btn" class="chip-btn" onclick="togglePlaylistRanges()" title="Choose a track range to jump to" aria-expanded="false" aria-controls="pl-ranges-panel">
               <span class="pl-page-label">Jump to page</span>
@@ -94,7 +94,7 @@
             </button>
             <div id="pl-ranges-panel" class="pl-ranges-panel" role="menu" aria-label="Playlist ranges"></div>
           </div>
-          <button type="button" id="pl-next-btn" onclick="plRangesOpen=false;loadPlaylistItems(plOffset + 60)">➡️ Next</button>
+          <button type="button" id="pl-next-btn" class="icon-only-control" onclick="plRangesOpen=false;loadPlaylistItems(plOffset + 60)" aria-label="Next playlist page" title="Next playlist page"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
         </div>
         <div id="pl-items" class="playlist-list"></div>
       </div>

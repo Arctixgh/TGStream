@@ -84,22 +84,22 @@
       refBtn.innerHTML = isScanningChannels
         ? '<span class="spinner"></span> Scanning...'
         : hasMoreChannels
-          ? `🔄 Scan More (${setupState.channel_scan_pages || 0}/${setupState.channel_scan_max_pages || 50})`
-          : "✅ Scan Complete";
+          ? `${TgUI.icon("rotate")} Scan More (${setupState.channel_scan_pages || 0}/${setupState.channel_scan_max_pages || 50})`
+          : `${TgUI.icon("circle-check")} Scan Complete`;
       discBtn.style.display = setupState.connected ? "inline-flex" : "none";
 
       const shouldShowForm = showAltSession && !setupState.connected;
       altForm.style.display = shouldShowForm ? "flex" : "none";
       altToggle.style.display = setupState.connected ? "none" : "inline-flex";
-      altToggle.textContent = shouldShowForm ? "✖ Hide Input" : "🔑 Custom String";
+      altToggle.innerHTML = shouldShowForm ? `${TgUI.icon("xmark")} Hide Input` : `${TgUI.icon("key")} Custom String`;
 
       envBtn.disabled = isConnectingSession;
       if (qrBtn) qrBtn.disabled = isConnectingSession;
       altToggle.disabled = isConnectingSession;
       if (connBtn) connBtn.disabled = isConnectingSession;
       if (!isConnectingSession) {
-        envBtn.innerHTML = "⚡ Connect .env Session";
-        if (connBtn) connBtn.innerHTML = "🔗 Connect Session";
+        envBtn.innerHTML = `${TgUI.icon("bolt")} Connect .env Session`;
+        if (connBtn) connBtn.innerHTML = `${TgUI.icon("link")} Connect Session`;
       }
     }
 
@@ -135,11 +135,11 @@
         badge.className = "badge idle";
         badge.textContent = "OFFLINE";
         hero.classList.remove("is-online", "is-loading");
-        avatar.textContent = "👤";
+        avatar.innerHTML = TgUI.icon("user");
         nameEl.textContent = "Not connected";
         sub.textContent = setupState.has_env_session
-          ? ".env USER_SESSION is ready — click ⚡ Connect .env Session when needed"
-          : "No .env USER_SESSION found — click 🔑 Custom String to paste a Pyrogram session";
+          ? ".env USER_SESSION is ready — click Connect .env Session when needed"
+          : "No .env USER_SESSION found — click Custom String to paste a Pyrogram session";
       }
 
       renderSessionControls();
@@ -163,7 +163,7 @@
         return String(ch.title || "").toLowerCase().includes(q) || String(ch.id).includes(q) || String(ch.username || "").toLowerCase().includes(q);
       });
       if (!list.length) {
-        box.innerHTML = '<div class="setup-empty">No matching admin channels. Switch to <b>➕ Create New</b> above to create one.</div>';
+        box.innerHTML = '<div class="setup-empty">No matching admin channels. Switch to <b>Create New</b> above to create one.</div>';
         return;
       }
       box.innerHTML = list.map(ch => {
@@ -187,7 +187,7 @@
               <div class="ch-pick-sub">${esc(subMeta)}</div>
               ${streamPill}
             </div>
-            <span class="badge ch-pick-badge ${isSel ? "live" : "idle"}">${isSel ? "✓ SELECTED" : "SELECT"}</span>
+            <span class="badge ch-pick-badge ${isSel ? "live" : "idle"}">${isSel ? `${TgUI.icon("check")} SELECTED` : "SELECT"}</span>
           </button>
         `;
       }).join("");
@@ -292,7 +292,7 @@
               <input type="checkbox" class="setup-custom-cb" data-idx="${idx}" ${b.checked ? "checked" : ""} onchange="addedCustomBots[${idx}].checked = this.checked" />
               <span class="check-item-meta"><b>${esc(label)}</b> <span style="color:var(--cyan)">${esc(uname)}</span></span>
             </label>
-            <button type="button" class="mini-copy" style="min-height:24px;padding:2px 6px" title="Remove" onclick="removeCustomBot(${idx})">✖</button>
+            <button type="button" class="mini-copy" style="min-height:24px;padding:2px 6px" title="Remove" aria-label="Remove bot" onclick="removeCustomBot(${idx})">${TgUI.icon("xmark")}</button>
           </div>
         `;
       }).join("");
@@ -350,7 +350,7 @@
         showToast("❌ " + err.message);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = "✅ Verify &amp; Add Bot";
+        btn.innerHTML = `${TgUI.icon("circle-check")} Verify &amp; Add Bot`;
       }
     }
 
@@ -375,12 +375,32 @@
       const box = document.getElementById("setup-privs-list");
       if (box.querySelectorAll('input[type="checkbox"]').length > 0) return;
       const defs = setupState.privilege_defs || [];
-      box.innerHTML = defs.map(p => `
-        <label class="check-item">
-          <input type="checkbox" class="setup-priv-cb" value="${esc(p.key)}" ${p.default ? "checked" : ""} />
-          <span class="check-item-meta">${esc(p.label)}</span>
-        </label>
-      `).join("");
+      const privilegeIcons = {
+        can_manage_chat: "sliders",
+        can_post_messages: "paper-plane",
+        can_edit_messages: "pen-to-square",
+        can_delete_messages: "trash",
+        can_invite_users: "user-plus",
+        can_change_info: "circle-info",
+        can_promote_members: "user-shield",
+        can_restrict_members: "user-slash",
+        can_manage_video_chats: "video",
+        can_pin_messages: "thumbtack",
+        can_post_stories: "images",
+        can_edit_stories: "pen-to-square",
+        can_delete_stories: "trash",
+        is_anonymous: "user-secret"
+      };
+      box.innerHTML = defs.map(p => {
+        const icon = Object.hasOwn(privilegeIcons, p.key) ? privilegeIcons[p.key] : "key";
+        return `
+          <label class="check-item">
+            <input type="checkbox" class="setup-priv-cb" value="${esc(p.key)}" ${p.default ? "checked" : ""} />
+            <span class="setup-priv-icon" aria-hidden="true">${TgUI.icon(icon)}</span>
+            <span class="check-item-meta">${esc(p.label)}</span>
+          </label>
+        `;
+      }).join("");
     }
 
     function applyPrivPreset(preset) {
@@ -447,9 +467,9 @@
         stopQrPoll(false);
         scanView.style.display = "none";
         pwdForm.style.display = "flex";
-        document.getElementById("setup-qr-2fa-hint").textContent = res.hint
-          ? `🔒 Two-Step Verification password required (Hint: ${res.hint})`
-          : "🔒 Two-Step Verification password required";
+        document.getElementById("setup-qr-2fa-hint").innerHTML = res.hint
+          ? `${TgUI.icon("lock")} Two-Step Verification password required (Hint: ${esc(res.hint)})`
+          : `${TgUI.icon("lock")} Two-Step Verification password required`;
         document.getElementById("setup-qr-2fa-input").focus();
         return;
       }
@@ -494,7 +514,7 @@
       } finally {
         if (qrBtn) {
           qrBtn.disabled = false;
-          qrBtn.innerHTML = "📱 Login via QR";
+          qrBtn.innerHTML = `${TgUI.icon("qrcode")} Login via QR`;
         }
       }
     }
@@ -534,7 +554,7 @@
         showToast("❌ " + err.message);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = "🔓 Verify Password";
+        btn.innerHTML = `${TgUI.icon("unlock")} Verify Password`;
       }
     }
 
@@ -606,7 +626,7 @@
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.innerHTML = "🔌 Disconnect";
+          btn.innerHTML = `${TgUI.icon("plug")} Disconnect`;
         }
       }
     }
@@ -699,7 +719,7 @@
         showToast("❌ " + err.message);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = "➕ Create &amp; Select Channel";
+        btn.innerHTML = `${TgUI.icon("plus")} Create &amp; Select Channel`;
       }
     }
 
@@ -773,7 +793,7 @@
         showToast("❌ " + err.message);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = "🚀 Add &amp; Promote to Channel";
+        btn.innerHTML = `${TgUI.icon("rocket")} Add &amp; Promote to Channel`;
       }
     }
 
@@ -783,17 +803,17 @@
       const rowsHtml = (res.results || []).map(r => `
         <div class="kv">
           <span class="kv-key">${esc(r.label)} ${r.username ? "(@" + esc(r.username) + ")" : ""}</span>
-          <span class="kv-val">${r.ok ? "✅ Promoted" : "❌ " + esc(r.error || "Failed")}</span>
+          <span class="kv-val">${r.ok ? `${TgUI.icon("circle-check")} Promoted` : `${TgUI.icon("circle-xmark")} ${esc(r.error || "Failed")}`}</span>
         </div>
       `).join("");
       const savedMsgNote = res.notified_saved_messages
-        ? '<div class="ch-sub" style="color:var(--emerald)">📩 Sent summary &amp; .env snippet to your Telegram Saved Messages.</div>'
+        ? `<div class="ch-sub" style="color:var(--emerald)">${TgUI.icon("paper-plane")} Sent summary &amp; .env snippet to your Telegram Saved Messages.</div>`
         : "";
       const envHtml = res.env_snippet
         ? `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <span class="kv-key">🔑 Add these new tokens to your .env file:</span>
-            <button type="button" class="mini-copy" id="copy-env-btn">📋 Copy .env</button>
+            <span class="kv-key">${TgUI.icon("key")} Add these new tokens to your .env file:</span>
+            <button type="button" class="mini-copy" id="copy-env-btn">${TgUI.icon("copy", "regular")} Copy .env</button>
           </div>
           <pre class="env-box">${esc(res.env_snippet)}</pre>
         `

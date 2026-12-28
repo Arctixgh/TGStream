@@ -146,7 +146,7 @@
                 </div>
                 <details class="access-details" ${isOpen ? "open" : ""} ontoggle="setAccessDetailsState(${ch.cid}, this.open)">
                   <summary class="access-details-sum">
-                    <span class="access-details-sum-left"><span class="access-details-arrow">▸</span><span>🤖 Bot &amp; Worker Access</span></span>
+                    <span class="access-details-sum-left"><span class="access-details-arrow">${TgUI.icon("chevron-down")}</span><span>${TgUI.icon("robot")} Bot &amp; Worker Access</span></span>
                     <span class="access-coverage-count">${rows.filter(r => r.present).length}/${rows.length} OK</span>
                   </summary>
                   <div class="access-members">
@@ -168,7 +168,7 @@
           }).join("")
         : `
           <div class="access-empty" role="status">
-            <span class="access-empty-icon" aria-hidden="true">◉</span>
+            <span class="access-empty-icon" aria-hidden="true">${TgUI.icon("circle-nodes")}</span>
             <div>
               <strong>No channels configured</strong>
               <p>Add a channel in Setup to check which bots and workers can access it.</p>
@@ -239,14 +239,16 @@
     function toggleLogMode() {
       logMode = logMode === "all" ? "err" : "all";
       logPage = 0;
-      document.getElementById("log-mode-btn").textContent = logMode === "err" ? "📋 Show All" : "⚠️ Errors Only";
+      document.getElementById("log-mode-btn").innerHTML = logMode === "err"
+        ? `${TgUI.icon("list")} Show All`
+        : `${TgUI.icon("triangle-exclamation")} Errors Only`;
       loadLogs();
     }
 
     function toggleLogAuto() {
       logAuto = !logAuto;
       const btn = document.getElementById("log-auto-btn");
-      btn.textContent = logAuto ? "⏱ Auto ON (3s)" : "⏱ Auto OFF";
+      btn.innerHTML = `${TgUI.icon("stopwatch")} Auto ${logAuto ? "ON (3s)" : "OFF"}`;
       btn.className = logAuto ? "btn-success" : "";
     }
 

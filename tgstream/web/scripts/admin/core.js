@@ -70,7 +70,7 @@
       if (!statusEl || !restartExpiresAt) return;
       const rem = Math.max(0, Math.ceil((restartExpiresAt - Date.now()) / 1000));
       if (rem <= 0) {
-        statusEl.textContent = "⏳ Verification code expired. Click Resend.";
+        statusEl.innerHTML = `${TgUI.icon("hourglass-half")} Verification code expired. Click Resend.`;
         statusEl.style.color = "var(--amber)";
         if (restartCountdownTimer) { clearInterval(restartCountdownTimer); restartCountdownTimer = null; }
         return;
@@ -78,7 +78,7 @@
       const m = Math.floor(rem / 60);
       const s = String(rem % 60).padStart(2, "0");
       if (!statusEl.dataset.hasError) {
-        statusEl.textContent = `⏳ Codes sent to Owner on Telegram (${m}:${s} remaining)`;
+        statusEl.innerHTML = `${TgUI.icon("hourglass-half")} Codes sent to Owner on Telegram (${m}:${s} remaining)`;
         statusEl.style.color = "";
       }
     }
@@ -282,8 +282,8 @@
 
     window.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll('.top-actions a[href^="https://t.me/"]').forEach((el) => {
-        const m = (el.textContent || "").match(/^👤\s*Admin\s*\((.+)\)\s*$/);
-        if (m) el.textContent = `👤 ${m[1]}`;
+        const m = (el.textContent || "").match(/^Admin\s*\((.+)\)\s*$/);
+        if (m) el.innerHTML = `${TgUI.icon("user-shield")} Admin (${TgUI.esc(m[1])})`;
       });
       (() => {
         let initialTab = (location.hash || "").replace(/^#/, "").toLowerCase();

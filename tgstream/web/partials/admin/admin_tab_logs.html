@@ -9,25 +9,25 @@
   <div class="log-toolbar">
     <div class="log-toolbar-top">
       <div class="log-toolbar-group">
-        <button type="button" id="log-mode-btn" onclick="toggleLogMode()">⚠️ Errors Only</button>
-        <button type="button" id="log-auto-btn" onclick="toggleLogAuto()">⏱ Auto OFF</button>
+        <button type="button" id="log-mode-btn" onclick="toggleLogMode()"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Errors Only</button>
+        <button type="button" id="log-auto-btn" onclick="toggleLogAuto()"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i> Auto OFF</button>
       </div>
       <div class="log-toolbar-group">
-        <button type="button" onclick="loadLogs(this)">🔄 Refresh</button>
-        <button type="button" onclick="copyVisibleLogs(this)">📋 Copy</button>
-        <button type="button" id="log-scroll-btn" onclick="jumpToLatestLog()" hidden>⬇ Latest</button>
-        <a class="btn btn-success" href="/api/v1/admin/logs/download">📥 Download</a>
+        <button type="button" class="icon-only-control" onclick="loadLogs(this)" aria-label="Refresh logs" title="Refresh logs"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+        <button type="button" class="icon-only-control" onclick="copyVisibleLogs(this)" aria-label="Copy visible logs" title="Copy visible logs"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>
+        <button type="button" id="log-scroll-btn" onclick="jumpToLatestLog()" hidden><i class="fa-solid fa-arrow-down" aria-hidden="true"></i> Latest</button>
+        <a class="btn btn-success" href="/api/v1/admin/logs/download"><i class="fa-solid fa-download" aria-hidden="true"></i> Download</a>
       </div>
     </div>
     <div class="search-field" style="width:100%">
-      <span class="search-field-icon" aria-hidden="true">🔍</span>
+      <span class="search-field-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
       <input id="log-search" type="search" placeholder="Filter log lines..." aria-label="Filter log lines" oninput="renderLogLines()" />
     </div>
     <div class="log-toolbar-meta">
       <span class="ch-sub" id="log-stats">—</span>
       <div class="log-pager-btns">
-        <button type="button" onclick="changeLogPage(logPage + 1)">⬅️ Older</button>
-        <button type="button" onclick="changeLogPage(Math.max(0, logPage - 1))">➡️ Newer</button>
+        <button type="button" class="icon-only-control" onclick="changeLogPage(logPage + 1)" aria-label="Older log entries" title="Older log entries"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <button type="button" class="icon-only-control" onclick="changeLogPage(Math.max(0, logPage - 1))" aria-label="Newer log entries" title="Newer log entries"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
       </div>
     </div>
   </div>

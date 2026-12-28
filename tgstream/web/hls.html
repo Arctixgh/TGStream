@@ -10,6 +10,7 @@
   <link rel="apple-touch-icon" href="/assets/tgstream-icon.png?v=__ASSET_VER__" />
   <title>__APP_TITLE__ • Live Broadcast Hub</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/css/all.min.css" />
   <link rel="stylesheet" href="/assets/styles/hls.css?v=__ASSET_VER__" />
 </head>
 <body>
@@ -25,15 +26,15 @@
 
       <details class="lan-banner" id="lan-banner">
         <summary class="lan-head">
-          <span class="lan-label">🌐 Same-Network LAN Share</span>
+          <span class="lan-label"><i class="fa-solid fa-wifi" aria-hidden="true"></i> Same-Network LAN Share</span>
         </summary>
         <div class="lan-content">
           <div class="lan-row lan-row--url">
             <input class="lan-input" id="lan-home-input" type="text" readonly onclick="TgUI.selectAllInput(this)" aria-label="Network Dashboard URL" />
-            <button type="button" class="btn-primary btn-sm" id="lan-copy-btn" onclick="copyLanHome(this)">📋 Copy LAN Link</button>
+            <button type="button" class="btn-primary btn-sm" id="lan-copy-btn" onclick="copyLanHome(this)"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy LAN Link</button>
           </div>
           <div class="lan-row lan-row--playlist">
-            <button type="button" class="btn-primary btn-sm" onclick="openPrismPlaylist()">__PRISMPLAY_WEB_PLAYLIST_BUTTON__</button>
+            <button type="button" class="btn-primary btn-sm" onclick="openPrismPlaylist()"><i class="fa-solid fa-play" aria-hidden="true"></i> __PRISMPLAY_WEB_PLAYLIST_BUTTON__</button>
           </div>
         </div>
       </details>
@@ -45,16 +46,16 @@
       <div class="deck-col">
         <section class="toolbar" aria-label="Filter broadcasts">
           <div class="search-box">
-            <span class="search-icon" aria-hidden="true">🔍</span>
+            <span class="search-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
             <input id="search-input" type="search" placeholder="Search channels, ID, or episode (/)..." oninput="applyFilter()" />
           </div>
           <div class="filter-tabs" id="filter-tabs">
             <button type="button" class="tab active" data-state="all" onclick="setFilter('all', this)">All</button>
-            <button type="button" class="tab" data-state="live" onclick="setFilter('live', this)">🟢 Live</button>
-            <button type="button" class="tab" data-state="buffering" onclick="setFilter('buffering', this)">🔵 Buffering</button>
-            <button type="button" class="tab" data-state="paused" onclick="setFilter('paused', this)">🟡 Paused</button>
-            <button type="button" class="tab" data-state="sleeping" onclick="setFilter('sleeping', this)">💤 Sleeping</button>
-            <button type="button" class="tab" data-state="scheduled" onclick="setFilter('scheduled', this)">⏰ Scheduled</button>
+            <button type="button" class="tab" data-state="live" onclick="setFilter('live', this)"><i class="fa-solid fa-circle" aria-hidden="true"></i> Live</button>
+            <button type="button" class="tab" data-state="buffering" onclick="setFilter('buffering', this)"><i class="fa-solid fa-spinner" aria-hidden="true"></i> Buffering</button>
+            <button type="button" class="tab" data-state="paused" onclick="setFilter('paused', this)"><i class="fa-solid fa-circle-pause" aria-hidden="true"></i> Paused</button>
+            <button type="button" class="tab" data-state="sleeping" onclick="setFilter('sleeping', this)"><i class="fa-solid fa-moon" aria-hidden="true"></i> Sleeping</button>
+            <button type="button" class="tab" data-state="scheduled" onclick="setFilter('scheduled', this)"><i class="fa-regular fa-clock" aria-hidden="true"></i> Scheduled</button>
           </div>
         </section>
 

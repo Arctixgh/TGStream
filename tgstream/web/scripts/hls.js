@@ -84,7 +84,7 @@
     const info = ch.state === "scheduled"
       ? { full: ch.schedule?.start_at ? `Scheduled off-hours (starts ${ch.schedule.start_at})` : "Scheduled off-hours" }
       : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", ch.state === "sleeping" || Boolean(ch.paused_idle));
-    el.textContent = info.full !== "—" ? "🏁 " + info.full : "";
+    el.innerHTML = info.full !== "—" ? `${TgUI.icon("flag-checkered")} ${esc(info.full)}` : "";
 
     if (epgBox && epgList) {
       const upcoming = Array.isArray(ch.upcoming) ? ch.upcoming : [];
@@ -240,7 +240,7 @@
           audioSel.innerHTML = tracks
             .map(
               (t, i) =>
-                `<option value="${i}" ${i === hlsInstance.audioTrack ? "selected" : ""}>🔊 ${esc(t.name || t.lang || "Track " + (i + 1))}</option>`
+                `<option value="${i}" ${i === hlsInstance.audioTrack ? "selected" : ""}>${esc(t.name || t.lang || "Track " + (i + 1))}</option>`
             )
             .join("");
           audioSel.classList.add("show");
@@ -361,7 +361,8 @@
         const endInfo = isScheduled
           ? { full: ch.schedule?.start_at ? `Starts ${ch.schedule.start_at}` : "Scheduled", short: ch.schedule?.start_at || "Scheduled" }
           : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
-        const badgeLabel = isScheduled ? "⏰ scheduled" : (isSleeping ? "💤 sleeping" : ch.state);
+        const badgeLabel = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state);
+        const badgeIcon = isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
         return `
@@ -374,7 +375,7 @@
                   <div class="ch-id">${cidAttr} &bull; Worker ${esc(clientStr)}</div>
                 </div>
               </div>
-              <span class="badge ${esc(ch.state)}"><span class="dot"></span>${esc(badgeLabel)}</span>
+              <span class="badge ${esc(ch.state)}"><span class="dot"></span>${TgUI.icon(badgeIcon)} ${esc(badgeLabel)}</span>
             </div>
 
             <div class="now-playing">
@@ -389,16 +390,16 @@
               <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
               <div class="meta-row">
                 <span>${esc(sizeStr)} (${pct.toFixed(1)}%)</span>
-                <span>⚡ ${esc(speedStr)}</span>
+                <span>${TgUI.icon("bolt")} ${esc(speedStr)}</span>
               </div>
               <div class="meta-row">
-                <span>⏱ ${esc(endInfo.pos)}</span>
-                <span>🏁 ${esc(endInfo.ends)}</span>
+                <span>${TgUI.icon("stopwatch")} ${esc(endInfo.pos)}</span>
+                <span>${TgUI.icon("flag-checkered")} ${esc(endInfo.ends)}</span>
               </div>
             </div>
 
             <div class="actions">
-              <button type="button" class="btn-primary actions-wide" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">${isWatching ? "📺 Watching Now" : "▶ Watch Live"}</button>
+              <button type="button" class="btn-primary actions-wide" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">${TgUI.icon(isWatching ? "tv" : "play")} ${isWatching ? "Watching Now" : "Watch Live"}</button>
             </div>
 
             <details class="card-share-details" ${isShareOpen ? "open" : ""} ontoggle="setCardShareOpen('${cidAttr}', this.open)">
@@ -406,12 +407,12 @@
               <div class="card-share-content">
                 <div class="url-box">
                   <input class="url-input" type="text" readonly value="${esc(lanUrl)}" onclick="TgUI.selectAllInput(this)" aria-label="Stream URL" />
-                  <button type="button" class="btn-sm" onclick="copyUrl('${cidAttr}', true, this)">🌐 Copy LAN</button>
+                  <button type="button" class="btn-sm" onclick="copyUrl('${cidAttr}', true, this)">${TgUI.icon("wifi")} Copy LAN</button>
                 </div>
                 <div class="actions card-share-actions">
-                  <a class="btn" href="${esc(prismPlayUrl("stream", lanUrl))}">${esc(prismPlayStreamButtonLabel)}</a>
-                  <button type="button" onclick="copyUrl('${cidAttr}', false, this)">📋 Copy URL</button>
-                  <a class="btn" href="${esc(ch.hls_url)}" target="_blank">📄 Open .m3u8</a>
+                  <a class="btn" href="${esc(prismPlayUrl("stream", lanUrl))}">${TgUI.icon("play")} ${esc(prismPlayStreamButtonLabel)}</a>
+                  <button type="button" onclick="copyUrl('${cidAttr}', false, this)">${TgUI.icon("copy", "regular")} Copy URL</button>
+                  <a class="btn" href="${esc(ch.hls_url)}" target="_blank">${TgUI.icon("file-lines")} Open .m3u8</a>
                 </div>
               </div>
             </details>

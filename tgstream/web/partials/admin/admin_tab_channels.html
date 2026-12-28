@@ -5,21 +5,21 @@
       <h2>Broadcast Control</h2>
       <p>Monitor playback health, scrub timelines, control streams, and manage channel sources.</p>
     </div>
-    <button type="button" class="btn-warn" id="admin-restart-btn" style="flex-shrink:0;white-space:nowrap" onclick="openRestartModal()" title="Restart Complete Application">🔁 Restart App</button>
+    <button type="button" class="btn-warn" id="admin-restart-btn" style="flex-shrink:0;white-space:nowrap" onclick="openRestartModal()" title="Restart Complete Application"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Restart App</button>
   </div>
   <div class="bar">
     <form class="inline-form" onsubmit="addChannel(event)">
       <input id="add-cid" type="text" placeholder="Channel IDs (comma-separated)" aria-label="Channel IDs, comma-separated" title="Enter one or more numeric channel IDs separated by commas" required style="flex:1 1 200px" />
-      <button type="submit" class="btn-primary">➕ Add &amp; Start</button>
+      <button type="submit" class="btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add &amp; Start</button>
     </form>
     <div class="search-field" id="ch-search-wrap" hidden>
-      <span class="search-field-icon" aria-hidden="true">🔍</span>
+      <span class="search-field-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
       <input id="ch-search" type="search" placeholder="Filter channels, ID, msg ID, or file..." aria-label="Filter channels" oninput="filterChannelsGrid()" />
     </div>
     <div class="channel-toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <button type="button" onclick="copyText(`${window.location.origin}/playlist.m3u`, 'IPTV M3U URL')" title="Copy IPTV M3U Playlist URL for VLC / TiviMate / Kodi">📺 Copy M3U</button>
+      <button type="button" onclick="copyText(`${window.location.origin}/playlist.m3u`, 'IPTV M3U URL')" title="Copy IPTV M3U Playlist URL for VLC / TiviMate / Kodi"><i class="fa-solid fa-tv" aria-hidden="true"></i> Copy M3U</button>
       <button type="button" id="seek-confirm-btn" class="seek-confirm-toggle is-enabled" onclick="toggleSeekConfirm()" aria-label="Seek confirmation on" aria-pressed="true" title="Ask before seeking" hidden>
-        <span class="seek-confirm-icon" aria-hidden="true">🛡</span>
+        <span class="seek-confirm-icon" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
         <span class="seek-confirm-label">Seek confirmation</span>
         <span class="seek-confirm-state">ON</span>
       </button>
@@ -28,7 +28,7 @@
   <details class="channel-bulk-details">
     <summary>
       <span class="channel-bulk-summary-leading">
-        <span class="channel-bulk-summary-icon" aria-hidden="true">🎛</span>
+        <span class="channel-bulk-summary-icon" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
         <span class="channel-bulk-summary-copy">
           <span class="channel-bulk-summary-title">Bulk actions</span>
           <span class="channel-bulk-summary-subtitle">Controls for all configured channels</span>
@@ -40,11 +40,11 @@
       </span>
     </summary>
     <div id="channel-bulk-actions" class="channel-bulk-actions" hidden>
-      <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)">▶ Start All</button>
-      <button type="button" class="btn-warn" onclick="allStreams('pause_all', false, this)">⏸ Pause All</button>
-      <button type="button" class="btn-success" onclick="allStreams('resume_all', false, this)">▶ Resume All</button>
-      <button type="button" onclick="allStreams('restart_all', true, this)">🔁 Restart All</button>
-      <button type="button" class="btn-danger" onclick="allStreams('stop_all', true, this)">🛑 Stop All</button>
+      <button type="button" class="btn-success" onclick="allStreams('start_all', false, this)"><i class="fa-solid fa-play" aria-hidden="true"></i> Start All</button>
+      <button type="button" class="btn-warn" onclick="allStreams('pause_all', false, this)"><i class="fa-solid fa-pause" aria-hidden="true"></i> Pause All</button>
+      <button type="button" class="btn-success" onclick="allStreams('resume_all', false, this)"><i class="fa-solid fa-play" aria-hidden="true"></i> Resume All</button>
+      <button type="button" onclick="allStreams('restart_all', true, this)"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Restart All</button>
+      <button type="button" class="btn-danger" onclick="allStreams('stop_all', true, this)"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop All</button>
     </div>
   </details>
   <section class="configured-channel-panel" aria-labelledby="configured-channel-title">
@@ -57,17 +57,17 @@
       <button type="button" class="channel-picker-trigger" id="configured-channel-trigger"
         aria-haspopup="true" aria-controls="configured-channel-menu" aria-expanded="false"
         onclick="toggleConfiguredChannelPicker()" onkeydown="handleConfiguredChannelPickerKeydown(event)">
-        <span class="channel-picker-avatar" aria-hidden="true">📺</span>
+        <span class="channel-picker-avatar" aria-hidden="true"><i class="fa-solid fa-tv"></i></span>
         <span class="channel-picker-text">
           <span class="channel-picker-name">Manage Player Channels</span>
           <span class="channel-picker-id" id="configured-channel-count">0 in player · 0 available</span>
         </span>
-        <span class="channel-picker-caret" aria-hidden="true">▾</span>
+        <span class="channel-picker-caret" aria-hidden="true"><i class="fa-solid fa-chevron-down"></i></span>
       </button>
       <div id="configured-channel-menu" class="channel-picker-menu configured-channel-menu"
         role="group" aria-label="Available channels" hidden>
         <label class="configured-channel-search">
-          <span aria-hidden="true">🔎</span>
+          <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
           <input id="configured-channel-filter" type="search" aria-label="Filter available channels" placeholder="Search channels by name or ID..." oninput="filterConfiguredChannels()" />
         </label>
         <div id="configured-channel-list" class="configured-channel-list"></div>

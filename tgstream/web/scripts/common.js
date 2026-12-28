@@ -1,4 +1,8 @@
 (() => {
+  function iconMarkup(name, style = "solid") {
+    return `<i class="fa-${style} fa-${name}" aria-hidden="true"></i>`;
+  }
+
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({
       "&": "&amp;",
@@ -40,10 +44,10 @@
     let ends = "Calculating…";
     if (isSleeping && !isPaused) {
       const remTxt = rem != null ? `${fmtDuration(rem)} left` : "wakes on play";
-      ends = `💤 Sleeping (${remTxt})`;
+      ends = `Sleeping (${remTxt})`;
     } else if (isPaused) {
       const remTxt = rem != null ? `${fmtDuration(rem)} left` : "—";
-      ends = `⏸ Paused (${remTxt})`;
+      ends = `Paused (${remTxt})`;
     } else if (rem != null && endsTs) {
       const clock = new Date(endsTs * 1000).toLocaleTimeString([], {
         hour: "2-digit",
@@ -328,7 +332,7 @@
 
     const btn = document.getElementById(btnId);
     if (btn) {
-      btn.textContent = dark ? "🎨" : "☀️";
+      btn.innerHTML = iconMarkup(dark ? "palette" : "sun");
       btn.title = `Theme: ${cfg.name} (click to choose)`;
       btn.setAttribute("aria-label", `Current theme ${cfg.name}, open theme picker`);
     }
@@ -406,12 +410,12 @@
 
     menu.innerHTML = `
       <div class="theme-menu-head">
-        <span>🎨 Themes (${Object.keys(THEMES).length})</span>
+        <span>${iconMarkup("palette")} Themes (${Object.keys(THEMES).length})</span>
       </div>
       <div id="tg-theme-mode-tabs" class="theme-mode-tabs">
         <button type="button" class="theme-mode-tab active" data-mode="all" onclick="TgUI.setThemeModeFilter('all', this)">All</button>
-        <button type="button" class="theme-mode-tab" data-mode="dark" onclick="TgUI.setThemeModeFilter('dark', this)">🌙 Dark</button>
-        <button type="button" class="theme-mode-tab" data-mode="light" onclick="TgUI.setThemeModeFilter('light', this)">☀️ Light</button>
+        <button type="button" class="theme-mode-tab" data-mode="dark" onclick="TgUI.setThemeModeFilter('dark', this)">${iconMarkup("moon")} Dark</button>
+        <button type="button" class="theme-mode-tab" data-mode="light" onclick="TgUI.setThemeModeFilter('light', this)">${iconMarkup("sun")} Light</button>
       </div>
       <input type="search" id="tg-theme-search" class="theme-search" placeholder="Filter ${Object.keys(THEMES).length} themes..." oninput="TgUI.filterThemes(this.value)" />
       <div id="tg-theme-list" class="theme-list">${renderThemeMenuGroups("")}</div>
@@ -470,10 +474,44 @@
   }
 
   let toastTimer = null;
+  const toastIcons = [
+    ["⚠️", "triangle-exclamation"],
+    ["🛡", "shield-halved"],
+    ["✅", "circle-check"],
+    ["❌", "circle-xmark"],
+    ["ℹ️", "circle-info"],
+    ["⏳", "hourglass-half"],
+    ["⏱", "stopwatch"],
+    ["📨", "paper-plane"],
+    ["📩", "envelope"],
+    ["📱", "mobile-screen-button"],
+    ["🔄", "rotate"],
+    ["🔁", "rotate"],
+    ["🔌", "plug"],
+    ["🔓", "unlock"],
+    ["🔒", "lock"],
+    ["🔑", "key"],
+    ["🔗", "link"],
+    ["🚀", "rocket"],
+    ["🗑", "trash"],
+    ["🧹", "broom"],
+    ["🎯", "bullseye"],
+    ["⏰", "clock"],
+    ["⏭", "forward-step"],
+    ["↩", "reply"],
+    ["⚡", "bolt"],
+  ];
+
   function showToast(msg, ms = 2200) {
     const t = document.getElementById("toast");
     if (!t) return;
-    t.textContent = msg;
+    const text = String(msg ?? "");
+    const leadingIcon = toastIcons.find(([emoji]) => text.startsWith(emoji));
+    if (leadingIcon) {
+      t.innerHTML = `${iconMarkup(leadingIcon[1])} ${esc(text.slice(leadingIcon[0].length).trimStart())}`;
+    } else {
+      t.textContent = text;
+    }
     t.classList.add("show");
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove("show"), ms);
@@ -524,7 +562,7 @@
     const orig = btn.dataset.orig || btn.innerHTML;
     btn.dataset.orig = orig;
     btn.classList.add("btn-success");
-    btn.innerHTML = "✅ Copied";
+    btn.innerHTML = `${iconMarkup("check")} Copied`;
     clearTimeout(btn._copyTimer);
     btn._copyTimer = setTimeout(() => {
       btn.classList.remove("btn-success");
@@ -562,6 +600,7 @@
 
   window.TgUI = {
     THEMES,
+    icon: iconMarkup,
     esc,
     fmtBytes,
     fmtDuration,

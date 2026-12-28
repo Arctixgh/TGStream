@@ -110,7 +110,7 @@
         const durPill = coverBox.querySelector('[data-pill="dur"]');
         if (durPill) {
           durPill.style.display = durStr !== "—" ? "" : "none";
-          durPill.textContent = durStr !== "—" ? "⏱ " + durStr : "";
+          durPill.innerHTML = durStr !== "—" ? `${TgUI.icon("stopwatch")} ${esc(durStr)}` : "";
         }
         return;
       }
@@ -120,21 +120,21 @@
       coverBox.title = msgId > 0 ? `Click for full preview of Msg #${msgId}` : "";
 
       if (!msgId) {
-        coverBox.innerHTML = '<div class="ch-cover-empty">🎞 No active track</div>';
+        coverBox.innerHTML = `<div class="ch-cover-empty">${TgUI.icon("film")} No active track</div>`;
         return;
       }
 
-      const durHtml = `<span class="cover-pill br" data-pill="dur" style="${durStr !== "—" ? "" : "display:none"}">${durStr !== "—" ? "⏱ " + esc(durStr) : ""}</span>`;
+      const durHtml = `<span class="cover-pill br" data-pill="dur" style="${durStr !== "—" ? "" : "display:none"}">${durStr !== "—" ? `${TgUI.icon("stopwatch")} ${esc(durStr)}` : ""}</span>`;
       const pillsHtml = `
         <span class="cover-pill tl">#${esc(msgId)}</span>
         <span class="cover-pill tr" data-pill="track">${esc(trackStr)}</span>
-        <span class="cover-pill bl">🔍 Details</span>
+        <span class="cover-pill bl">${TgUI.icon("magnifying-glass")} Details</span>
         ${durHtml}
       `;
 
       const cached = chCoverCache.get(cidKey);
       if (cached && cached.msgId === msgKey && cached.state === "missing") {
-        coverBox.innerHTML = `<div class="ch-cover-empty">🎞 No cover / thumbnail available</div>${pillsHtml}`;
+        coverBox.innerHTML = `<div class="ch-cover-empty">${TgUI.icon("film")} No cover / thumbnail available</div>${pillsHtml}`;
         return;
       }
 
@@ -156,7 +156,7 @@
         if (sp) sp.remove();
         const emp = document.createElement("div");
         emp.className = "ch-cover-empty";
-        emp.textContent = "🎞 No cover / thumbnail available";
+        emp.innerHTML = `${TgUI.icon("film")} No cover / thumbnail available`;
         coverBox.insertBefore(emp, coverBox.firstChild);
       };
       coverBox.insertBefore(img, coverBox.firstChild);
@@ -200,7 +200,7 @@
 
               <details class="ch-breakdown" ${isOpen ? "open" : ""} ontoggle="setBreakdownState(${ch.cid}, this.open)">
                 <summary class="ch-breakdown-sum">
-                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow">▸</span><span>🎬 Now Playing &amp; Breakdown</span></span>
+                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow">${TgUI.icon("chevron-down")}</span><span>${TgUI.icon("film")}Now Playing &amp; Breakdown</span></span>
                   <span class="ch-breakdown-tag" data-slot="sum-tag"></span>
                 </summary>
                 <div class="ch-breakdown-body">
@@ -227,26 +227,26 @@
 
               <div class="seek-row">
                 <div class="seek-quick-group">
-                  <button type="button" onclick="seekDelta(${ch.cid}, -30)" title="Rewind 30 seconds">⏪ -30s</button>
-                  <button type="button" onclick="seekDelta(${ch.cid}, 30)" title="Forward 30 seconds">⏩ +30s</button>
-                  <button type="button" onclick="seekDelta(${ch.cid}, 120)" title="Forward 2 minutes">⏭ +2m</button>
+                  <button type="button" onclick="seekDelta(${ch.cid}, -30)" title="Rewind 30 seconds">${TgUI.icon("backward-step")} -30s</button>
+                  <button type="button" onclick="seekDelta(${ch.cid}, 30)" title="Forward 30 seconds">${TgUI.icon("forward-step")} +30s</button>
+                  <button type="button" onclick="seekDelta(${ch.cid}, 120)" title="Forward 2 minutes">${TgUI.icon("forward-fast")} +2m</button>
                 </div>
                 <div class="seek-input-group">
                   <input id="seek-${ch.cid}" class="seek-input" type="text" placeholder="Seek 05:30, 90s, or 50%" onkeydown="if(event.key==='Enter')seekTo(${ch.cid})" />
-                  <button type="button" class="btn-primary" onclick="seekTo(${ch.cid})">⏱ Seek</button>
+                  <button type="button" class="btn-primary" onclick="seekTo(${ch.cid})">${TgUI.icon("stopwatch")} Seek</button>
                 </div>
               </div>
 
               <div class="jump-row">
                 <div class="jump-input-group">
                   <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID..." />
-                  <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">🎯 Jump</button>
+                  <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">${TgUI.icon("bullseye")} Jump</button>
                 </div>
                 <div class="jump-actions-group">
-                  <button type="button" onclick="openJumpBrowser(${ch.cid})" title="Browse Message IDs & Cover Preview">🎞 Browse</button>
-                  <a class="btn" href="/hls?play=${ch.cid}" target="_blank" title="Open Live Player">📺 Watch</a>
-                  <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true, this)">💥 Reset</button>
-                  <button type="button" class="btn-danger" onclick="removeChannel(${ch.cid})">🗑 Remove</button>
+                  <button type="button" onclick="openJumpBrowser(${ch.cid})" title="Browse Message IDs & Cover Preview">${TgUI.icon("film")} Browse</button>
+                  <a class="btn" href="/hls?play=${ch.cid}" target="_blank" title="Open Live Player">${TgUI.icon("tv")} Watch</a>
+                  <button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'reset', true, this)">${TgUI.icon("bolt")} Reset</button>
+                  <button type="button" class="btn-danger" onclick="removeChannel(${ch.cid})">${TgUI.icon("trash")} Remove</button>
                 </div>
               </div>
             </article>
@@ -263,8 +263,8 @@
         const sizeStr = ch.stream.file_size ? `${fmtBytes(ch.stream.bytes_sent)} / ${fmtBytes(ch.stream.file_size)}` : "—";
         const hlsUrl = ch.network_hls_url || ch.local_hls_url;
         const mem = ch.membership;
-        const memStr = mem
-          ? `Main ${mem.main.present ? "✅" : "❌"} · Helper ${mem.helper.present ? "✅" : "❌"} · Workers ${mem.ready_workers.length}/${mem.total_workers}`
+        const memMarkup = mem
+          ? `Main ${TgUI.icon(mem.main.present ? "circle-check" : "circle-xmark")} · Helper ${TgUI.icon(mem.helper.present ? "circle-check" : "circle-xmark")} · Workers ${mem.ready_workers.length}/${mem.total_workers}`
           : "Not checked";
         const ms = ch.media_streams || {};
         const vInfo = ms.video || {};
@@ -316,7 +316,9 @@
         const badgeEl = card.querySelector('[data-slot="badge"]');
         if (badgeEl) {
           badgeEl.className = `badge ${isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"))}`;
-          badgeEl.textContent = isScheduled ? "⏰ scheduled" : (isSleeping ? "💤 sleeping" : (ch.stream_state || "idle"));
+          const label = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
+          const icon = isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
+          badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(label)}`;
         }
 
         // Update status border color
@@ -358,11 +360,11 @@
             setQueueOpenState(previousQueue.dataset.cid, previousQueue.open);
           }
 
-          const clearQueueButton = `<button type="button" class="mini-copy" style="min-height: 0; height: 20px; padding: 0 7px; font-size: 0.7rem; line-height: 18px;" onclick="event.preventDefault(); event.stopPropagation(); clearPlayNextQueue(${ch.cid})">Clear</button>`;
+          const clearQueueButton = `<button type="button" class="mini-copy" style="min-height: 0; height: 20px; padding: 0 7px; font-size: 0.7rem; line-height: 18px;" onclick="event.preventDefault(); event.stopPropagation(); clearPlayNextQueue(${ch.cid})">${TgUI.icon("trash")} Clear</button>`;
           const queueHtml = qList.length > 1 ? `
             <details class="queue-details" data-cid="${ch.cid}" style="text-align: right; min-width: 0;">
               <summary style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; min-height: 20px;">
-                <span class="kv-val" style="line-height: 20px;">Msg ${esc(qList[0])} (+${qList.length - 1}) ▾</span>
+                <span class="kv-val" style="line-height: 20px;">Msg ${esc(qList[0])} (+${qList.length - 1}) ${TgUI.icon("chevron-down")}</span>
                 ${clearQueueButton}
               </summary>
               <div class="kv-val" style="margin-top: 4px; white-space: normal; word-break: break-word; opacity: 0.8;">
@@ -382,7 +384,7 @@
             <div class="kv"><span class="kv-key">Speed</span><span class="kv-val">${esc(speedStr)}</span></div>
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
             <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
-            <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
+            <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${memMarkup}</span></div>
             <div class="kv" style="min-height: 30px; align-items: flex-start;">
               <span class="kv-key" style="white-space: nowrap; line-height: 20px;">Play Next Queue</span>
               ${queueHtml}
@@ -409,20 +411,20 @@
                 <span class="kv-key">Playback Mode, Quality &amp; Audio</span>
                 <div class="ch-prefs-row">
                   <select aria-label="Playback mode" onchange="setChannelPlaybackMode(${ch.cid}, this.value)">
-                    <option value="loop-all" ${curMode === "loop-all" ? "selected" : ""}>🔁 Loop All</option>
-                    <option value="shuffle" ${curMode === "shuffle" ? "selected" : ""}>🔀 Shuffle</option>
-                    <option value="loop-one" ${curMode === "loop-one" ? "selected" : ""}>🔂 Loop One</option>
-                    <option value="stop-after-current" ${curMode === "stop-after-current" ? "selected" : ""}>⏹ Stop After</option>
+                    <option value="loop-all" ${curMode === "loop-all" ? "selected" : ""}>Loop All</option>
+                    <option value="shuffle" ${curMode === "shuffle" ? "selected" : ""}>Shuffle</option>
+                    <option value="loop-one" ${curMode === "loop-one" ? "selected" : ""}>Loop One</option>
+                    <option value="stop-after-current" ${curMode === "stop-after-current" ? "selected" : ""}>Stop After</option>
                   </select>
                   <select aria-label="Video quality" onchange="setChannelVideoQuality(${ch.cid}, this.value)">
-                    <option value="auto" ${curQual === "auto" ? "selected" : ""}>🎞 Quality: Auto</option>
-                    <option value="copy" ${curQual === "copy" ? "selected" : ""}>⚡ Copy (Zero CPU)</option>
-                    <option value="1080p" ${curQual === "1080p" ? "selected" : ""}>📺 1080p H.264</option>
-                    <option value="720p" ${curQual === "720p" ? "selected" : ""}>📺 720p H.264</option>
-                    <option value="480p" ${curQual === "480p" ? "selected" : ""}>📱 480p Data-Saver</option>
+                    <option value="auto" ${curQual === "auto" ? "selected" : ""}>Quality: Auto</option>
+                    <option value="copy" ${curQual === "copy" ? "selected" : ""}>Copy (Zero CPU)</option>
+                    <option value="1080p" ${curQual === "1080p" ? "selected" : ""}>1080p H.264</option>
+                    <option value="720p" ${curQual === "720p" ? "selected" : ""}>720p H.264</option>
+                    <option value="480p" ${curQual === "480p" ? "selected" : ""}>480p Data-Saver</option>
                   </select>
                   <select aria-label="Preferred audio" onchange="setChannelAudioLang(${ch.cid}, this.value)">
-                    <option value="" ${!curAudio || curAudio === "all" ? "selected" : ""}>🎛 Multi-Audio (All)</option>
+                    <option value="" ${!curAudio || curAudio === "all" ? "selected" : ""}>Multi-Audio (All)</option>
                     ${trackOpts}
                     ${customAudioOpt}
                     ${noTracksHint}
@@ -454,7 +456,7 @@
               let bestAct = "";
               for (const s of schedSlots) {
                 if (!s || s.enabled === false) continue;
-                for (const [k, act] of [["start_at", "▶"], ["pause_at", "⏸"]]) {
+                for (const [k, act] of [["start_at", "Start"], ["pause_at", "Pause"]]) {
                   const v = String(s[k] || "").trim();
                   if (/^\d{2}:\d{2}$/.test(v)) {
                     const [hh, mm] = v.split(":").map(Number);
@@ -483,21 +485,21 @@
                 <label class="ch-sched-slot-toggle" title="Enable/disable this slot"><input type="checkbox" data-sched-slot-en="1" ${slot.enabled !== false ? "checked" : ""} onchange="markScheduleDirty(${ch.cid})" /></label>
                 <label class="ch-sched-field"><span>Start</span><input type="time" data-sched-start="1" value="${esc(slot.start_at || "")}" title="Auto-Start Time (24h)" oninput="markScheduleDirty(${ch.cid})" /></label>
                 <label class="ch-sched-field"><span>Pause</span><input type="time" data-sched-pause="1" value="${esc(slot.pause_at || "")}" title="Auto-Pause Time (24h)" oninput="markScheduleDirty(${ch.cid})" /></label>
-                <button type="button" class="mini-copy ch-sched-remove" onclick="removeScheduleSlot(this, ${ch.cid})" title="Remove / clear slot">✖</button>
+                <button type="button" class="mini-copy ch-sched-remove" onclick="removeScheduleSlot(this, ${ch.cid})" title="Remove / clear slot">${TgUI.icon("xmark")}</button>
               </div>
             `).join("");
             kvSched.innerHTML = `
               <details class="ch-breakdown ch-sched-details" ${schedIsOpen ? "open" : ""} ontoggle="setSchedOpenState(${ch.cid}, this.open)">
                 <summary class="ch-breakdown-sum">
-                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow">▸</span><span>⏰ Schedule</span></span>
+                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow">${TgUI.icon("chevron-down")}</span><span>${TgUI.icon("clock")}Schedule</span></span>
                   <span class="ch-breakdown-tag">${esc(schedTag)}</span>
                 </summary>
                 <div class="ch-sched-box${sched.enabled ? "" : " is-disabled"}" id="sched-box-${ch.cid}" style="margin-top:8px">
                   <div class="ch-sched-head">
                     <label class="ch-sched-toggle"><input type="checkbox" id="sched-en-${ch.cid}" ${sched.enabled ? "checked" : ""} onchange="onScheduleMasterToggle(${ch.cid}, this.checked)" /> Enabled</label>
                     <div class="ch-sched-actions">
-                      <button type="button" class="mini-copy" onclick="addScheduleSlot(${ch.cid})">+ Slot</button>
-                      <button type="button" class="mini-copy btn-primary" onclick="saveChannelSchedule(${ch.cid})">Save</button>
+                      <button type="button" class="mini-copy" onclick="addScheduleSlot(${ch.cid})">${TgUI.icon("plus")} Slot</button>
+                      <button type="button" class="mini-copy btn-primary" onclick="saveChannelSchedule(${ch.cid})">${TgUI.icon("floppy-disk")} Save</button>
                     </div>
                   </div>
                   <div id="sched-slots-${ch.cid}" class="ch-sched-slots">
@@ -516,7 +518,7 @@
                 <span class="kv-key">HLS Stream URL</span>
                 <div class="kv-url-row">
                   <span class="kv-val" title="${esc(hlsDisplay)}">${esc(hlsDisplay)}</span>
-                  <button type="button" class="mini-copy" data-copy="${esc(hlsUrl)}" onclick="copyText(this.dataset.copy, 'HLS URL')">Copy</button>
+                  <button type="button" class="mini-copy" data-copy="${esc(hlsUrl)}" onclick="copyText(this.dataset.copy, 'HLS URL')">${TgUI.icon("copy")} Copy</button>
                 </div>
               </div>
             `;
@@ -571,19 +573,19 @@
           actEl.dataset.state = actState;
           actEl.innerHTML = `
             ${ch.controller.running
-              ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true, this)">🛑 Stop</button>`
-              : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start', false, this)">▶ Start</button>`
+              ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true, this)">${TgUI.icon("stop")} Stop</button>`
+              : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start', false, this)">${TgUI.icon("play")} Start</button>`
             }
             ${isSleeping
-              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">▶ Wake</button>`
+              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">${TgUI.icon("play")} Wake</button>`
               : (isPaused
-                ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">▶ Resume</button>`
-                : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause', false, this)">⏸ Pause</button>`)
+                ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">${TgUI.icon("play")} Resume</button>`
+                : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause', false, this)">${TgUI.icon("pause")} Pause</button>`)
             }
-            <button type="button" onclick="streamAction(${ch.cid}, 'skip', false, this)">⏩ Skip</button>
-            <button type="button" onclick="streamAction(${ch.cid}, 'prev', false, this)">⏮ Prev</button>
-            <button type="button" onclick="streamAction(${ch.cid}, 'next', false, this)">⏭ Next</button>
-            <button type="button" onclick="streamAction(${ch.cid}, 'restart', true, this)">🔁 Restart</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'skip', false, this)">${TgUI.icon("forward-step")} Skip</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'prev', false, this)">${TgUI.icon("backward-step")} Prev</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'next', false, this)">${TgUI.icon("forward-fast")} Next</button>
+            <button type="button" onclick="streamAction(${ch.cid}, 'restart', true, this)">${TgUI.icon("rotate")} Restart</button>
           `;
         }
         card.dataset.searchText = `${ch.channel_name || ""} ${ch.cid} ${curMsg} ${(ch.stream && ch.stream.file_name) || ""}`.toLowerCase();
@@ -670,6 +672,14 @@
         const isRegistered = registered.has(cid);
         const cidStr = String(cid);
         const name = channelNames[cidStr] || (overview.channels || []).find(c => String(c.cid) === cidStr)?.channel_name || cidStr;
+        const statusLabel = isRegistered ? "In player" : "Available";
+        const actionLabel = isRegistered
+          ? `Remove channel ${cidStr} from player`
+          : `Add and start channel ${cidStr} to player`;
+        const statusIcon = TgUI.icon(isRegistered ? "circle-check" : "circle-plus");
+        const actionIcon = isRegistered
+          ? TgUI.icon("trash")
+          : `${TgUI.icon("plus")} ${TgUI.icon("play")}`;
 
         return `
           <div class="configured-channel-row" data-search-text="${esc(name).toLowerCase()} ${esc(cidStr)}">
@@ -678,12 +688,11 @@
               <span class="ch-row-id">${esc(cidStr)}</span>
             </div>
             <div class="ch-row-status">
-              <span class="status-dot ${isRegistered ? "active" : ""}"></span>
-              <span class="badge ${isRegistered ? "in-player" : "idle"}">${isRegistered ? "In player" : "Available"}</span>
+              <span class="badge ${isRegistered ? "in-player" : "idle"}" role="img" aria-label="${statusLabel}" title="${statusLabel}">${statusIcon}</span>
             </div>
             <div class="ch-row-actions">
-              <button type="button" class="btn-sm ${isRegistered ? "btn-danger" : "btn-success"}" aria-label="${isRegistered ? "Remove" : "Add and start"} channel ${esc(cidStr)} ${isRegistered ? "from" : "to"} player" onclick="toggleConfiguredChannel(${cid}, ${isRegistered}, this)">
-                ${isRegistered ? "Remove" : "Add &amp; Start"}
+              <button type="button" class="btn-sm configured-channel-action ${isRegistered ? "btn-danger" : "btn-success"}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}" onclick="toggleConfiguredChannel(${cid}, ${isRegistered}, this)">
+                ${actionIcon}
               </button>
             </div>
           </div>
@@ -726,7 +735,7 @@
       if (!btn || btn.disabled) return await fn();
       const orig = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = "⏳ " + btn.textContent.trim();
+      btn.innerHTML = `${TgUI.icon("hourglass-half")} ${esc(btn.textContent.trim())}`;
       try {
         return await fn();
       } finally {
@@ -1004,7 +1013,7 @@
         <label class="ch-sched-slot-toggle" title="Enable/disable this slot"><input type="checkbox" data-sched-slot-en="1" checked onchange="markScheduleDirty(${cid})" /></label>
         <label class="ch-sched-field"><span>Start</span><input type="time" data-sched-start="1" value="" title="Auto-Start Time (24h)" oninput="markScheduleDirty(${cid})" /></label>
         <label class="ch-sched-field"><span>Pause</span><input type="time" data-sched-pause="1" value="" title="Auto-Pause Time (24h)" oninput="markScheduleDirty(${cid})" /></label>
-        <button type="button" class="mini-copy ch-sched-remove" onclick="removeScheduleSlot(this, ${cid})" title="Remove / clear slot">✖</button>
+        <button type="button" class="mini-copy ch-sched-remove" onclick="removeScheduleSlot(this, ${cid})" title="Remove / clear slot">${TgUI.icon("xmark")}</button>
       `;
       box.appendChild(row);
     }
@@ -1102,17 +1111,17 @@
       const nxtBtn = document.getElementById("jm-jump-next-btn");
       if (curBtn) {
         curBtn.style.display = jmCurMsgId ? "inline-flex" : "none";
-        if (jmCurMsgId) curBtn.textContent = `▶ Now (${jmCurMsgId})`;
+        if (jmCurMsgId) curBtn.innerHTML = `${TgUI.icon("play")} Now (${jmCurMsgId})`;
       }
       if (nxtBtn) {
         nxtBtn.style.display = jmNextMsgId ? "inline-flex" : "none";
-        if (jmNextMsgId) nxtBtn.textContent = `⏭ Next (${jmNextMsgId})`;
+        if (jmNextMsgId) nxtBtn.innerHTML = `${TgUI.icon("forward-step")} Next (${jmNextMsgId})`;
       }
 
       document.getElementById("jm-search").value = "";
       document.getElementById("jm-picker-view").style.display = "flex";
       document.getElementById("jm-preview-view").style.display = "none";
-      document.getElementById("jm-title").textContent = "🎯 Choose Message ID";
+      document.getElementById("jm-title").innerHTML = `${TgUI.icon("bullseye")} Choose Message ID`;
       document.getElementById("jm-sub").textContent = `Channel ${cid} • Loading tracks…`;
       document.getElementById("jump-modal").classList.add("open");
 
@@ -1228,12 +1237,12 @@
         jmRanges = Array.isArray(data.ranges) ? data.ranges : [];
         const totalPages = Math.max(1, Math.ceil(jmTotal / JM_LIMIT));
         const curPage = Math.min(totalPages, Math.floor(jmOffset / JM_LIMIT) + 1);
-        document.getElementById("jm-title").textContent = "🎯 Choose Message ID";
+        document.getElementById("jm-title").innerHTML = `${TgUI.icon("bullseye")} Choose Message ID`;
         document.getElementById("jm-sub").textContent = `${data.channel_name || jmCid} (${jmCid}) • ${jmTotal} track(s)`;
 
         const pageBtn = document.getElementById("jm-page-btn");
         if (pageBtn) {
-          pageBtn.textContent = `📄 ${curPage}/${totalPages}`;
+          pageBtn.innerHTML = `${TgUI.icon("file-lines")} ${curPage}/${totalPages}`;
           pageBtn.disabled = jmRanges.length <= 1;
           pageBtn.title = jmRanges.length > 1 ? "Click to choose a range" : `Page ${curPage} of ${totalPages}`;
         }
@@ -1257,7 +1266,7 @@
           return `
             <button type="button" class="id-pick-btn ${cls}" onclick="previewJumpTrack(${jmCid}, ${it.msg_id})">
               <div class="id-pick-top"><span>#${it.index}</span>${pill}</div>
-              <span class="id-pick-num">${it.is_current ? "▶ " : ""}${it.msg_id}</span>
+              <span class="id-pick-num">${it.is_current ? `${TgUI.icon("play")} ` : ""}${it.msg_id}</span>
               ${metaLine}
             </button>
           `;
@@ -1286,16 +1295,16 @@
       const nxtBtn = document.getElementById("jm-jump-next-btn");
       if (curBtn) {
         curBtn.style.display = jmCurMsgId ? "inline-flex" : "none";
-        if (jmCurMsgId) curBtn.textContent = `▶ Now (${jmCurMsgId})`;
+        if (jmCurMsgId) curBtn.innerHTML = `${TgUI.icon("play")} Now (${jmCurMsgId})`;
       }
       if (nxtBtn) {
         nxtBtn.style.display = jmNextMsgId ? "inline-flex" : "none";
-        if (jmNextMsgId) nxtBtn.textContent = `⏭ Next (${jmNextMsgId})`;
+        if (jmNextMsgId) nxtBtn.innerHTML = `${TgUI.icon("forward-step")} Next (${jmNextMsgId})`;
       }
       document.getElementById("jump-modal").classList.add("open");
       document.getElementById("jm-picker-view").style.display = "none";
       document.getElementById("jm-preview-view").style.display = "flex";
-      document.getElementById("jm-title").textContent = `🎬 Track Preview • Msg ${msgId}`;
+      document.getElementById("jm-title").innerHTML = `${TgUI.icon("film")} Track Preview • Msg ${msgId}`;
       document.getElementById("jm-sub").textContent = `Channel ${cid} • Loading cover & metadata…`;
 
       const coverBox = document.getElementById("jm-cover-box");
@@ -1313,7 +1322,7 @@
         if (activeId && activeId === Number(msgId) && curElap > 0) {
           const seekTxt = fmtDurSec(curElap);
           curSeekBtn.dataset.seekPos = seekTxt;
-          curSeekBtn.textContent = `⏱ Current (${seekTxt})`;
+          curSeekBtn.innerHTML = `${TgUI.icon("stopwatch")} Current (${esc(seekTxt)})`;
           curSeekBtn.style.display = "inline-flex";
         } else {
           curSeekBtn.dataset.seekPos = "";
@@ -1343,13 +1352,13 @@
             <img src="${esc(res.thumb_url)}" alt="Cover for ${msgId}" />
             <span class="cover-pill tl">#${esc(msgId)}</span>
             <span class="cover-pill bl" data-cover-resolution style="${resStr !== "—" ? "" : "display:none"}">${esc(resStr)}</span>
-            <span class="cover-pill br" data-cover-duration style="${durStr !== "—" ? "" : "display:none"}">⏱ ${esc(durStr)}</span>
+            <span class="cover-pill br" data-cover-duration style="${durStr !== "—" ? "" : "display:none"}">${TgUI.icon("stopwatch")} ${esc(durStr)}</span>
           `;
         } else {
           coverBox.innerHTML = `
-            <span class="ch-sub">🎞 No cover / thumbnail available</span>
+            <span class="ch-sub">${TgUI.icon("film")} No cover / thumbnail available</span>
             <span class="cover-pill tl">#${esc(msgId)}</span>
-            <span class="cover-pill br" data-cover-duration style="${durStr !== "—" ? "" : "display:none"}">⏱ ${esc(durStr)}</span>
+            <span class="cover-pill br" data-cover-duration style="${durStr !== "—" ? "" : "display:none"}">${TgUI.icon("stopwatch")} ${esc(durStr)}</span>
           `;
         }
         const coverImage = coverBox.querySelector("img");
@@ -1358,7 +1367,7 @@
             coverImage.remove();
             const unavailable = document.createElement("span");
             unavailable.className = "ch-sub";
-            unavailable.textContent = "🎞 Cover unavailable";
+            unavailable.innerHTML = `${TgUI.icon("film")} Cover unavailable`;
             coverBox.insertBefore(unavailable, coverBox.firstChild);
           };
         }
@@ -1379,7 +1388,7 @@
         }
         playBtn.dataset.duration = String(Number(res.duration || 0));
         playBtn.disabled = !res.in_playlist;
-        playBtn.innerHTML = res.in_playlist ? "▶ Play It" : "⚠️ Not in Playlist";
+        playBtn.innerHTML = res.in_playlist ? `${TgUI.icon("play")} Play It` : `${TgUI.icon("triangle-exclamation")} Not in Playlist`;
         seekPreviewBtn.disabled = false;
         if (res.metadata_pending) loadJumpDocumentMetadata(cid, msgId);
       } catch (e) {
@@ -1409,7 +1418,7 @@
         if (resolutionValue) resolutionValue.textContent = resolutionText;
         const durationPill = document.querySelector("#jm-cover-box [data-cover-duration]");
         if (durationPill) {
-          durationPill.textContent = duration ? `⏱ ${durationText}` : "";
+          durationPill.innerHTML = duration ? `${TgUI.icon("stopwatch")} ${esc(durationText)}` : "";
           durationPill.style.display = duration ? "" : "none";
         }
         const resolutionPill = document.querySelector("#jm-cover-box [data-cover-resolution]");
@@ -1520,7 +1529,7 @@
         if (ok) closeJumpModal();
       } finally {
         btn.disabled = false;
-        btn.innerHTML = "▶ Play It";
+        btn.innerHTML = `${TgUI.icon("play")} Play It`;
       }
     }
 
@@ -1546,7 +1555,7 @@
         const rem = getSeekCooldownRemSec(cid);
         if (rem <= 0) chSeekCooldownUntil.delete(String(cid));
         const cdEl = card.querySelector('[data-slot="seek-cd"]');
-        if (cdEl) cdEl.textContent = rem > 0 ? `⏳ Seek cooldown ${rem}s` : "";
+        if (cdEl) cdEl.innerHTML = rem > 0 ? `${TgUI.icon("hourglass-half")} Seek cooldown ${rem}s` : "";
         const trackWrap = card.querySelector('[data-slot="progress-track"]');
         if (trackWrap) trackWrap.classList.toggle("on-cooldown", rem > 0);
       }

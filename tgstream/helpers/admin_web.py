@@ -1625,12 +1625,13 @@ def _render_html(template_name: str) -> str:
         safe_url = html_lib.escape(admin_url)
         safe_lbl = html_lib.escape(admin_lbl)
         owner_login_link = (
-            f' &nbsp;•&nbsp; <a href="{safe_url}">👤 {safe_lbl}</a>'
+            f' &nbsp;•&nbsp; <a href="{safe_url}">'
+            f'<i class="fa-solid fa-user" aria-hidden="true"></i> {safe_lbl}</a>'
         )
         owner_console_btn = (
             f'<a class="btn owner-console-btn" href="{safe_url}" '
             f'aria-label="Open owner profile: {safe_lbl}" title="Owner profile">'
-            f'<span aria-hidden="true">👤</span>'
+            f'<i class="fa-solid fa-user" aria-hidden="true"></i>'
             f'<span class="owner-console-label">{safe_lbl}</span></a>'
         )
     else:

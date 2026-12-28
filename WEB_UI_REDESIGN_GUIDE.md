@@ -41,7 +41,7 @@ The Python backend injects these exact placeholders via `.replace(...)` before s
 - `__APP_TITLE__` — App title (e.g. `TG Stream`)
 - `__APP_VERSION__` — Version string (e.g. `v6.0.0`)
 - `__ASSET_VER__` — Cache-busting asset version string
-- `__ADMIN_TG_LINK__` — Optional `<a class="btn btn-sm" href="tg://openmessage?user_id=...">👤 ...</a>` (or empty string if `OWNER_ID` is unset)
+- `__ADMIN_TG_LINK__` — Optional Telegram owner link with a Font Awesome user icon (or empty string if `OWNER_ID` is unset)
 
 ### `admin_login.html` (`admin_web.py`)
 - `__APP_TITLE__`, `__APP_VERSION__`, `__ASSET_VER__`

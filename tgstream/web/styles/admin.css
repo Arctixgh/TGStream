@@ -272,7 +272,7 @@ body {
 .bot-pfp {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
   border: 1px solid var(--border);
@@ -518,8 +518,10 @@ body {
 }
 
 .channel-bulk-chevron::before {
-  content: "▾";
+  content: "\f078";
+  font-family: "Font Awesome 6 Free";
   font-size: 0.8rem;
+  font-weight: 900;
 }
 
 .channel-bulk-details[open] .channel-bulk-chevron {
@@ -683,7 +685,7 @@ body {
   width: 42px;
   height: 42px;
   border: 1px solid var(--accent-border);
-  border-radius: 12px;
+  border-radius: 50%;
   background: linear-gradient(140deg, var(--accent-soft), var(--accent-soft-2));
   color: var(--text);
   font-size: 1.05rem;
@@ -875,9 +877,14 @@ body {
 }
 
 .configured-channel-row .badge {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
   border-radius: 999px;
-  font-size: 0.62rem;
-  padding: 4px 8px;
+  font-size: 0.75rem;
+  padding: 0;
   white-space: nowrap;
 }
 
@@ -892,6 +899,16 @@ body {
   padding: 7px 11px;
   border-radius: 9px;
   white-space: nowrap;
+}
+
+.configured-channel-row .configured-channel-action {
+  width: 36px;
+  min-width: 36px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  justify-content: center;
+  gap: 4px;
 }
 
 .configured-channel-picker .channel-picker-trigger:focus-visible,
@@ -975,9 +992,19 @@ body {
     font-size: 0.68rem;
   }
 
+  .configured-channel-row .configured-channel-action {
+    width: 34px;
+    min-width: 34px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+  }
+
   .configured-channel-row .badge {
-    padding: 4px 6px;
-    font-size: 0.56rem;
+    width: 26px;
+    height: 24px;
+    font-size: 0.68rem;
+    padding: 0;
   }
 
   .ch-row-name {
@@ -1018,7 +1045,7 @@ body {
 .ch-avatar {
   width: 42px;
   height: 42px;
-  border-radius: 11px;
+  border-radius: 50%;
   flex-shrink: 0;
   position: relative;
   overflow: hidden;
@@ -1316,7 +1343,7 @@ details.breakdown summary {
 .channel-picker-avatar {
   width: 26px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: 50%;
   background: var(--accent-soft);
   color: var(--emerald);
   display: grid;
@@ -1544,7 +1571,9 @@ details.breakdown summary {
 }
 
 .pl-track-summary-action .pl-track-queue-chevron::before {
-  content: "▾";
+  content: "\f078";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
 }
 
 .pl-track-queue > summary:focus-visible {
@@ -2166,6 +2195,16 @@ details.breakdown summary {
   min-width: 0;
 }
 
+.setup-priv-icon {
+  display: inline-flex;
+  flex: 0 0 14px;
+  width: 14px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
 .check-item-meta {
   min-width: 0;
   flex: 1 1 0%;
@@ -2607,7 +2646,7 @@ details.breakdown summary {
   .bot-pfp {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 50%;
   }
   .stat-label {
     font-size: 0.7rem;
@@ -2647,7 +2686,7 @@ details.breakdown summary {
     width: 100%;
     gap: 6px;
   }
-  #pl-shell > .bar > div:last-child button {
+  #pl-shell > .bar > div:last-child button:not(.icon-only-control) {
     min-width: 0;
     padding: 6px 5px;
     font-size: 0.72rem;
@@ -2750,20 +2789,37 @@ details.breakdown summary {
 .ch-breakdown-sum-left {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.ch-breakdown-sum-left > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ch-breakdown-sum-left > span:last-child > i {
+  flex: 0 0 auto;
+}
+
 .ch-breakdown-arrow {
-  display: inline-block;
+  display: inline-flex;
+  width: 14px;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
   transition: transform 0.16s ease;
 }
 
 .ch-breakdown[open] .ch-breakdown-arrow {
-  transform: rotate(90deg);
+  transform: rotate(180deg);
 }
 
 .ch-breakdown-tag {
@@ -3135,7 +3191,7 @@ details.breakdown summary {
 .worker-card-pfp {
   width: 42px;
   height: 42px;
-  border-radius: 10px;
+  border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
   border: 1px solid var(--border);
@@ -3238,7 +3294,7 @@ details.breakdown summary {
 .access-channel-mark {
   width: 36px;
   height: 36px;
-  border-radius: 9px;
+  border-radius: 50%;
   background: var(--accent-soft);
   color: var(--emerald);
   display: grid;
@@ -3341,13 +3397,34 @@ details.breakdown summary {
   font-weight: 700;
 }
 
+.access-details-sum-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.access-details-sum-left > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.access-details-arrow {
+  display: inline-flex;
+  width: 14px;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  transition: transform 150ms ease;
+}
+
 .access-details-sum::-webkit-details-marker {
   display: none;
 }
 
 .access-details[open] .access-details-arrow {
-  transform: rotate(90deg);
-  display: inline-block;
+  transform: rotate(180deg);
 }
 
 .access-members {
@@ -3370,7 +3447,7 @@ details.breakdown summary {
 .access-member-pfp {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -3428,7 +3505,7 @@ details.breakdown summary {
 .ch-pick-avatar {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: 50%;
   background: var(--accent-soft);
   color: var(--emerald);
   display: grid;
@@ -3597,6 +3674,11 @@ details.breakdown summary {
     font-size: 0.76rem;
     padding: 6px 9px;
   }
+  .log-toolbar-group .icon-only-control,
+  .log-pager-btns .icon-only-control {
+    flex: 0 0 38px;
+    padding: 0;
+  }
   .log-toolbar-meta {
     flex-direction: column;
     align-items: stretch;
@@ -3660,10 +3742,49 @@ details.breakdown summary {
   text-overflow: ellipsis;
 }
 
+.icon-only-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
 @media (max-width: 480px) {
   .jump-actions-group {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+#pl-shell > .bar > div:last-child .icon-only-control {
+  justify-self: center;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+}
+
+.pl-pager > .icon-only-control {
+  flex: 0 0 38px;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+}
+
+.log-toolbar-group .icon-only-control,
+.log-pager-btns .icon-only-control {
+  flex: 0 0 38px;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+}
+
+.log-pager-btns {
+  justify-content: flex-end;
 }
 
 /* Support both cached .bar and .log-toolbar in #tab-logs */
@@ -4262,7 +4383,7 @@ details.breakdown summary {
 #channels-grid .ch-avatar {
   width: 46px;
   height: 46px;
-  border-radius: 13px;
+  border-radius: 50%;
 }
 
 #channels-grid .badge {
@@ -4393,7 +4514,9 @@ details.breakdown summary {
   }
 
   .top-actions > a[href^="https://t.me/"]:not(.owner-console-btn)::before {
-    content: "👤";
+    content: "\f007";
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
     font-size: 1rem;
   }
 }

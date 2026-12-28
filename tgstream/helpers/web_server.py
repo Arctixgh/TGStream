@@ -456,6 +456,7 @@ def _prismplay_handoff_page(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10141b">
   <title>{title}</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/css/all.min.css">
   <style>
     body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; background: #10141b; color: #f3f4f6; font: 16px system-ui, sans-serif; }}
     main {{ width: min(100%, 420px); padding: 28px; border: 1px solid #29313d; border-radius: 18px; background: #171d26; text-align: center; }}
@@ -467,7 +468,7 @@ def _prismplay_handoff_page(
   <main>
     <h1>{title}</h1>
     <p>{opening}</p>
-    <a class="open" id="prismplay-link" href="{deep_link}">{button_label}</a>
+    <a class="open" id="prismplay-link" href="{deep_link}"><i class="fa-solid fa-play" aria-hidden="true"></i> {button_label}</a>
     <p><a href="{apk_url}">{apk_button}</a></p>
   </main>
   <script>
@@ -661,7 +662,7 @@ async def hls_root():
         admin_lbl, admin_url = ClientManager.get_admin_link()
         admin_tg_link = (
             f'<a class="btn btn-sm" href="{html_lib.escape(admin_url)}">'
-            f'👤 {html_lib.escape(admin_lbl)}</a>'
+            f'<i class="fa-solid fa-user" aria-hidden="true"></i> {html_lib.escape(admin_lbl)}</a>'
         )
     else:
         admin_tg_link = ""

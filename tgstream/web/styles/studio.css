@@ -906,6 +906,12 @@ td {
   transition: transform 140ms ease;
 }
 
+.pl-track-queue-chevron::before {
+  content: "\f078";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+}
+
 .pl-track-queue[open] .pl-track-queue-chevron {
   transform: rotate(180deg);
 }

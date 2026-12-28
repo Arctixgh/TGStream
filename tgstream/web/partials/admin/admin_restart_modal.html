@@ -2,10 +2,10 @@
   <div class="modal-card" style="max-width:480px" role="dialog" aria-modal="true" aria-labelledby="restart-modal-title">
     <div class="modal-head">
       <div style="min-width:0">
-        <div class="modal-title" id="restart-modal-title">🔁 Restart Application</div>
+        <div class="modal-title" id="restart-modal-title"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Restart Application</div>
         <div class="ch-sub" id="restart-modal-sub">Two-step Telegram verification required</div>
       </div>
-      <button type="button" onclick="closeRestartModal()">✖ Close</button>
+      <button type="button" onclick="closeRestartModal()"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Close</button>
     </div>
 
     <div id="restart-step-1" style="display:flex;flex-direction:column;gap:12px">
@@ -20,7 +20,7 @@
         All active streams, clients, queues, and the web server will stop and restart completely.
       </p>
       <div class="modal-actions" style="justify-content:flex-end">
-        <button type="button" class="btn-primary" id="restart-send-btn" onclick="requestRestartCodes(this)">📨 Send Verification Codes</button>
+        <button type="button" class="btn-primary" id="restart-send-btn" onclick="requestRestartCodes(this)"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send Verification Codes</button>
       </div>
     </div>
 
@@ -31,8 +31,8 @@
       <input id="restart-code-input" type="text" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="8-digit code (Part 1 + Part 2)" style="font-family:var(--font-mono);font-size:1.05rem;letter-spacing:0.18em;text-align:center" onkeydown="if(event.key==='Enter')confirmRestartCodes(document.getElementById('restart-confirm-btn'))" />
       <div class="ch-sub" id="restart-status-msg" style="min-height:1.2em" aria-live="polite"></div>
       <div class="modal-actions">
-        <button type="button" onclick="requestRestartCodes(this)">🔁 Resend</button>
-        <button type="button" class="btn-danger" id="restart-confirm-btn" onclick="confirmRestartCodes(this)">✅ Confirm &amp; Restart</button>
+        <button type="button" onclick="requestRestartCodes(this)"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Resend</button>
+        <button type="button" class="btn-danger" id="restart-confirm-btn" onclick="confirmRestartCodes(this)"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Confirm &amp; Restart</button>
       </div>
     </div>
 

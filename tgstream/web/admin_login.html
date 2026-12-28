@@ -3,6 +3,7 @@
 <head>
   <!-- @include partials/head_theme_boot.html -->
   <title>__APP_TITLE__ • Admin Gate</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/css/all.min.css" />
   <link rel="stylesheet" href="/assets/styles/login.css?v=__ASSET_VER__" />
 </head>
 <body>
@@ -14,8 +15,8 @@
         <span class="gate-brand-ver">__APP_VERSION__</span>
       </a>
       <div class="gate-top-actions">
-        <a class="btn btn-sm" href="/">📡 Live Viewer</a>
-        <button type="button" class="btn-sm" id="theme-btn" onclick="TgUI.toggleTheme('theme-btn')" title="Choose Theme (55 Presets)" aria-label="Toggle theme">🎨</button>
+        <a class="btn btn-sm" href="/"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i> Live Viewer</a>
+        <button type="button" class="btn-sm" id="theme-btn" onclick="TgUI.toggleTheme('theme-btn')" title="Choose Theme (55 Presets)" aria-label="Toggle theme"><i class="fa-solid fa-palette" aria-hidden="true"></i></button>
       </div>
     </div>
   </header>
@@ -34,21 +35,21 @@
 
         <div class="gate-capabilities">
           <div class="cap-item">
-            <span class="cap-badge" aria-hidden="true">🎛</span>
+            <span class="cap-badge" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
             <div>
               <div class="cap-title">Live Channel Operations</div>
               <div class="cap-desc">Start, pause, seek, jump tracks, and monitor bitrate</div>
             </div>
           </div>
           <div class="cap-item">
-            <span class="cap-badge" aria-hidden="true">📋</span>
+            <span class="cap-badge" aria-hidden="true"><i class="fa-solid fa-list"></i></span>
             <div>
               <div class="cap-title">Playlist Studio &amp; Previews</div>
               <div class="cap-desc">Range jump, cover art, and frame-level seek preview</div>
             </div>
           </div>
           <div class="cap-item">
-            <span class="cap-badge" aria-hidden="true">🛠</span>
+            <span class="cap-badge" aria-hidden="true"><i class="fa-solid fa-screwdriver-wrench"></i></span>
             <div>
               <div class="cap-title">Guided Telegram Setup</div>
               <div class="cap-desc">QR session login, channel creation, and worker rights</div>
@@ -76,7 +77,7 @@
           <label for="password">Password</label>
           <div class="auth-input-wrap">
             <input id="password" name="password" type="password" class="has-toggle" autocomplete="current-password" placeholder="Enter password" required />
-            <button type="button" class="pw-toggle" id="pw-toggle" title="Show/hide password" aria-label="Toggle password visibility">👁</button>
+            <button type="button" class="pw-toggle" id="pw-toggle" title="Show/hide password" aria-label="Toggle password visibility"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           </div>
         </div>
 
@@ -100,7 +101,7 @@
     pwToggle.addEventListener("click", () => {
       const show = pwInput.type === "password";
       pwInput.type = show ? "text" : "password";
-      pwToggle.textContent = show ? "🙈" : "👁";
+      pwToggle.innerHTML = TgUI.icon(show ? "eye-slash" : "eye");
     });
 
     const form = document.getElementById("login-form");

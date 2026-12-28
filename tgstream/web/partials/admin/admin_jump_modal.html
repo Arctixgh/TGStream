@@ -2,31 +2,31 @@
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="jm-title">
     <div class="card-head" style="align-items:center">
       <div style="min-width:0;flex:1 1 0%">
-        <div class="ch-title" id="jm-title">🎯 Select Video to Jump</div>
+        <div class="ch-title" id="jm-title"><i class="fa-solid fa-bullseye" aria-hidden="true"></i> Select Video to Jump</div>
         <div class="ch-sub" id="jm-sub">—</div>
       </div>
-      <button type="button" class="mini-copy" onclick="closeJumpModal()" title="Close (Esc)">✖ Close</button>
+      <button type="button" class="mini-copy" onclick="closeJumpModal()" title="Close (Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Close</button>
     </div>
 
     <div id="jm-picker-view" style="display:none;flex-direction:column;gap:10px">
       <div class="jm-toolbar">
         <input id="jm-search" type="search" placeholder="Search Msg ID, #track, or title..." oninput="jmRangesOpen=false;loadJumpPage(0)" style="flex:1 1 170px" />
         <div class="jm-quick-row">
-          <button type="button" class="chip-btn" id="jm-jump-cur-btn" style="display:none" onclick="previewQuickTrack('cur')">▶ Now</button>
-          <button type="button" class="chip-btn" id="jm-jump-next-btn" style="display:none" onclick="previewQuickTrack('next')">⏭ Next</button>
+          <button type="button" class="chip-btn" id="jm-jump-cur-btn" style="display:none" onclick="previewQuickTrack('cur')"><i class="fa-solid fa-play" aria-hidden="true"></i> Now</button>
+          <button type="button" class="chip-btn" id="jm-jump-next-btn" style="display:none" onclick="previewQuickTrack('next')"><i class="fa-solid fa-forward-step" aria-hidden="true"></i> Next</button>
         </div>
       </div>
       <div id="jm-grid" class="id-pick-grid"></div>
       <div class="modal-actions">
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-          <button type="button" id="jm-prev-btn" onclick="jmRangesOpen=false;loadJumpPage(Math.max(0, jmOffset - JM_LIMIT))">⬅️ Prev</button>
+          <button type="button" id="jm-prev-btn" onclick="jmRangesOpen=false;loadJumpPage(Math.max(0, jmOffset - JM_LIMIT))"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Prev</button>
           <div class="jm-range-wrap">
-            <button type="button" id="jm-page-btn" class="chip-btn" onclick="toggleJumpRanges()" title="Click to choose a range" aria-expanded="false" aria-controls="jm-ranges-menu">📄 1/1</button>
+            <button type="button" id="jm-page-btn" class="chip-btn" onclick="toggleJumpRanges()" title="Click to choose a range" aria-expanded="false" aria-controls="jm-ranges-menu"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> 1/1</button>
             <div id="jm-ranges-menu" class="jm-ranges-menu" role="menu" aria-label="Playlist ID ranges" hidden></div>
           </div>
-          <button type="button" id="jm-next-btn" onclick="jmRangesOpen=false;loadJumpPage(jmOffset + JM_LIMIT)">➡️ Next</button>
+          <button type="button" id="jm-next-btn" onclick="jmRangesOpen=false;loadJumpPage(jmOffset + JM_LIMIT)"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i> Next</button>
         </div>
-        <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
+        <button type="button" class="btn-danger" onclick="closeJumpModal()"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel</button>
       </div>
     </div>
 
@@ -42,21 +42,21 @@
       </div>
       <div id="jm-caption" class="preview-caption-box" style="display:none"></div>
       <div class="jm-start-row">
-        <label for="jm-start-at">⏱ Start At (optional):</label>
+        <label for="jm-start-at"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i> Start At (optional):</label>
         <input id="jm-start-at" type="text" placeholder="e.g. 05:30, 90s, or 50%" />
-        <button type="button" class="jm-cur-seek-btn" id="jm-use-current-seek-btn" onclick="fillCurrentSeek()" style="display:none" title="Use current live playback position">⏱ Current</button>
-        <button type="button" class="btn-primary" id="jm-seek-preview-btn" onclick="previewJumpFrame()" disabled>🖼 Seek Preview</button>
+        <button type="button" class="jm-cur-seek-btn" id="jm-use-current-seek-btn" onclick="fillCurrentSeek()" style="display:none" title="Use current live playback position"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i> Current</button>
+        <button type="button" class="btn-primary" id="jm-seek-preview-btn" onclick="previewJumpFrame()" disabled><i class="fa-regular fa-image" aria-hidden="true"></i> Seek Preview</button>
       </div>
       <div id="jm-seek-preview-output" class="jm-seek-preview-output">
         <div class="ch-sub" id="jm-seek-preview-status" aria-live="polite"></div>
         <img id="jm-seek-preview-img" alt="Seek preview frame" style="display:none" />
       </div>
       <div class="modal-actions">
-        <button type="button" id="jm-back-btn" onclick="backToJumpPicker()">⬅️ Back to IDs</button>
+        <button type="button" id="jm-back-btn" onclick="backToJumpPicker()"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to IDs</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn-danger" onclick="closeJumpModal()">✖ Cancel</button>
-          <button type="button" id="jm-queue-btn" onclick="queueJumpNext()">⏭ Queue Next</button>
-          <button type="button" class="btn-primary" id="jm-play-btn" onclick="playJumpPreview()">▶ Play It</button>
+          <button type="button" class="btn-danger" onclick="closeJumpModal()"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel</button>
+          <button type="button" id="jm-queue-btn" onclick="queueJumpNext()"><i class="fa-solid fa-forward-step" aria-hidden="true"></i> Queue Next</button>
+          <button type="button" class="btn-primary" id="jm-play-btn" onclick="playJumpPreview()"><i class="fa-solid fa-play" aria-hidden="true"></i> Play It</button>
         </div>
       </div>
     </div>

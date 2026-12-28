@@ -83,7 +83,7 @@
         }
         const itemsBox = document.getElementById("pl-items");
         if (itemsBox) {
-          itemsBox.innerHTML = '<div class="pl-empty-state">⏳ Loading playlist…</div>';
+          itemsBox.innerHTML = `<div class="pl-empty-state">${TgUI.icon("spinner")} Loading playlist…</div>`;
         }
         sel.dispatchEvent(new Event("change", { bubbles: true }));
       }
@@ -107,7 +107,7 @@
         name.textContent = channels.length ? "Select a channel" : "No channels";
         id.textContent = "";
         avatar.dataset.avatarState = "";
-        avatar.textContent = "📺";
+        avatar.innerHTML = TgUI.icon("tv");
         setPlaylistChannelPickerOpen(false);
       }
 
@@ -192,7 +192,7 @@
         syncChannelAvatar(plAvatar, ch.cid, ch.channel_name, ch.logo_url);
       } else if (plAvatar) {
         plAvatar.dataset.avatarState = "";
-        plAvatar.textContent = "📋";
+        plAvatar.innerHTML = TgUI.icon("list");
       }
       if (!ch) {
         box.innerHTML = "";
@@ -246,17 +246,17 @@
 
       box.innerHTML = `
         ${isRunning || isPaused
-          ? `<button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'stop', true)">🛑 Stop Scanner</button>`
-          : `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'start')">▶ Start Scanner</button>`
+          ? `<button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'stop', true)">${TgUI.icon("stop")} Stop Scanner</button>`
+          : `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'start')">${TgUI.icon("play")} Start Scanner</button>`
         }
         ${isPaused
-          ? `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'resume')">▶ Resume</button>`
-          : `<button type="button" onclick="playlistAction(${ch.cid}, 'pause')">⏸ Pause</button>`
+          ? `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'resume')">${TgUI.icon("play")} Resume</button>`
+          : `<button type="button" onclick="playlistAction(${ch.cid}, 'pause')">${TgUI.icon("pause")} Pause</button>`
         }
-        <button type="button" class="btn-primary" onclick="playlistAction(${ch.cid}, 'scan')">🔍 Scan Now</button>
-        <button type="button" onclick="playlistAction(${ch.cid}, 'restart', true)">🔄 Restart</button>
-        <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'clear', true)">🧹 Clear All</button>
-        <button type="button" onclick="openJumpBrowser(${ch.cid})">🗂 Full Browser</button>
+        <button type="button" class="btn-primary" onclick="playlistAction(${ch.cid}, 'scan')">${TgUI.icon("magnifying-glass")} Scan Now</button>
+        <button type="button" onclick="playlistAction(${ch.cid}, 'restart', true)">${TgUI.icon("rotate")} Restart</button>
+        <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'clear', true)">${TgUI.icon("broom")} Clear All</button>
+        <button type="button" onclick="openJumpBrowser(${ch.cid})">${TgUI.icon("folder-open")} Full Browser</button>
       `;
 
       const failedCard = document.getElementById("pl-failed-card");
@@ -274,8 +274,8 @@
               <div class="ch-sub" style="white-space:normal">${esc(ft.reason || "Playback error")}</div>
             </div>
             <div class="pl-failed-actions">
-              <button type="button" class="btn-sm" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, false)">Dismiss</button>
-              <button type="button" class="btn-sm btn-danger" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, true)">Remove from Playlist</button>
+              <button type="button" class="btn-sm" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, false)">${TgUI.icon("xmark")} Dismiss</button>
+              <button type="button" class="btn-sm btn-danger" onclick="dismissFailedTrack(${ch.cid}, ${ft.msg_id}, true)">${TgUI.icon("trash")} Remove from Playlist</button>
             </div>
           </div>
         `).join("");
@@ -320,7 +320,7 @@
       plAuto = !plAuto;
       const btn = document.getElementById("pl-auto-btn");
       if (btn) {
-        btn.textContent = plAuto ? "⏱ Auto ON (3s)" : "⏱ Auto OFF";
+        btn.innerHTML = `${TgUI.icon("stopwatch")} Auto ${plAuto ? "ON (3s)" : "OFF"}`;
         btn.className = plAuto ? "btn-success" : "";
       }
       if (plAuto) loadPlaylistItems(plOffset, true);
@@ -418,18 +418,18 @@
               const stateCls = it.is_current ? " is-current" : (it.is_next ? " is-next" : "");
               const isQueued = Boolean(it.is_queued);
               const badgeHtml = it.is_current
-                ? '<span class="badge live">▶ NOW</span>'
-                : (it.is_next ? '<span class="badge buffering">⏭ NEXT</span>' : "");
+                ? `<span class="badge live">${TgUI.icon("play")} NOW</span>`
+                : (it.is_next ? `<span class="badge buffering">${TgUI.icon("forward-step")} NEXT</span>` : "");
               const queueButtonHtml = isQueued
-                ? `<button type="button" class="btn-sm btn-warn" onclick="unqueuePlaylistItemNext(${cid}, ${it.msg_id})" title="Remove from play-next queue">↩ Unqueue</button>`
-                : `<button type="button" class="btn-sm" onclick="queuePlaylistItemNext(${cid}, ${it.msg_id})" title="Add to play-next queue">⏭ Queue</button>`;
+                ? `<button type="button" class="btn-sm btn-warn" onclick="unqueuePlaylistItemNext(${cid}, ${it.msg_id})" title="Remove from play-next queue">${TgUI.icon("reply")} Unqueue</button>`
+                : `<button type="button" class="btn-sm" onclick="queuePlaylistItemNext(${cid}, ${it.msg_id})" title="Add to play-next queue">${TgUI.icon("forward-step")} Queue</button>`;
               return `
                 <div class="pl-track-card${stateCls}">
                   <div class="pl-track-top">
                     <span class="pl-idx-pill">#${it.index}</span>
                     <span style="display:flex;align-items:center;gap:6px">
                       ${badgeHtml}
-                      <button type="button" class="btn-danger" style="padding:3px 7px;min-height:24px;font-size:0.72rem" onclick="removePlaylistItem(${cid}, ${it.msg_id})" title="Remove track">🗑</button>
+                      <button type="button" class="btn-danger" style="padding:3px 7px;min-height:24px;font-size:0.72rem" onclick="removePlaylistItem(${cid}, ${it.msg_id})" title="Remove track" aria-label="Remove track">${TgUI.icon("trash")}</button>
                     </span>
                   </div>
                   <div class="pl-track-mid">
@@ -437,15 +437,15 @@
                     <span class="ch-sub">Track ${it.index}</span>
                   </div>
                   <div class="pl-track-btns">
-                    <button type="button" onclick="previewJumpTrack(${cid}, ${it.msg_id})" title="Preview Cover & Details">👁 Details</button>
-                    <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id}, true)">▶ Play</button>
+                    <button type="button" onclick="previewJumpTrack(${cid}, ${it.msg_id})" title="Preview Cover & Details">${TgUI.icon("eye")} Details</button>
+                    <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id}, true)">${TgUI.icon("play")} Play</button>
                     ${queueButtonHtml}
-                    <button type="button" onclick="copyText('${it.msg_id}', 'Msg ID')" title="Copy Msg ID">📋</button>
+                    <button type="button" onclick="copyText('${it.msg_id}', 'Msg ID')" title="Copy Msg ID" aria-label="Copy message ID">${TgUI.icon("copy", "regular")}</button>
                   </div>
                 </div>
               `;
             }).join("")
-          : '<div class="pl-empty-state">📭 No matching tracks found in this playlist.</div>';
+          : `<div class="pl-empty-state">${TgUI.icon("box-open")} No matching tracks found in this playlist.</div>`;
       } catch (e) { if (!silent) showToast("❌ " + e.message); }
     }
 
