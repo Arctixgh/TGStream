@@ -375,7 +375,7 @@
           kvLive.innerHTML = `
             <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
             <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(fileName)}" title="${esc(fileName)}">${esc(fileName)}</span></div>
-            <div class="kv kv-ends"><span class="kv-key">Ends</span><span class="kv-val">${esc(endInfo.full)}</span></div>
+            <div class="kv kv-ends"><span class="kv-key">Ends</span><span class="kv-val" title="${esc(endInfo.full)}">${esc(endInfo.full)}</span></div>
             <div class="kv"><span class="kv-key">Size</span><span class="kv-val">${esc(sizeStr)}</span></div>
             <div class="kv"><span class="kv-key">Speed</span><span class="kv-val">${esc(speedStr)}</span></div>
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
@@ -597,6 +597,7 @@
       const menu = document.getElementById("configured-channel-menu");
       if (!picker || !trigger || !menu) return;
       picker.classList.toggle("is-open", open);
+      picker.closest(".configured-channel-panel")?.classList.toggle("is-picker-open", open);
       picker.classList.remove("opens-up");
       if (open && window.innerWidth <= 600) {
         const triggerRect = trigger.getBoundingClientRect();
