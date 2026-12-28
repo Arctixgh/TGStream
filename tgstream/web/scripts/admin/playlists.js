@@ -404,9 +404,13 @@
         box.innerHTML = data.items.length
           ? data.items.map(it => {
               const stateCls = it.is_current ? " is-current" : (it.is_next ? " is-next" : "");
+              const isQueued = Boolean(it.is_queued);
               const badgeHtml = it.is_current
                 ? '<span class="badge live">▶ NOW</span>'
                 : (it.is_next ? '<span class="badge buffering">⏭ NEXT</span>' : "");
+              const queueButtonHtml = isQueued
+                ? `<button type="button" class="btn-sm btn-warn" onclick="unqueuePlaylistItemNext(${cid}, ${it.msg_id})" title="Remove from play-next queue">↩ Unqueue</button>`
+                : `<button type="button" class="btn-sm" onclick="queuePlaylistItemNext(${cid}, ${it.msg_id})" title="Add to play-next queue">⏭ Queue</button>`;
               return `
                 <div class="pl-track-card${stateCls}">
                   <div class="pl-track-top">
@@ -423,6 +427,7 @@
                   <div class="pl-track-btns">
                     <button type="button" onclick="previewJumpTrack(${cid}, ${it.msg_id})" title="Preview Cover & Details">👁 Details</button>
                     <button type="button" class="btn-primary" onclick="jumpTo(${cid}, ${it.msg_id}, true)">▶ Play</button>
+                    ${queueButtonHtml}
                     <button type="button" onclick="copyText('${it.msg_id}', 'Msg ID')" title="Copy Msg ID">📋</button>
                   </div>
                 </div>
@@ -430,6 +435,35 @@
             }).join("")
           : '<div class="pl-empty-state">📭 No matching tracks found in this playlist.</div>';
       } catch (e) { if (!silent) showToast("❌ " + e.message); }
+    }
+
+    async function queuePlaylistItemNext(cid, msgId) {
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/queue-next`, {
+          method: "POST",
+          body: JSON.stringify({ msg_id: msgId }),
+        });
+        if (data.overview) {
+          overviewData = data.overview;
+          renderOverview();
+        }
+        await loadPlaylistItems(plOffset, true);
+        showToast(`⏭ Queued Msg ${msgId} next`);
+      } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    async function unqueuePlaylistItemNext(cid, msgId) {
+      try {
+        const data = await api(`/api/v1/admin/channel/${cid}/queue-next/${msgId}`, {
+          method: "DELETE",
+        });
+        if (data.overview) {
+          overviewData = data.overview;
+          renderOverview();
+        }
+        await loadPlaylistItems(plOffset, true);
+        showToast(data.removed ? `↩ Removed Msg ${msgId} from queue` : `ℹ Msg ${msgId} was no longer queued`);
+      } catch (e) { showToast("❌ " + e.message); }
     }
 
     async function removePlaylistItem(cid, msgId) {

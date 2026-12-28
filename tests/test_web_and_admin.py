@@ -10,6 +10,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 from logging.handlers import RotatingFileHandler
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -128,6 +129,56 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertIn("kv-ends", html)
         self.assertIn("kv-access", html)
         self.assertIn("white-space: nowrap;", html)
+
+    def test_admin_console_configured_channels_section(self):
+        html = admin_web._render_html("admin_console.html")
+
+        self.assertIn('class="channel-picker-trigger" id="configured-channel-trigger"', html)
+        self.assertIn('aria-expanded="false"', html)
+        self.assertIn('id="configured-channel-menu" class="channel-picker-menu configured-channel-menu"', html)
+        self.assertIn('id="configured-channel-filter" type="search"', html)
+        self.assertIn("Choose Player Channels", html)
+
+    def test_template_loader_reads_updated_template_contents(self):
+        from tgstream import web as web_templates
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            template_path = os.path.join(temp_dir, "sample.html")
+            with open(template_path, "w", encoding="utf-8") as template:
+                template.write("old template")
+
+            with patch.object(web_templates, "WEB_DIR", Path(temp_dir)):
+                self.assertEqual(web_templates.load_template("sample.html"), "old template")
+                with open(template_path, "w", encoding="utf-8") as template:
+                    template.write("updated template")
+                self.assertEqual(web_templates.load_template("sample.html"), "updated template")
+
+    def test_admin_overview_includes_unique_env_channels(self):
+        fake_controller = SimpleNamespace(playlist_managers={}, hls_sessions={})
+        with (
+            patch.object(Telegram, "CHANNELSLIST", [-100123, -100456, -100123]),
+            patch.object(admin_web, "_ctrl", return_value=fake_controller),
+        ):
+            overview = admin_web._build_overview()
+
+        self.assertEqual(overview["configured_channels"], [-100123, -100456])
+        self.assertEqual(overview["channels"], [])
+
+    def test_channel_id_parser_reads_comma_separated_env_values(self):
+        from tgstream.config import _parse_channel_ids, _parse_channel_lists
+
+        self.assertEqual(
+            _parse_channel_ids("-100123, 456, invalid, -789, --999"),
+            [-100123, 456, -789],
+        )
+        self.assertEqual(
+            _parse_channel_lists("-100123, -100456", ""),
+            ([-100123, -100456], []),
+        )
+        self.assertEqual(
+            _parse_channel_lists("", "-100789"),
+            ([-100789], [-100789]),
+        )
 
     def test_admin_console_playlist_channel_picker(self):
         html = admin_web._render_html("admin_console.html")

@@ -101,6 +101,19 @@ class TestEpgAndM3U(unittest.TestCase):
         # Contiguous schedule: stop of programme 0 == start of programme 1
         self.assertEqual(progs[0].attrib["stop"], progs[1].attrib["start"])
 
+    def test_playlist_manager_can_unqueue_a_track(self):
+        from tgstream.helpers.playlist_manager import PlaylistManager
+
+        pm = PlaylistManager(chat_id=-1003523724632, channel_name="Shinchan")
+        pm.play_next_queue = [188, 189, 188]
+        with patch.object(pm, "save") as mock_save:
+            self.assertTrue(pm.unqueue_next(188))
+            self.assertEqual(pm.play_next_queue, [189])
+            mock_save.assert_called_once()
+
+            self.assertFalse(pm.unqueue_next(188))
+            mock_save.assert_called_once()
+
     def test_playlist_manager_ensure_track_meta_populates_upcoming_titles(self):
         from tgstream.helpers.playlist_manager import PlaylistManager
 

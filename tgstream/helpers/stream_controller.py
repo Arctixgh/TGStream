@@ -65,7 +65,7 @@ class StreamController:
         self._warmed_up_at: Dict[int, Optional[float]] = {}
 
     def load_channels(self, env_channels: Iterable[int]) -> List[int]:
-        """Merge .env CHANNELS with persisted playlist/channels.json state."""
+        """Merge legacy .env CHANNELS with persisted player channel selection."""
         ordered_env = [int(c) for c in env_channels]
         self._env_channels = set(ordered_env)
         saved_channels: List[int] = []
@@ -882,6 +882,15 @@ class StreamController:
                 cooldown=5.0,
             )
         return ok
+
+    def unqueue_next(self, cid: int, msg_id: int) -> bool:
+        pm = self.playlist_managers.get(cid)
+        if not pm or not hasattr(pm, "unqueue_next"):
+            return False
+        removed = pm.unqueue_next(msg_id)
+        if removed:
+            LOGGER.info(f"[{format_channel_label(cid)}] ↩ Removed Msg {msg_id} from Play Next Queue")
+        return removed
 
     def clear_play_next_queue(self, cid: int) -> int:
         pm = self.playlist_managers.get(cid)

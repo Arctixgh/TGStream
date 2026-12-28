@@ -434,6 +434,166 @@ body {
   min-width: 0;
 }
 
+.configured-channel-panel {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 380px);
+  align-items: center;
+  gap: 20px;
+  padding: 16px 18px;
+  overflow: visible;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface-solid);
+}
+
+.configured-channel-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.configured-channel-intro .ch-title {
+  font-size: 1rem;
+}
+
+.configured-channel-intro .ch-sub {
+  max-width: 52ch;
+  line-height: 1.45;
+}
+
+.configured-channel-picker {
+  width: 100%;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.configured-channel-picker .channel-picker-trigger {
+  width: 100%;
+  min-height: 56px;
+  background: var(--surface-solid);
+  white-space: normal;
+  text-align: left;
+}
+
+.configured-channel-picker .channel-picker-trigger:hover,
+.configured-channel-picker.is-open .channel-picker-trigger {
+  border-color: var(--accent-border);
+  background: var(--surface-2);
+}
+
+.configured-channel-picker .channel-picker-name {
+  white-space: normal;
+}
+
+.configured-channel-picker .configured-channel-menu {
+  max-height: var(--configured-channel-menu-max-height, min(60vh, 420px));
+  padding: 9px;
+  overflow: hidden;
+}
+
+.configured-channel-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.configured-channel-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.configured-channel-search input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.configured-channel-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.configured-channel-empty {
+  padding: 10px 8px;
+}
+
+.configured-channel-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 9px;
+  min-width: 0;
+  transition: background 0.15s ease;
+}
+
+.configured-channel-row:hover {
+  background: var(--surface-2);
+}
+
+.configured-channel-row code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.76rem;
+}
+
+.configured-channel-row .badge {
+  font-size: 0.62rem;
+  padding: 4px 8px;
+}
+
+.configured-channel-row .badge.in-player {
+  color: var(--success-text, var(--emerald));
+  background: var(--success-bg, var(--accent-soft));
+  border-color: var(--accent-border);
+}
+
+@media (max-width: 560px) {
+  .configured-channel-panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+    padding: 14px;
+  }
+
+  .configured-channel-picker {
+    width: 100%;
+  }
+
+  .configured-channel-picker .configured-channel-menu {
+    max-height: var(--configured-channel-menu-max-height, 55vh);
+  }
+
+  .configured-channel-picker.opens-up .configured-channel-menu {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+
+  .configured-channel-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+
+  .configured-channel-row code {
+    grid-column: 1 / -1;
+  }
+}
+
 .ch-ident {
   display: flex;
   align-items: center;
@@ -751,6 +911,17 @@ details.breakdown summary {
   font-size: 0.68rem;
   color: var(--muted);
   font-family: var(--font-mono);
+}
+
+.channel-picker-caret {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+  transition: transform 0.15s ease;
+}
+
+.channel-picker.is-open .channel-picker-caret {
+  transform: rotate(180deg);
 }
 
 .channel-picker-menu {
@@ -2275,7 +2446,7 @@ details.breakdown summary {
 
 .pl-track-btns {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
   gap: 6px;
 }
 

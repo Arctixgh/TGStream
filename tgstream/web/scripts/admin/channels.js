@@ -356,6 +356,22 @@
             setQueueOpenState(previousQueue.dataset.cid, previousQueue.open);
           }
 
+          const clearQueueButton = `<button type="button" class="mini-copy" style="min-height: 0; height: 20px; padding: 0 7px; font-size: 0.7rem; line-height: 18px;" onclick="event.preventDefault(); event.stopPropagation(); clearPlayNextQueue(${ch.cid})">Clear</button>`;
+          const queueHtml = qList.length > 1 ? `
+            <details class="queue-details" data-cid="${ch.cid}" style="text-align: right; min-width: 0;">
+              <summary style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; min-height: 20px;">
+                <span class="kv-val" style="line-height: 20px;">Msg ${esc(qList[0])} (+${qList.length - 1}) ▾</span>
+                ${clearQueueButton}
+              </summary>
+              <div class="kv-val" style="margin-top: 4px; white-space: normal; word-break: break-word; opacity: 0.8;">
+                ${qList.map(id => `Msg ${esc(id)}`).join(", ")}
+              </div>
+            </details>` : qList.length === 1 ? `
+            <div style="display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 20px; min-width: 0;">
+              <span class="kv-val" style="line-height: 20px;">Msg ${esc(qList[0])}</span>
+              ${clearQueueButton}
+            </div>` : `<span class="kv-val" style="line-height: 20px;">—</span>`;
+
           kvLive.innerHTML = `
             <div class="kv"><span class="kv-key">Track</span><span class="kv-val">${esc(trackStr)} (Msg ${esc(curMsg)})</span></div>
             <div class="kv kv-stack"><span class="kv-key">File</span><span class="kv-val filename-value" data-full-filename="${esc(fileName)}" title="${esc(fileName)}">${esc(fileName)}</span></div>
@@ -367,21 +383,12 @@
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${esc(memStr)}</span></div>
             <div class="kv" style="min-height: 30px; align-items: flex-start;">
               <span class="kv-key" style="white-space: nowrap; line-height: 20px;">Play Next Queue</span>
-              ${qList.length ? `
-              <details class="queue-details" data-cid="${ch.cid}" style="text-align: right; min-width: 0;">
-                <summary style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; min-height: 20px;">
-                  <span class="kv-val" style="line-height: 20px;">Msg ${esc(qList[0])}${qList.length > 1 ? ` (+${qList.length - 1})` : ""} ▾</span>
-                  <button type="button" class="mini-copy" style="min-height: 0; height: 20px; padding: 0 7px; font-size: 0.7rem; line-height: 18px;" onclick="event.preventDefault(); event.stopPropagation(); clearPlayNextQueue(${ch.cid})">Clear</button>
-                </summary>
-                <div class="kv-val" style="margin-top: 4px; white-space: normal; word-break: break-word; opacity: 0.8;">
-                  ${qList.map(id => `Msg ${esc(id)}`).join(", ")}
-                </div>
-              </details>` : `<span class="kv-val" style="line-height: 20px;">—</span>`}
+              ${queueHtml}
             </div>
           `;
 
           // Persist Play Next Queue dropdown open state per channel
-          if (qList.length) {
+          if (qList.length > 1) {
             const pqEl = kvLive.querySelector('.queue-details');
             if (pqEl && pqEl.dataset.cid !== undefined) {
               const queueCid = pqEl.dataset.cid;
@@ -582,6 +589,110 @@
       fitChannelFilenames();
       updateSeekCooldownUI();
       filterChannelsGrid();
+    }
+
+    function setConfiguredChannelPickerOpen(open) {
+      const picker = document.getElementById("configured-channel-picker");
+      const trigger = document.getElementById("configured-channel-trigger");
+      const menu = document.getElementById("configured-channel-menu");
+      if (!picker || !trigger || !menu) return;
+      picker.classList.toggle("is-open", open);
+      picker.classList.remove("opens-up");
+      if (open && window.innerWidth <= 560) {
+        const triggerRect = trigger.getBoundingClientRect();
+        const navTop = document.querySelector(".nav-strip")?.getBoundingClientRect().top ?? window.innerHeight;
+        const availableBelow = Math.max(0, navTop - triggerRect.bottom - 12);
+        const availableAbove = Math.max(0, triggerRect.top - 12);
+        const desiredHeight = Math.min(window.innerHeight * 0.55, 420);
+        const opensUp = availableBelow < desiredHeight && availableAbove > availableBelow;
+        const availableHeight = opensUp ? availableAbove : availableBelow;
+        picker.classList.toggle("opens-up", opensUp);
+        menu.style.setProperty(
+          "--configured-channel-menu-max-height",
+          `${Math.max(120, Math.min(desiredHeight, availableHeight))}px`
+        );
+      } else {
+        menu.style.removeProperty("--configured-channel-menu-max-height");
+      }
+      trigger.setAttribute("aria-expanded", String(open));
+      menu.hidden = !open;
+    }
+
+    function toggleConfiguredChannelPicker() {
+      const menu = document.getElementById("configured-channel-menu");
+      setConfiguredChannelPickerOpen(Boolean(menu && menu.hidden));
+    }
+
+    function handleConfiguredChannelPickerKeydown(event) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setConfiguredChannelPickerOpen(false);
+      document.getElementById("configured-channel-trigger")?.focus();
+    }
+
+    document.addEventListener("click", event => {
+      const picker = document.getElementById("configured-channel-picker");
+      if (picker && !picker.contains(event.target)) setConfiguredChannelPickerOpen(false);
+    });
+
+    function filterConfiguredChannels() {
+      const input = document.getElementById("configured-channel-filter");
+      const list = document.getElementById("configured-channel-list");
+      if (!input || !list) return;
+      const query = input.value.trim().toLowerCase();
+      for (const row of list.querySelectorAll(".configured-channel-row")) {
+        row.hidden = Boolean(query && !(row.dataset.searchText || "").includes(query));
+      }
+    }
+
+    function renderConfiguredChannels(overview) {
+      const list = document.getElementById("configured-channel-list");
+      const count = document.getElementById("configured-channel-count");
+      if (!list || !count) return;
+
+      const configured = Array.isArray(overview.configured_channels)
+        ? [...new Set(overview.configured_channels.map(Number).filter(Number.isSafeInteger))]
+        : [];
+      const registered = new Set((overview.channels || []).map(ch => Number(ch.cid)));
+      count.textContent = `${registered.size} in player · ${configured.length} available`;
+
+      if (!configured.length) {
+        list.innerHTML = '<div class="configured-channel-empty ch-sub">No channel IDs found in .env CHANNELSLIST.</div>';
+        return;
+      }
+
+      list.innerHTML = configured.map(cid => {
+        const isRegistered = registered.has(cid);
+        return `
+          <div class="configured-channel-row" data-search-text="${esc(cid)}">
+            <code>${esc(cid)}</code>
+            <span class="badge ${isRegistered ? "in-player" : "idle"}">${isRegistered ? "In player" : "Available"}</span>
+            <button type="button" class="btn-sm ${isRegistered ? "btn-danger" : "btn-success"}" aria-label="${isRegistered ? "Remove" : "Add and start"} channel ${esc(cid)} ${isRegistered ? "from" : "to"} player" onclick="toggleConfiguredChannel(${cid}, ${isRegistered}, this)">
+              ${isRegistered ? "Remove" : "Add &amp; Start"}
+            </button>
+          </div>
+        `;
+      }).join("");
+      filterConfiguredChannels();
+    }
+
+    async function toggleConfiguredChannel(cid, isRegistered, btn) {
+      if (isRegistered && !confirm(`Remove channel ${cid} from the player? This stops its stream.`)) return;
+      try {
+        await withBtnLoading(btn, async () => {
+          const res = isRegistered
+            ? await api(`/api/v1/admin/channel/${cid}`, { method: "DELETE" })
+            : await api("/api/v1/admin/channels/add", {
+                method: "POST",
+                body: JSON.stringify({ cid, start_now: true })
+              });
+          overviewData = res.overview;
+          renderOverview();
+          showToast(isRegistered ? `🗑 Removed channel ${cid} from player` : `✅ Added and started channel ${cid}`);
+        });
+      } catch (e) {
+        showToast("❌ " + e.message);
+      }
     }
 
     function filterChannelsGrid() {

@@ -28,5 +28,32 @@
       </div>
     </div>
   </div>
+  <section class="configured-channel-panel" aria-labelledby="configured-channel-title">
+    <div class="configured-channel-intro">
+      <div class="eyebrow">PLAYER CONFIGURATION</div>
+      <div class="ch-title" id="configured-channel-title">Choose Player Channels</div>
+      <div class="ch-sub">Select from CHANNELSLIST. Your selection is saved for startup.</div>
+    </div>
+    <div class="channel-picker configured-channel-picker" id="configured-channel-picker">
+      <button type="button" class="channel-picker-trigger" id="configured-channel-trigger"
+        aria-haspopup="true" aria-controls="configured-channel-menu" aria-expanded="false"
+        onclick="toggleConfiguredChannelPicker()" onkeydown="handleConfiguredChannelPickerKeydown(event)">
+        <span class="channel-picker-avatar" aria-hidden="true">📺</span>
+        <span class="channel-picker-text">
+          <span class="channel-picker-name">Manage Player Channels</span>
+          <span class="channel-picker-id" id="configured-channel-count">0 in player</span>
+        </span>
+        <span class="channel-picker-caret" aria-hidden="true">▾</span>
+      </button>
+      <div id="configured-channel-menu" class="channel-picker-menu configured-channel-menu"
+        role="group" aria-label="Available channels" hidden>
+        <label class="configured-channel-search">
+          <span aria-hidden="true">🔎</span>
+          <input id="configured-channel-filter" type="search" aria-label="Filter available channels" placeholder="Filter channel IDs..." oninput="filterConfiguredChannels()" />
+        </label>
+        <div id="configured-channel-list" class="configured-channel-list"></div>
+      </div>
+    </div>
+  </section>
   <div id="channels-grid" class="grid"></div>
 </section>

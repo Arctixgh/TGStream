@@ -266,6 +266,7 @@
       if (railLoad) railLoad.textContent = String(sys.total_load ?? 0);
 
       renderChannels(chList);
+      renderConfiguredChannels(overviewData);
       renderPlaylistSelector(chList);
       renderWorkers(overviewData.workers || []);
       if (typeof renderWorkerMetrics === "function") {

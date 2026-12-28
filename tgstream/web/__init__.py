@@ -1,4 +1,3 @@
-from functools import lru_cache
 from pathlib import Path
 import re
 
@@ -37,9 +36,8 @@ def _resolve_includes(content: str, seen: frozenset[str] = frozenset()) -> str:
     return _INCLUDE_RE.sub(_replace, content)
 
 
-@lru_cache(maxsize=16)
 def load_template(name: str) -> str:
-    """Read, compose partials, and cache an HTML template file from tgstream/web/."""
+    """Read and compose an HTML template file from tgstream/web/."""
     path = WEB_DIR / name
     return _resolve_includes(path.read_text(encoding="utf-8"))
 

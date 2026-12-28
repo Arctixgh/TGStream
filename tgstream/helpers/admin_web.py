@@ -376,6 +376,7 @@ def _build_overview() -> dict:
             "owner_id": Telegram.OWNER_ID,
         },
         "channels": channels,
+        "configured_channels": list(dict.fromkeys(int(cid) for cid in Telegram.CHANNELSLIST)),
         "workers": workers,
         "metrics_history": metrics_history,
     }
@@ -1174,6 +1175,20 @@ async def admin_channel_queue_next(cid: int, payload: QueueNextPayload, _: str =
     if not ok:
         raise HTTPException(status_code=404, detail=f"Message ID {payload.msg_id} not found in playlist")
     return JSONResponse({"ok": True, "cid": cid, "msg_id": payload.msg_id, "overview": _build_overview()})
+
+
+@admin_router.delete("/channel/{cid}/queue-next/{msg_id}")
+async def admin_channel_unqueue_next(cid: int, msg_id: int, _: str = Depends(require_admin)):
+    controller = _ctrl()
+    _get_pm(cid)
+    removed = controller.unqueue_next(cid, msg_id)
+    return JSONResponse({
+        "ok": True,
+        "cid": cid,
+        "msg_id": msg_id,
+        "removed": removed,
+        "overview": _build_overview(),
+    })
 
 
 @admin_router.delete("/channel/{cid}/queue-next")

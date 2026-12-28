@@ -889,6 +889,12 @@ class TestInteractiveJumpPicker(unittest.TestCase):
         cid = -100999
         fake_ctrl, playlist = self._make_fake_ctrl(cid=cid, total=1000, current_idx=0)
         fake_pm = fake_ctrl.playlist_managers[cid]
+        fake_pm.play_next_queue = [playlist[1]]
+        fake_pm.unqueue_next = lambda msg_id: (
+            fake_pm.play_next_queue.remove(msg_id) is None
+            if msg_id in fake_pm.play_next_queue
+            else False
+        )
         fake_pm.running = False
         fake_pm._paused = False
         orig_pms = controller.playlist_managers
@@ -944,6 +950,8 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 self.assertEqual(d1["total"], 1000)
                 self.assertEqual(d1["full_total"], 1000)
                 self.assertEqual(len(d1["items"]), 48)
+                self.assertFalse(d1["items"][0]["is_queued"])
+                self.assertTrue(d1["items"][1]["is_queued"])
                 self.assertGreater(len(d1["ranges"]), 5)
                 self.assertEqual(d1["ranges"][0]["offset"], 0)
                 self.assertEqual(d1["ranges"][1]["offset"] % 48, 0)
@@ -953,6 +961,20 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 self.assertEqual(d2["total"], 1)
                 self.assertEqual(d2["items"][0]["index"], 500)
                 self.assertEqual(d2["items"][0]["msg_id"], playlist[499])
+
+            unqueue_req = urllib.request.Request(
+                f"{base}/api/admin/channel/{cid}/queue-next/{playlist[1]}",
+                method="DELETE",
+            )
+            with patch("tgstream.helpers.admin_web._build_overview", return_value={}):
+                with opener.open(unqueue_req) as r:
+                    unqueued = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(unqueued["removed"])
+
+            with opener.open(f"{base}/api/admin/channel/{cid}/playlist/items?offset=0&limit=48") as r:
+                after_unqueue = json.loads(r.read().decode("utf-8"))
+                self.assertFalse(after_unqueue["items"][1]["is_queued"])
+
         finally:
             srv.should_exit = True
             t.join(timeout=5)

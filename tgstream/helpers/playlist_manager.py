@@ -249,6 +249,18 @@ class PlaylistManager:
                 self.save()
         return True
 
+    def unqueue_next(self, message_id: int, save_now: bool = True) -> bool:
+        try:
+            mid = int(message_id)
+        except (TypeError, ValueError):
+            return False
+        if mid not in self.play_next_queue:
+            return False
+        self.play_next_queue = [queued_id for queued_id in self.play_next_queue if queued_id != mid]
+        if save_now:
+            self.save()
+        return True
+
     def clear_play_next_queue(self, save_now: bool = True) -> int:
         cnt = len(self.play_next_queue)
         if cnt:

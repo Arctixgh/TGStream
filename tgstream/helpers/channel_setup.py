@@ -808,7 +808,7 @@ def _build_saved_messages_notice(
 ) -> Tuple[str, str]:
     """Return (html_message_for_saved_messages, plain_env_snippet)."""
     env_lines = [f"{var}={tok}" for var, tok in new_env_pairs]
-    channels_hint = f"# Add {chat_id} to CHANNELS if not already present"
+    channels_hint = f"# Add {chat_id} to CHANNELSLIST if not already present"
     plain_snippet = "\n".join(env_lines)
 
     parts = [
@@ -819,7 +819,7 @@ def _build_saved_messages_notice(
     if env_lines:
         parts.append("\n<b>🔑 Add these new worker token(s) to your <code>.env</code> file:</b>")
         parts.append(f"<pre>{html_lib.escape(plain_snippet)}</pre>")
-    parts.append(f"\n<b>📺 Channel ID for <code>.env</code> <code>CHANNELS</code>:</b>\n<code>{chat_id}</code>  <i>({html_lib.escape(channels_hint)})</i>")
+    parts.append(f"\n<b>📺 Channel ID for <code>.env</code> <code>CHANNELSLIST</code>:</b>\n<code>{chat_id}</code>  <i>({html_lib.escape(channels_hint)})</i>")
     return "\n".join(parts), plain_snippet
 
 

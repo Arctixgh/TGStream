@@ -162,7 +162,7 @@ def _list_text():
     if not controller.playlist_managers:
         return MESSAGE(
             H(f"❌ {UI_TITLES['no_channels_configured']}", size=2),
-            P(CONCAT("Add entries to ", CODE("CHANNELS"), " in ", CODE(".env"), " first.")),
+            P(CONCAT("Add entries to ", CODE("CHANNELSLIST"), " in ", CODE(".env"), " first.")),
         )
 
     rows = [ROW(CELL(B(UI_LABELS["channel"]), header=True), CELL(B(UI_LABELS["state"]), header=True), CELL(B(UI_LABELS["videos"]), header=True))]

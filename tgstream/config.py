@@ -5,6 +5,22 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _parse_channel_ids(value: str) -> list[int]:
+    channel_ids = []
+    for raw_id in value.split(","):
+        channel_id = raw_id.strip()
+        digits = channel_id[1:] if channel_id.startswith("-") else channel_id
+        if digits.isdigit():
+            channel_ids.append(int(channel_id))
+    return channel_ids
+
+
+def _parse_channel_lists(channel_list: str, channels: str) -> tuple[list[int], list[int]]:
+    startup_channels = _parse_channel_ids(channels)
+    available_channels = _parse_channel_ids(channel_list) or startup_channels
+    return available_channels, startup_channels
+
+
 class Telegram:
     API_ID = int(os.getenv("API_ID", 0))
     API_HASH = os.getenv("API_HASH", "")
@@ -76,11 +92,10 @@ class Telegram:
         if x.strip().isdigit()
     ]
 
-    CHANNELS = [
-        int(x)
-        for x in os.getenv("CHANNELS", "").split(",")
-        if x.strip().lstrip("-").isdigit()
-    ]
+    CHANNELSLIST, CHANNELS = _parse_channel_lists(
+        os.getenv("CHANNELSLIST", ""),
+        os.getenv("CHANNELS", ""),
+    )
 
 
 
