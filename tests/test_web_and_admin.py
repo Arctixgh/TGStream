@@ -111,28 +111,36 @@ class TestWebAndAdmin(unittest.TestCase):
 
     def test_admin_console_empty_channel_states(self):
         html = admin_web._render_html("admin_console.html")
+        core_js = (web_server.WEB_DIR / "scripts" / "admin" / "core.js").read_text(encoding="utf-8")
+        channels_js = (web_server.WEB_DIR / "scripts" / "admin" / "channels.js").read_text(encoding="utf-8")
+        playlists_js = (web_server.WEB_DIR / "scripts" / "admin" / "playlists.js").read_text(encoding="utf-8")
+        admin_css = (web_server.WEB_DIR / "styles" / "admin.css").read_text(encoding="utf-8")
 
         self.assertIn('id="channel-bulk-actions" class="channel-bulk-actions" hidden', html)
         self.assertIn('id="pl-no-channels" class="card pl-no-channels"', html)
         self.assertIn("No channels configured yet", html)
         self.assertIn('id="pl-shell" class="pl-shell" hidden', html)
-        self.assertIn("bulkActions.hidden = chList.length === 0", html)
-        self.assertIn('document.getElementById("pl-no-channels").hidden = hasChannels', html)
-        self.assertIn('<span class="kv-key">Size</span>', html)
-        self.assertIn('<span class="kv-key">Speed</span>', html)
-        self.assertIn(".jump-row {", html)
-        self.assertIn("margin-top: auto;", html)
-        self.assertIn("align-items: start;", html)
-        self.assertIn("height: fit-content;", html)
-        self.assertIn("white-space: normal;", html)
-        self.assertIn("overflow-wrap: anywhere;", html)
-        self.assertIn("kv-ends", html)
-        self.assertIn("kv-access", html)
-        self.assertIn("white-space: nowrap;", html)
+        self.assertIn("bulkActions.hidden = chList.length === 0", core_js)
+        self.assertIn('document.getElementById("pl-no-channels").hidden = hasChannels', playlists_js)
+        self.assertIn('<span class="kv-key">Size</span>', channels_js)
+        self.assertIn('<span class="kv-key">Speed</span>', channels_js)
+        self.assertIn(".jump-row {", admin_css)
+        self.assertIn("margin-top: auto;", admin_css)
+        self.assertIn("align-items: start;", admin_css)
+        self.assertIn("white-space: normal;", admin_css)
+        self.assertIn("overflow-wrap: anywhere;", admin_css)
+        self.assertIn("kv-ends", channels_js)
+        self.assertIn("kv-access", channels_js)
+        self.assertIn("white-space: nowrap;", admin_css)
 
     def test_admin_console_configured_channels_section(self):
         html = admin_web._render_html("admin_console.html")
 
+        channels_script = html.index("/assets/scripts/admin/channels.js")
+        picker_script = html.index("/assets/scripts/admin/channel_picker.js")
+        playlists_script = html.index("/assets/scripts/admin/playlists.js")
+        self.assertLess(channels_script, picker_script)
+        self.assertLess(picker_script, playlists_script)
         self.assertIn('class="channel-picker-trigger" id="configured-channel-trigger"', html)
         self.assertIn('aria-expanded="false"', html)
         self.assertIn('id="configured-channel-menu" class="channel-picker-menu configured-channel-menu"', html)
@@ -264,33 +272,42 @@ class TestWebAndAdmin(unittest.TestCase):
 
     def test_admin_console_playlist_channel_picker(self):
         html = admin_web._render_html("admin_console.html")
+        playlists_js = (web_server.WEB_DIR / "scripts" / "admin" / "playlists.js").read_text(encoding="utf-8")
 
         self.assertIn('id="pl-channel-picker"', html)
         self.assertIn('aria-haspopup="listbox"', html)
         self.assertIn('id="pl-channel-menu" role="listbox"', html)
         self.assertIn('id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)" hidden', html)
-        self.assertIn('role="option"', html)
-        self.assertIn("syncChannelAvatar(optionAvatar", html)
-        self.assertIn("handlePlaylistPickerMenuKeydown", html)
-        self.assertIn("selectPlaylistChannel(this.dataset.channelId)", html)
+        self.assertIn('role="option"', playlists_js)
+        self.assertIn("syncChannelAvatar(optionAvatar", playlists_js)
+        self.assertIn("handlePlaylistPickerMenuKeydown", playlists_js)
+        self.assertIn("selectPlaylistChannel(this.dataset.channelId)", playlists_js)
 
     def test_admin_console_track_queue_collapsed_by_default(self):
-        html = admin_web._render_html("admin_console.html")
+        from tgstream.web import load_template
+
+        html = load_template("partials/admin/admin_tab_playlists.html")
+        playlists_js = (web_server.WEB_DIR / "scripts" / "admin" / "playlists.js").read_text(encoding="utf-8")
 
         self.assertIn('<details class="card pl-track-queue">', html)
         self.assertIn('<summary class="pl-track-header">', html)
         self.assertNotIn('<details class="card pl-track-queue" open', html)
-        self.assertIn("Tap to reveal tracks", html)
+        self.assertIn("Browse tracks", html)
+        self.assertIn("playlistQueue.open = false", playlists_js)
         self.assertIn('aria-controls="pl-ranges-panel"', html)
         self.assertIn('aria-expanded="false"', html)
         self.assertIn('class="pl-page-current" id="pl-page-current"', html)
 
     def test_admin_login_theme_button_alignment(self):
         html = admin_web._render_html("admin_login.html")
+        login_css = (web_server.WEB_DIR / "styles" / "login.css").read_text(encoding="utf-8")
 
-        self.assertIn("display: flex; align-items: center; justify-content: space-between;", html)
-        self.assertIn(".theme-btn { flex: 0 0 38px; width: 38px; height: 38px;", html)
-        self.assertIn('class="theme-btn" id="theme-btn"', html)
+        self.assertRegex(
+            login_css,
+            r"\.gate-topbar-inner\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;",
+        )
+        self.assertIn(".gate-top-actions", login_css)
+        self.assertIn('id="theme-btn"', html)
 
     def test_owner_links_show_first_name_and_target_username(self):
         class _Owner:
@@ -318,11 +335,12 @@ class TestWebAndAdmin(unittest.TestCase):
             self.assertEqual(url, "https://t.me/owner_handle")
 
             login_html = admin_web._render_html("admin_login.html")
-            self.assertIn("Admin (Alice)", login_html)
+            self.assertIn("Alice</a>", login_html)
             self.assertIn('href="https://t.me/owner_handle"', login_html)
             self.assertNotIn("Admin ID (123456)", login_html)
             console_html = admin_web._render_html("admin_console.html")
-            self.assertIn("Admin (Alice)", console_html)
+            self.assertIn('aria-label="Open owner profile: Alice"', console_html)
+            self.assertIn('<span class="owner-console-label">Alice</span>', console_html)
             self.assertIn('href="https://t.me/owner_handle"', console_html)
 
     def test_owner_link_falls_back_to_id_when_username_is_missing(self):
@@ -349,9 +367,14 @@ class TestWebAndAdmin(unittest.TestCase):
 
     def test_admin_console_parses_comma_separated_channel_ids(self):
         html = admin_web._render_html("admin_console.html")
-        self.assertIn('placeholder="Channel IDs, comma-separated"', html)
-        parser = re.search(r"function parseChannelIds\(value\) \{[\s\S]*?\n    \}", html)
-        add_handler = re.search(r"async function addChannel\(e\) \{[\s\S]*?\n    \}", html)
+        from tgstream.web import load_template
+
+        channel_markup = load_template("partials/admin/admin_tab_channels.html")
+        channel_js = (web_server.WEB_DIR / "scripts" / "admin" / "channels.js").read_text(encoding="utf-8")
+        self.assertIn('placeholder="Channel IDs (comma-separated)"', channel_markup)
+        self.assertIn('aria-label="Channel IDs, comma-separated"', channel_markup)
+        parser = re.search(r"function parseChannelIds\(value\) \{[\s\S]*?\n    \}", channel_js)
+        add_handler = re.search(r"async function addChannel\(e\) \{[\s\S]*?\n    \}", channel_js)
         self.assertIsNotNone(parser)
         self.assertIsNotNone(add_handler)
 
@@ -370,7 +393,14 @@ let toast = "";
 let toastDuration = 0;
 const requested = [];
 const input = { value: "-1001, -1002, -1001, -1003", disabled: false };
-const submitButton = { textContent: "➕ Add & Start", disabled: false };
+let buttonMarkup = '<i class="fa-solid fa-plus" aria-hidden="true"></i> Add & Start';
+const submitButton = {
+  disabled: false,
+  get innerHTML() { return buttonMarkup; },
+  set innerHTML(value) { buttonMarkup = value; },
+  set textContent(value) { buttonMarkup = value; },
+  get textContent() { return buttonMarkup.replace(/<[^>]*>/g, ""); }
+};
 const form = { querySelector: () => submitButton };
 const document = { getElementById: () => input };
 async function api(_url, options) {
@@ -395,7 +425,7 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
   assert.strictEqual(input.value, "-1002");
   assert.strictEqual(input.disabled, false);
   assert.strictEqual(submitButton.disabled, false);
-  assert.strictEqual(submitButton.textContent, "➕ Add & Start");
+  assert.strictEqual(submitButton.innerHTML, '<i class="fa-solid fa-plus" aria-hidden="true"></i> Add & Start');
   assert.strictEqual(rendered, 1);
   assert.deepStrictEqual(overviewData.requested, requested);
   assert.match(toast, /2 added; 1 failed/);
@@ -419,9 +449,10 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
             "/",
             "/hls",
             "/admin",
-            "/assets/theme.css",
-            "/assets/studio.css",
-            "/assets/common.js",
+            "/assets/styles/theme.css",
+            "/assets/styles/studio.css",
+            "/assets/scripts/common.js",
+            "/assets/scripts/hls.js",
         ):
             with urllib.request.urlopen(self.base + url) as r:
                 self.assertEqual(r.status, 200)
@@ -433,7 +464,7 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                     self.assertIn("/assets/tgstream-icon.png", body)
                 if url == "/admin":
                     self.assertIn("/assets/tgstream-wordmark.png", body)
-                if url == "/assets/studio.css":
+                if url == "/assets/styles/studio.css":
                     self.assertIn("@media (max-width: 640px)", body)
                     self.assertRegex(
                         body,
@@ -463,9 +494,8 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                     self.assertIn("font-size: 16px", body)
                     self.assertIn("prefers-reduced-motion", body)
                 if url in ("/", "/hls"):
-                    self.assertIn("Live HLS Studio Player", body)
-                    self.assertIn("chLogoCache", body)
-                if url == "/assets/common.js":
+                    self.assertIn("Live Broadcast Hub", body)
+                if url == "/assets/scripts/common.js":
                     for k in (
                         "classic_dark", "tgstream_brand", "graphite_amber", "amoled_midnight", "obsidian_emerald",
                         "royal_violet", "slate_ocean", "tiffany_noir", "carbon_crimson",
@@ -484,6 +514,17 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                         self.assertIn(k, body)
                     self.assertIn('const DEFAULT_THEME = "tgstream_brand"', body)
                     self.assertIn("Filter ${Object.keys(THEMES).length} themes...", body)
+                if url == "/assets/scripts/hls.js":
+                    self.assertIn("chLogoCache", body)
+                if url.endswith(".js"):
+                    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+                        tf.write(body)
+                        path = tf.name
+                    try:
+                        result = subprocess.run([node, "--check", path], capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    finally:
+                        os.unlink(path)
                 if url in ("/", "/hls", "/admin"):
                     for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", body):
                         if not js.strip():
@@ -497,7 +538,7 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
                         finally:
                             os.unlink(path)
 
-        # Also validate authenticated Admin Console HTML & inline JS syntax
+        # Validate the authenticated console markup and its separately served assets.
         cj = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
         login_req = urllib.request.Request(
@@ -511,34 +552,65 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
         with opener.open(self.base + "/admin") as r:
             self.assertEqual(r.status, 200)
             console_html = r.read().decode("utf-8")
-            self.assertIn("Admin Console", console_html)
+            self.assertIn("Admin Studio", console_html)
             self.assertIn('id="workers-grid"', console_html)
             self.assertIn('id="worker-load-total"', console_html)
             self.assertIn('id="access-grid" aria-live="polite"', console_html)
-            self.assertIn('class="access-card"', console_html)
-            self.assertIn('class="access-member-status"', console_html)
-            self.assertIn("#tab-workers.active {", console_html)
-            self.assertIn(".stats-grid .stat-val {", console_html)
-            self.assertIn(".stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }", console_html)
-            self.assertIn("overflow-wrap: anywhere;", console_html)
             self.assertIn('class="stat-card mobile-only-stat"', console_html)
             self.assertIn('id="st-channels"', console_html)
-            self.assertIn('document.getElementById("st-channels").textContent =', console_html)
             self.assertNotIn('id="workers-body"', console_html)
             for image in ("main_bot.jpg", "helper_bot.jpg", "worker_bot.jpg"):
                 self.assertIn(f"/assets/{image}?v=", console_html)
             self.assertNotRegex(console_html, r"__[A-Z0-9_]+__")
-            for js in re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", console_html):
-                if not js.strip():
-                    continue
+            self.assertIn("/assets/styles/admin.css", console_html)
+
+            script_sources = {}
+            for src in re.findall(r'<script\s+src="([^"]+)"', console_html):
+                asset_path = src.split("?", 1)[0]
+                with opener.open(self.base + asset_path) as asset_response:
+                    self.assertEqual(asset_response.status, 200)
+                    script = asset_response.read().decode("utf-8")
+                script_sources[os.path.basename(asset_path)] = script
                 with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
-                    tf.write(js)
+                    tf.write(script)
                     path = tf.name
                 try:
-                    res = subprocess.run([node, "--check", path], capture_output=True, text=True)
-                    self.assertEqual(res.returncode, 0, res.stderr)
+                    result = subprocess.run([node, "--check", path], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
                 finally:
                     os.unlink(path)
+
+            self.assertLess(
+                console_html.index("/assets/scripts/admin/channels.js"),
+                console_html.index("/assets/scripts/admin/channel_picker.js"),
+            )
+            self.assertLess(
+                console_html.index("/assets/scripts/admin/channel_picker.js"),
+                console_html.index("/assets/scripts/admin/playlists.js"),
+            )
+            console_js = "\n".join(script_sources.values())
+            for symbol in (
+                "renderChannels",
+                "renderConfiguredChannels",
+                "syncChannelCover",
+                "syncChannelAvatar",
+                "pl-track-card",
+                "jumpToCurrentPlaylistPage",
+                "seekTo",
+                "seekDelta",
+                "previewJumpFrame",
+                "startSeekDrag",
+                "toggleSeekConfirm",
+                "SEEK_COOLDOWN_MS",
+            ):
+                self.assertIn(symbol, console_js)
+
+            with opener.open(self.base + "/assets/styles/admin.css") as asset_response:
+                self.assertEqual(asset_response.status, 200)
+                admin_css = asset_response.read().decode("utf-8")
+            self.assertIn(".panel-section.active", admin_css)
+            self.assertIn(".configured-channel-panel", admin_css)
+            self.assertIn(".pl-track-queue[open]", admin_css)
 
         for asset_name in (
             "tgstream-icon.png",
@@ -678,26 +750,38 @@ for (const action of ["stream", "playlist"]) {
 
         with opener.open(self.base + "/admin") as r:
             body = r.read().decode("utf-8")
-            self.assertIn("Admin Console", body)
+            self.assertIn("Admin Studio", body)
             self.assertIn("channels-grid", body)
-            self.assertIn("ch-breakdown", body)
-            self.assertIn("syncChannelCover", body)
-            self.assertIn("syncChannelAvatar", body)
             self.assertIn("pl-avatar", body)
             self.assertIn("pl-auto-btn", body)
             self.assertIn("pl-stats-grid", body)
-            self.assertIn("pl-track-card", body)
             self.assertIn("pl-ranges-panel", body)
-            self.assertIn("jumpToCurrentPlaylistPage", body)
-            self.assertIn("seekTo", body)
-            self.assertIn("seekDelta", body)
             self.assertIn("jm-seek-preview-btn", body)
-            self.assertIn("previewJumpFrame", body)
-            self.assertIn("startSeekDrag", body)
-            self.assertIn("toggleSeekConfirm", body)
-            self.assertIn("SEEK_COOLDOWN_MS", body)
-            self.assertIn("seek-thumb", body)
             self.assertIn("jm-start-at", body)
+            script_sources = []
+            for src in re.findall(r'<script\s+src="([^"]+)"', body):
+                asset_path = src.split("?", 1)[0]
+                with urllib.request.urlopen(self.base + asset_path) as asset_response:
+                    self.assertEqual(asset_response.status, 200)
+                    script_sources.append(asset_response.read().decode("utf-8"))
+            admin_js = "\n".join(script_sources)
+            for symbol in (
+                "ch-breakdown",
+                "syncChannelCover",
+                "syncChannelAvatar",
+                "pl-track-card",
+                "jumpToCurrentPlaylistPage",
+                "seekTo",
+                "seekDelta",
+                "previewJumpFrame",
+                "startSeekDrag",
+                "toggleSeekConfirm",
+                "SEEK_COOLDOWN_MS",
+                "seek-thumb",
+                "access-card",
+                "access-member-status",
+            ):
+                self.assertIn(symbol, admin_js)
 
         with opener.open(self.base + "/api/admin/overview") as r:
             ov = json.loads(r.read().decode("utf-8"))
