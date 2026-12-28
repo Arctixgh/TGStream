@@ -511,6 +511,20 @@ UI_BUTTONS = {
     "control_panel": "Control Panel",
 }
 
+PRISMPLAY_TEXT = {
+    "telegram_playlist_button": "▶ PrismPlay M3U",
+    "telegram_stream_button": "▶ PrismPlay {channel}",
+    "web_playlist_button": "▶ Open Playlist in PrismPlay",
+    "web_stream_button": "▶ PrismPlay",
+    "handoff_title": "Open in PrismPlay",
+    "handoff_opening": "Opening the {media_label} in PrismPlay. If it does not open automatically, tap below.",
+    "handoff_button": "▶ Open in PrismPlay",
+    "apk_button": "Get the PrismPlay APK",
+    "playlist_label": "playlist",
+    "stream_label": "stream",
+    "apk_url": "https://github.com/Arctixgh/Player-2/releases/latest",
+}
+
 UI_TOASTS = {
     "already_updated": "Already updated ✅",
     "refreshed": "Refreshed 🔄",

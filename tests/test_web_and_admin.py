@@ -17,6 +17,7 @@ from unittest.mock import patch
 import uvicorn
 
 from tgstream.config import Telegram
+from tgstream.content import PRISMPLAY_TEXT
 from tgstream.helpers import admin_web, web_server
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import _file_handler
@@ -425,6 +426,67 @@ function showToast(message, duration) { toast = message; toastDuration = duratio
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(self.base + "/assets/..%2Fconfig.py")
         self.assertIn(ctx.exception.code, (400, 404))
+
+    def test_prismplay_deep_link_encodes_media_url(self):
+        with urllib.request.urlopen(self.base + "/") as response:
+            page = response.read().decode("utf-8")
+        self.assertIn('onclick="openPrismPlaylist()"', page)
+        self.assertIn(PRISMPLAY_TEXT["web_playlist_button"], page)
+        self.assertIn('class="lan-row lan-row--url"', page)
+        self.assertIn('class="lan-row lan-row--playlist"', page)
+
+        js_path = os.path.join(web_server.WEB_DIR, "scripts", "hls.js")
+        with open(js_path, encoding="utf-8") as js_file:
+            source = js_file.read()
+        self.assertIn('prismPlayUrl("stream", lanUrl)', source)
+        match = re.search(r"function prismPlayUrl\(action, mediaUrl\) \{[\s\S]*?\n  \}", source)
+        self.assertIsNotNone(match)
+
+        node = shutil.which("node") or r"C:\Program Files\nodejs\node.EXE"
+        if not os.path.exists(node):
+            self.skipTest("node executable not available for JavaScript check")
+        script = (
+            match.group(0)
+            + r"""
+const assert = require("assert");
+const mediaUrl = "https://example.com/video.mp4?token=abc&quality=hd";
+for (const action of ["stream", "playlist"]) {
+  const deepLink = prismPlayUrl(action, mediaUrl);
+  assert.ok(deepLink.startsWith(`prismplay://${action}?`));
+  assert.strictEqual(new URLSearchParams(deepLink.split("?")[1]).get("url"), mediaUrl);
+}
+"""
+        )
+        result = subprocess.run([node, "-e", script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_prismplay_handoff_routes_use_https_and_embed_app_links(self):
+        routes = (
+            (
+                "/open/prismplay/playlist",
+                "prismplay://playlist?url=http%3A%2F%2F127.0.0.1%3A8895%2Fplaylist.m3u",
+            ),
+            (
+                "/open/prismplay/stream/-1001",
+                "prismplay://stream?url=http%3A%2F%2F127.0.0.1%3A8895%2Fhls%2F-1001%2Findex.m3u8",
+            ),
+        )
+        for path, app_link in routes:
+            with urllib.request.urlopen(self.base + path) as response:
+                body = response.read().decode("utf-8")
+                self.assertEqual(response.headers.get_content_type(), "text/html")
+            self.assertIn(f'href="{app_link}"', body)
+            self.assertIn(PRISMPLAY_TEXT["apk_button"], body)
+
+    def test_live_grid_row_spacing_and_channel_actions_layout(self):
+        with urllib.request.urlopen(self.base + "/assets/styles/hls.css") as response:
+            css = response.read().decode("utf-8")
+        self.assertRegex(css, r"\.grid\s*\{[^}]*gap:\s*14px;")
+        self.assertRegex(
+            css,
+            r"\.actions\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);\s*column-gap:\s*6px;\s*row-gap:\s*12px;",
+        )
+        self.assertRegex(css, r"\.actions-wide\s*\{\s*grid-column:\s*1\s*/\s*-1;")
 
     def test_auth_login_rate_limit_and_logout(self):
         cj = http.cookiejar.CookieJar()

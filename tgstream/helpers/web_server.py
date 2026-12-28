@@ -9,7 +9,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 from xml.sax.saxutils import escape as xml_escape
 
 import uvicorn
@@ -33,7 +33,8 @@ from tgstream.helpers.admin_web import (
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.tgstream_client import ClientManager
 from tgstream.logger import get_logger
-from tgstream.content import ERROR_MESSAGES, LOG_MESSAGES, ALERT_TITLES
+from tgstream.content import ERROR_MESSAGES, LOG_MESSAGES, ALERT_TITLES, PRISMPLAY_TEXT
+from tgstream.utils.prismplay import prismplay_link
 from tgstream.web import ASSETS_DIR, WEB_DIR, WEB_IMAGE_ASSETS, get_asset_version, load_template
 
 LOGGER = get_logger("tgstream.web")
@@ -432,6 +433,72 @@ async def m3u_playlist(request: Request):
     )
 
 
+def _prismplay_handoff_page(
+    action: Literal["stream", "playlist"],
+    media_url: str,
+    media_label: str,
+) -> HTMLResponse:
+    deep_link = html_lib.escape(prismplay_link(action, media_url), quote=True)
+    title = html_lib.escape(PRISMPLAY_TEXT["handoff_title"])
+    opening = html_lib.escape(PRISMPLAY_TEXT["handoff_opening"].format(media_label=media_label))
+    button_label = html_lib.escape(PRISMPLAY_TEXT["handoff_button"])
+    apk_button = html_lib.escape(PRISMPLAY_TEXT["apk_button"])
+    apk_url = html_lib.escape(PRISMPLAY_TEXT["apk_url"], quote=True)
+    page = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10141b">
+  <title>{title}</title>
+  <style>
+    body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; background: #10141b; color: #f3f4f6; font: 16px system-ui, sans-serif; }}
+    main {{ width: min(100%, 420px); padding: 28px; border: 1px solid #29313d; border-radius: 18px; background: #171d26; text-align: center; }}
+    a {{ display: inline-block; margin: 8px; color: #fff; }}
+    .open {{ padding: 12px 20px; border-radius: 10px; background: #087f8c; font-weight: 700; text-decoration: none; }}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>{title}</h1>
+    <p>{opening}</p>
+    <a class="open" id="prismplay-link" href="{deep_link}">{button_label}</a>
+    <p><a href="{apk_url}">{apk_button}</a></p>
+  </main>
+  <script>
+    window.setTimeout(() => window.location.assign(document.getElementById("prismplay-link").href), 150);
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(
+        page,
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
+
+
+@app.get("/open/prismplay/playlist", include_in_schema=False)
+async def open_prismplay_playlist(request: Request):
+    base = str(request.base_url).rstrip("/")
+    return _prismplay_handoff_page(
+        "playlist",
+        f"{base}/playlist.m3u",
+        PRISMPLAY_TEXT["playlist_label"],
+    )
+
+
+@app.get("/open/prismplay/stream/{cid}", include_in_schema=False)
+async def open_prismplay_stream(cid: int, request: Request):
+    base = str(request.base_url).rstrip("/")
+    return _prismplay_handoff_page(
+        "stream",
+        f"{base}/hls/{cid}/index.m3u8",
+        PRISMPLAY_TEXT["stream_label"],
+    )
+
+
 _EPG_EXT_RE = re.compile(r"\.(mp4|mkv|avi|mov|webm|ts|m4v)$", re.IGNORECASE)
 _EPG_DEFAULT_DURATION_SEC = 1800.0
 
@@ -600,6 +667,8 @@ async def hls_root():
         .replace("__APP_VERSION__", html_lib.escape(__version__))
         .replace("__ASSET_VER__", html_lib.escape(get_asset_version()))
         .replace("__ADMIN_TG_LINK__", admin_tg_link)
+        .replace("__PRISMPLAY_WEB_PLAYLIST_BUTTON__", html_lib.escape(PRISMPLAY_TEXT["web_playlist_button"]))
+        .replace("__PRISMPLAY_WEB_STREAM_BUTTON__", html_lib.escape(PRISMPLAY_TEXT["web_stream_button"]))
     )
     return HTMLResponse(page)
 

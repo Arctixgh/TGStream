@@ -6,6 +6,7 @@
   let activeFilter = "all";
   let activePlayerUrl = "";
   let activePlayerCid = null;
+  const prismPlayStreamButtonLabel = document.getElementById("prismplay-stream-button-label").textContent;
   let preferredAudioLang = "";
   let preferredAudioIndex = 0;
   const chLogoCache = new Map();
@@ -107,6 +108,16 @@
   function copyM3uPlaylist(btn) {
     const url = `${networkBase || window.location.origin}/playlist.m3u`;
     copyText(url, btn);
+  }
+
+  function prismPlayUrl(action, mediaUrl) {
+    const params = new URLSearchParams({ url: mediaUrl });
+    return `prismplay://${action}?${params.toString()}`;
+  }
+
+  function openPrismPlaylist() {
+    const url = `${networkBase || window.location.origin}/playlist.m3u`;
+    window.location.assign(prismPlayUrl("playlist", url));
   }
 
   function syncPlayUrlParam(cid) {
@@ -383,6 +394,7 @@
 
             <div class="actions">
               <button type="button" class="btn-primary actions-wide" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">${isWatching ? "📺 Watching Now" : "▶ Watch Live"}</button>
+              <a class="btn" href="${esc(prismPlayUrl("stream", lanUrl))}">${esc(prismPlayStreamButtonLabel)}</a>
               <button type="button" onclick="copyUrl('${cidAttr}', false, this)">📋 Copy URL</button>
               <a class="btn" href="${esc(ch.hls_url)}" target="_blank">📄 Open .m3u8</a>
             </div>
@@ -499,6 +511,7 @@
     copyUrl,
     copyActivePlayerUrl,
     copyM3uPlaylist,
+    openPrismPlaylist,
     changeAudioTrack,
     snapToLive,
     togglePiP,

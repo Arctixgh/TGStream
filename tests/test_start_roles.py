@@ -4,9 +4,11 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from tgstream.config import Telegram
+from tgstream.content import PRISMPLAY_TEXT
 from tgstream.handlers import start as start_mod
 from tgstream.handlers import status as status_mod
 from tgstream.helpers.tgstream_client import ClientManager
+from tgstream.utils.prismplay import prismplay_link
 
 
 def _flatten_rich_text(rich_msg) -> str:
@@ -58,6 +60,12 @@ class TestStartAndHelpRoles(unittest.TestCase):
         self.assertEqual(start_mod.get_user_role(9999), "guest")
         self.assertEqual(start_mod.get_user_role(None), "guest")
 
+    def test_prismplay_link_encodes_nested_url_query(self):
+        self.assertEqual(
+            prismplay_link("stream", "https://example.com/video.mp4?token=abc&t=120"),
+            "prismplay://stream?url=https%3A%2F%2Fexample.com%2Fvideo.mp4%3Ftoken%3Dabc%26t%3D120",
+        )
+
     def test_start_and_help_tailored_per_role(self):
         with patch.object(start_mod.web_server, "get_base_urls", return_value=("http://127.0.0.1:8080", "http://192.168.1.50:8080")):
             # Owner sees Admin Web UI + Admin Panel button
@@ -67,6 +75,10 @@ class TestStartAndHelpRoles(unittest.TestCase):
             _, owner_urls = _btn_texts_and_urls(owner_kb)
             self.assertIn("http://192.168.1.50:8080/admin", owner_txt)
             self.assertIn("http://192.168.1.50:8080/admin", owner_urls)
+            self.assertIn(
+                "http://192.168.1.50:8080/open/prismplay/playlist",
+                owner_urls,
+            )
 
             owner_help = _flatten_rich_text(start_mod._build_help_main_rich(role="owner"))
             self.assertIn("/addchannel", owner_help)
@@ -82,6 +94,10 @@ class TestStartAndHelpRoles(unittest.TestCase):
             self.assertFalse(any("/admin" in u for u in auth_urls))
             self.assertFalse(any("Admin Panel" in t for t in auth_btn_txt))
             self.assertIn("http://192.168.1.50:8080/", auth_urls)
+            self.assertIn(
+                "http://192.168.1.50:8080/open/prismplay/playlist",
+                auth_urls,
+            )
 
             auth_help = _flatten_rich_text(start_mod._build_help_main_rich(role="authorized"))
             self.assertIn("/control", auth_help)
@@ -100,6 +116,11 @@ class TestStartAndHelpRoles(unittest.TestCase):
                 self.assertNotIn("/admin", g_txt)
                 self.assertFalse(any("/admin" in u for u in g_urls))
                 self.assertFalse(any("Admin Panel" in t for t in g_btn_txt))
+                if fn_kb is start_mod._build_start_main_buttons:
+                    self.assertIn(
+                        "http://192.168.1.50:8080/open/prismplay/playlist",
+                        g_urls,
+                    )
 
             g_help = _flatten_rich_text(start_mod._build_help_main_rich(role="guest"))
             self.assertIn("/start", g_help)
@@ -168,9 +189,18 @@ class TestStartAndHelpRoles(unittest.TestCase):
                 await status_mod.streams_cmd.__wrapped__(None, SimpleNamespace(from_user=SimpleNamespace(id=1001)))
 
             auth_txt = _flatten_rich_text(replies[0][0])
-            _, auth_urls = _btn_texts_and_urls(replies[0][1])
+            auth_btn_text, auth_urls = _btn_texts_and_urls(replies[0][1])
             self.assertNotIn("/admin", auth_txt)
             self.assertFalse(any("/admin" in u for u in auth_urls))
+            self.assertIn(PRISMPLAY_TEXT["telegram_stream_button"].format(channel="Ch1"), auth_btn_text)
+            self.assertIn(
+                "http://192.168.1.50:8080/open/prismplay/stream/-1001",
+                auth_urls,
+            )
+            self.assertIn(
+                "http://192.168.1.50:8080/open/prismplay/playlist",
+                auth_urls,
+            )
 
             own_txt = _flatten_rich_text(replies[1][0])
             _, own_urls = _btn_texts_and_urls(replies[1][1])

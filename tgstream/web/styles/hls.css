@@ -176,18 +176,31 @@ body {
 }
 
 .lan-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: none;
   flex-direction: column;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   background:
-    radial-gradient(380px 180px at 100% 0%, var(--bg-glow-2), transparent 70%),
+    radial-gradient(380px 180px at 100% 0%, rgba(0, 187, 244, 0.16), transparent 70%),
+    linear-gradient(135deg, rgba(0, 187, 244, 0.08), transparent 58%),
     var(--surface-solid);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--cyan);
-  border-radius: 16px;
-  padding: 14px 16px;
+  border: 1px solid rgba(0, 187, 244, 0.28);
+  border-radius: 18px;
+  padding: 16px 18px;
   min-width: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 28px rgba(0, 0, 0, 0.12);
+}
+
+.lan-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--cyan), transparent);
+  pointer-events: none;
 }
 
 .lan-banner.active {
@@ -197,9 +210,11 @@ body {
 .lan-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(0, 187, 244, 0.16);
 }
 
 .lan-head a[href="/admin"] {
@@ -218,8 +233,18 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
+}
+
+.lan-row--url {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: rgba(8, 13, 20, 0.36);
 }
 
 .lan-input {
@@ -230,6 +255,25 @@ body {
   font-size: 0.78rem;
   padding: 8px 11px;
   border-radius: 9px;
+}
+
+.lan-row--url .lan-input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.lan-row--url .lan-input:focus {
+  outline: none;
+}
+
+.lan-row--playlist .btn-primary {
+  width: 100%;
+  min-height: 42px;
+  justify-content: center;
+  border-radius: 11px;
 }
 
 /* Workspace: Theater + Channel Deck (splits on desktop when watching) */
@@ -630,12 +674,20 @@ video {
 
 .actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 6px;
+  row-gap: 12px;
+}
+
+.actions > .btn,
+.actions > button:not(.actions-wide) {
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 0.72rem;
 }
 
 .actions-wide {
-  grid-column: span 2;
+  grid-column: 1 / -1;
   min-height: 42px;
   font-size: 0.85rem;
 }

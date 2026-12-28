@@ -27,9 +27,12 @@
         <div class="lan-head">
           <span class="lan-label">🌐 Same-Network LAN Share</span>
         </div>
-        <div class="lan-row">
+        <div class="lan-row lan-row--url">
           <input class="lan-input" id="lan-home-input" type="text" readonly onclick="TgUI.selectAllInput(this)" aria-label="Network Dashboard URL" />
           <button type="button" class="btn-primary btn-sm" id="lan-copy-btn" onclick="copyLanHome(this)">📋 Copy LAN Link</button>
+        </div>
+        <div class="lan-row lan-row--playlist">
+          <button type="button" class="btn-primary btn-sm" onclick="openPrismPlaylist()">__PRISMPLAY_WEB_PLAYLIST_BUTTON__</button>
         </div>
       </div>
     </section>
@@ -59,6 +62,7 @@
 
   <!-- @include partials/hls/hls_copy_modal.html -->
   <div id="toast" class="toast">Copied</div>
+  <span id="prismplay-stream-button-label" hidden>__PRISMPLAY_WEB_STREAM_BUTTON__</span>
 
   <script src="/assets/scripts/common.js?v=__ASSET_VER__"></script>
   <script src="/assets/scripts/hls.js?v=__ASSET_VER__"></script>

@@ -66,6 +66,7 @@ from tgstream.content import (
     UI_TOASTS,
     UI_STARTED_AND_SAVED,
     UI_STOPPED_AND_REMOVED,
+    PRISMPLAY_TEXT,
 )
 from tgstream.utils.button import Button
 from tgstream.utils.button_build import ButtonBuilder
@@ -1751,6 +1752,7 @@ async def streams_cmd(_, message: Message):
         CELL(B("Track"), header=True),
         CELL(B("HLS URLs"), header=True),
     )]
+    prismplay_streams: list[tuple[str, int]] = []
     for cid in channels:
         st = controller.status(cid)
         icon, label = state_icon(st["controller"], st["stream"])
@@ -1761,6 +1763,7 @@ async def streams_cmd(_, message: Message):
         if network_base:
             net_url = f"{network_base}/hls/{cid}/index.m3u8"
             url_cell = CELL(CONCAT("🌐 ", CODE(net_url), "\n🏠 ", CODE(local_url)))
+            prismplay_streams.append((ch_name, cid))
         else:
             url_cell = CELL(CODE(local_url))
         rows.append(ROW(
@@ -1790,6 +1793,12 @@ async def streams_cmd(_, message: Message):
     btn = ButtonBuilder()
     if network_base:
         btn.url_button("📡 Open Live UI", f"{network_base}/")
+        btn.url_button(PRISMPLAY_TEXT["telegram_playlist_button"], f"{network_base}/open/prismplay/playlist")
+        for channel_name, cid in prismplay_streams:
+            btn.url_button(
+                PRISMPLAY_TEXT["telegram_stream_button"].format(channel=fmt_name(channel_name, 18)),
+                f"{network_base}/open/prismplay/stream/{cid}",
+            )
         if is_owner:
             btn.url_button("🔐 Admin Panel", f"{network_base}/admin")
     if Telegram.OWNER_ID:
