@@ -42,6 +42,7 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+TGSTREAM_COMPLETE_DOCUMENTATION.md
 *_names.txt
 .restartmessage
 

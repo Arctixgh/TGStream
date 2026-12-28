@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from tgstream import StartTime, __author__, __title__, __version__
 from tgstream.config import Telegram
+from tgstream.handlers.status_formatters import fmt_next_schedule_start
 from tgstream.helpers import channel_setup
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.seek_preview import (
@@ -254,7 +255,9 @@ def _build_overview() -> dict:
         from datetime import datetime
         from tgstream import timezone as tz
         now_hm = datetime.now(tz).strftime("%H:%M")
-        in_scheduled_pause = controller._is_in_scheduled_pause(st.get("schedule"), now_hm)
+        sched = st.get("schedule") or {"enabled": False, "start_at": "", "pause_at": ""}
+        in_scheduled_pause = web_server._is_channel_scheduled_off(controller, cid, sched, now_hm)
+        next_start = fmt_next_schedule_start(sched, now_hm)
 
         stream_state = web_server._classify_stream_state(ctrl, stream, in_scheduled_pause)
 
@@ -270,6 +273,11 @@ def _build_overview() -> dict:
             and stream_mid is not None
             and str(stream_mid) != str(cur_msg_id_int)
         )
+        default_file_name = (
+            f"Scheduled off-hours (starts {next_start})"
+            if stream_state == "scheduled" and next_start
+            else ("Scheduled off-hours" if stream_state == "scheduled" else ("Sleeping..." if ctrl.get("paused_idle") else "Preparing..."))
+        )
 
         channels.append({
             "cid": cid,
@@ -280,13 +288,14 @@ def _build_overview() -> dict:
                 "paused": bool(ctrl.get("paused")),
                 "paused_idle": bool(ctrl.get("paused_idle")),
                 "in_scheduled_pause": in_scheduled_pause,
+                "next_start_at": next_start,
                 "client_index": controller.last_client.get(cid),
             },
             "stream": {
                 "running": bool(stream.get("running")),
                 "msg_id": cur_msg_id,
                 "thumb_url": f"/api/v1/admin/channel/{cid}/message/{cur_msg_id_int}/thumb" if cur_msg_id_int > 0 else "",
-                "file_name": f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or ("Sleeping..." if ctrl.get("paused_idle") else "Preparing...")),
+                "file_name": f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or default_file_name),
                 "progress": 0 if switching else stream.get("progress", 0),
                 "bytes_sent": 0 if switching else stream.get("bytes_sent", 0),
                 "file_size": 0 if switching else stream.get("file_size", 0),
@@ -435,15 +444,19 @@ async def admin_status(_: str = Depends(require_admin)):
 
 @admin_router.post("/streams/{action}")
 async def admin_all_streams(action: str, _: str = Depends(require_admin)):
+    from datetime import datetime
+    from tgstream import timezone as tz
+    from tgstream.helpers import web_server
+
     controller = _ctrl()
     skipped_scheduled = 0
+    now_hm = datetime.now(tz).strftime("%H:%M")
     if action == "start_all":
-        from datetime import datetime
-        from tgstream import timezone as tz
-        now_hm = datetime.now(tz).strftime("%H:%M")
         for cid, pm in list(controller.playlist_managers.items()):
             ctrl = controller.states.get(cid) or {}
-            if not ctrl.get("running") and controller._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm):
+            if not ctrl.get("running") and web_server._is_channel_scheduled_off(
+                controller, cid, getattr(pm, "schedule", None), now_hm
+            ):
                 skipped_scheduled += 1
         await controller.start()
     elif action == "stop_all":
@@ -451,23 +464,23 @@ async def admin_all_streams(action: str, _: str = Depends(require_admin)):
     elif action == "pause_all":
         for cid in list(controller.playlist_managers):
             ctrl = controller.states.get(cid) or {}
-            if ctrl.get("running") and not ctrl.get("paused"):
+            if ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"):
                 controller.pause(cid)
     elif action == "resume_all":
-        from datetime import datetime
-        from tgstream import timezone as tz
-        now_hm = datetime.now(tz).strftime("%H:%M")
         for cid, pm in list(controller.playlist_managers.items()):
             ctrl = controller.states.get(cid) or {}
             sched = getattr(pm, "schedule", None)
             if ctrl.get("running") and (ctrl.get("paused") or ctrl.get("paused_idle")):
-                if ctrl.get("paused") and controller._is_in_scheduled_pause(sched, now_hm):
+                if web_server._is_channel_scheduled_off(controller, cid, sched, now_hm):
+                    skipped_scheduled += 1
                     continue
                 controller.resume(cid)
     elif action == "restart_all":
-        for cid in list(controller.playlist_managers):
+        for cid, pm in list(controller.playlist_managers.items()):
             ctrl = controller.states.get(cid) or {}
-            if ctrl.get("running") and not ctrl.get("paused"):
+            sched = getattr(pm, "schedule", None)
+            is_sched_off = web_server._is_channel_scheduled_off(controller, cid, sched, now_hm)
+            if ctrl.get("running") and not ctrl.get("paused") and not (ctrl.get("paused_idle") and is_sched_off):
                 await controller.restart(cid)
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported action: {action}")
@@ -522,11 +535,27 @@ async def admin_remove_channel(cid: int, _: str = Depends(require_admin)):
 @admin_router.post("/channel/{cid}/stream/{action}")
 async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_admin)):
     controller = _ctrl()
-    _get_pm(cid)
+    pm = _get_pm(cid)
     action_message = None
     try:
+        def _in_sched_off() -> bool:
+            from datetime import datetime
+            from tgstream import timezone as tz
+            from tgstream.helpers import web_server
+            now_hm = datetime.now(tz).strftime("%H:%M")
+            return web_server._is_channel_scheduled_off(
+                controller, cid, getattr(pm, "schedule", None), now_hm
+            )
+
         if action == "start":
-            await controller.start(cid)
+            ctrl = (getattr(controller, "states", None) or {}).get(cid) or {}
+            if ctrl.get("running"):
+                action_message = UI_MESSAGES["stream_already_active"]
+            else:
+                was_sched = _in_sched_off()
+                await controller.start(cid)
+                if was_sched:
+                    action_message = UI_MESSAGES["started_schedule_override"]
         elif action == "stop":
             await controller.stop(cid)
         elif action == "pause":
@@ -539,7 +568,16 @@ async def admin_channel_stream(cid: int, action: str, _: str = Depends(require_a
                 controller.pause(cid)
                 action_message = UI_MESSAGES["playback_paused_schedule_unchanged"]
         elif action == "resume":
-            controller.resume(cid)
+            ctrl = (getattr(controller, "states", None) or {}).get(cid) or {}
+            if ctrl and not ctrl.get("running"):
+                action_message = UI_MESSAGES["not_running_use_start"]
+            elif ctrl and not ctrl.get("paused") and not ctrl.get("paused_idle"):
+                action_message = UI_MESSAGES["stream_already_active"]
+            else:
+                was_sched = _in_sched_off()
+                controller.resume(cid)
+                if was_sched:
+                    action_message = UI_MESSAGES["resumed_schedule_override"]
         elif action == "next":
             controller.next_video(cid)
         elif action == "prev":

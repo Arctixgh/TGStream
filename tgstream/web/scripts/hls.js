@@ -70,6 +70,27 @@
     box.classList.toggle("show", Boolean(msg));
   }
 
+  function getNextScheduleStart(sched) {
+    if (!sched || !sched.enabled) return "";
+    const slots = (Array.isArray(sched.slots) && sched.slots.length)
+      ? sched.slots
+      : [{ enabled: true, start_at: sched.start_at || "", pause_at: sched.pause_at || "" }];
+    const starts = [];
+    for (const s of slots) {
+      if (!s || s.enabled === false) continue;
+      const st = String(s.start_at || "").trim();
+      if (/^\d{2}:\d{2}$/.test(st)) starts.push(st);
+    }
+    if (!starts.length) return "";
+    starts.sort();
+    const nowD = new Date();
+    const nowHm = `${String(nowD.getHours()).padStart(2, "0")}:${String(nowD.getMinutes()).padStart(2, "0")}`;
+    for (const st of starts) {
+      if (st > nowHm) return st;
+    }
+    return starts[0];
+  }
+
   function updateActivePlayerEnds() {
     const el = document.getElementById("player-ends");
     const epgBox = document.getElementById("player-epg");
@@ -81,8 +102,9 @@
       if (epgBox) epgBox.hidden = true;
       return;
     }
+    const nextSchedStart = getNextScheduleStart(ch.schedule);
     const info = ch.state === "scheduled"
-      ? { full: ch.schedule?.start_at ? `Scheduled off-hours (starts ${ch.schedule.start_at})` : "Scheduled off-hours" }
+      ? { full: nextSchedStart ? `Scheduled off-hours (starts ${nextSchedStart})` : "Scheduled off-hours" }
       : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", ch.state === "sleeping" || Boolean(ch.paused_idle));
     el.innerHTML = info.full !== "—" ? `${TgUI.icon("flag-checkered")} ${esc(info.full)}` : "";
 
@@ -358,8 +380,9 @@
             : "";
         const isScheduled = ch.state === "scheduled";
         const isSleeping = !isScheduled && (ch.state === "sleeping" || Boolean(ch.paused_idle));
+        const nextSchedStart = getNextScheduleStart(ch.schedule);
         const endInfo = isScheduled
-          ? { full: ch.schedule?.start_at ? `Starts ${ch.schedule.start_at}` : "Scheduled", short: ch.schedule?.start_at || "Scheduled" }
+          ? { full: nextSchedStart ? `Starts ${nextSchedStart}` : "Scheduled", short: nextSchedStart || "Scheduled" }
           : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
         const badgeLabel = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state);
         const badgeIcon = isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";

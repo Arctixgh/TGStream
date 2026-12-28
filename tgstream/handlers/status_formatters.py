@@ -109,6 +109,31 @@ def fmt_schedule_countdown(sched: dict | None, now_dt: datetime | None = None) -
     return icon, compact, f"{best_action} at {best_hhmm} (in {compact})"
 
 
+def fmt_next_schedule_start(sched: dict | None, now_hm: str = "") -> str:
+    """Return the next enabled start HH:MM across schedule slots, or ''."""
+    if not sched or not sched.get("enabled"):
+        return ""
+    raw_slots = sched.get("slots")
+    slots = [s for s in raw_slots if isinstance(s, dict)] if isinstance(raw_slots, list) and raw_slots else []
+    if not slots and (sched.get("start_at") or sched.get("pause_at")):
+        slots = [{"enabled": True, "start_at": sched.get("start_at", ""), "pause_at": sched.get("pause_at", "")}]
+    starts: list[str] = []
+    for s in slots:
+        if s.get("enabled") is False:
+            continue
+        st = str(s.get("start_at") or "").strip()
+        if len(st) == 5 and st[2] == ":":
+            starts.append(st)
+    if not starts:
+        return ""
+    starts.sort()
+    if now_hm:
+        for st in starts:
+            if st > now_hm:
+                return st
+    return starts[0]
+
+
 def fmt_next_schedule(sched: dict | None, now_hm: str) -> str:
     if not sched or not sched.get("enabled"):
         return "—"
@@ -161,16 +186,18 @@ def fmt_schedule(sched: dict | None, in_sched_pause: bool = False, now_hm: str =
 
 def state_icon(ctrl: dict, stream: dict, in_sched_pause: bool = False) -> tuple[str, str]:
     """Return (icon, label) for the current stream state."""
-    if not ctrl["running"]:
+    if ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"):
+        if stream.get("running"):
+            return "▶️", "Live"
+        return "⏳", "Buffering"
+    if not ctrl.get("running"):
         if in_sched_pause:
             return "⏰", "Scheduled"
         return "⛔", "Idle"
-    if ctrl["paused"]:
+    if ctrl.get("paused"):
         if in_sched_pause:
             return "⏰", "Scheduled Pause"
         return "⏸", "Paused"
-    if ctrl.get("paused_idle"):
-        return "💤", "Sleeping"
-    if stream.get("running"):
-        return "▶️", "Live"
-    return "⏳", "Buffering"
+    if in_sched_pause:
+        return "⏰", "Scheduled"
+    return "💤", "Sleeping"

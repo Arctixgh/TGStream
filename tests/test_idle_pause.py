@@ -527,6 +527,102 @@ class TestIdlePause(unittest.TestCase):
         self.assertIn("Pause at 23:00", detail)
         self.assertEqual(fmt_schedule_countdown({"enabled": False}, now_dt), ("", "", ""))
 
+    def test_state_icon_precedence_and_next_start_helper(self):
+        from tgstream.handlers.status_formatters import fmt_next_schedule_start, state_icon
+
+        # Active stream overrides scheduled off-hours
+        self.assertEqual(
+            state_icon({"running": True, "paused": False, "paused_idle": False}, {"running": True}, in_sched_pause=True),
+            ("▶️", "Live"),
+        )
+        self.assertEqual(
+            state_icon({"running": True, "paused": False, "paused_idle": False}, {"running": False}, in_sched_pause=True),
+            ("⏳", "Buffering"),
+        )
+        # Scheduled off-hours overrides idle-sleeping
+        self.assertEqual(
+            state_icon({"running": True, "paused": False, "paused_idle": True}, {}, in_sched_pause=True),
+            ("⏰", "Scheduled"),
+        )
+        self.assertEqual(
+            state_icon({"running": True, "paused": False, "paused_idle": True}, {}, in_sched_pause=False),
+            ("💤", "Sleeping"),
+        )
+
+        multi_sched = {
+            "enabled": True,
+            "start_at": "07:00",
+            "pause_at": "10:00",
+            "slots": [
+                {"enabled": False, "start_at": "07:00", "pause_at": "10:00"},
+                {"enabled": True, "start_at": "14:00", "pause_at": "16:00"},
+                {"enabled": True, "start_at": "20:00", "pause_at": "23:00"},
+            ],
+        }
+        self.assertEqual(fmt_next_schedule_start(multi_sched, "15:00"), "20:00")
+        self.assertEqual(fmt_next_schedule_start(multi_sched, "21:00"), "14:00")
+        self.assertEqual(fmt_next_schedule_start({"enabled": False, "start_at": "09:00"}, "08:00"), "")
+
+    def test_channel_buttons_and_bulk_targets_respect_schedule_rules(self):
+        from tgstream.handlers import status as status_mod
+
+        cid_live = -100111
+        cid_sched_stop = -100222
+        cid_sched_pause = -100333
+        cid_sched_sleep = -100444
+        cid_idle = -100555
+
+        pms = {
+            cid_live: types.SimpleNamespace(schedule={"enabled": False}),
+            cid_sched_stop: types.SimpleNamespace(schedule={"enabled": True, "start_at": "18:00", "pause_at": "22:00"}),
+            cid_sched_pause: types.SimpleNamespace(schedule={"enabled": True, "start_at": "18:00", "pause_at": "22:00"}),
+            cid_sched_sleep: types.SimpleNamespace(schedule={"enabled": True, "start_at": "18:00", "pause_at": "22:00"}),
+            cid_idle: types.SimpleNamespace(schedule={"enabled": False}),
+        }
+        states = {
+            cid_live: {"running": True, "paused": False, "paused_idle": False},
+            cid_sched_stop: {"running": False, "paused": False, "paused_idle": False},
+            cid_sched_pause: {"running": True, "paused": True, "paused_idle": False},
+            cid_sched_sleep: {"running": True, "paused": False, "paused_idle": True},
+            cid_idle: {"running": False, "paused": False, "paused_idle": False},
+        }
+        fake_ctrl = types.SimpleNamespace(
+            playlist_managers=pms,
+            states=states,
+            _scheduled_skipped={cid_sched_stop},
+            _scheduled_paused={cid_sched_pause},
+            status=lambda c: {"controller": states[c], "playback_mode": "loop-all", "play_next_queue": []},
+        )
+
+        with (
+            patch.object(status_mod, "controller", fake_ctrl),
+            patch.object(StreamController, "_is_in_scheduled_pause", side_effect=lambda s, _hm: bool(s and s.get("enabled"))),
+        ):
+            bulk = status_mod._dashboard_bulk_targets()
+            self.assertEqual(bulk["start"], [cid_idle])
+            self.assertEqual(bulk["pause"], [cid_live])
+            self.assertEqual(bulk["resume"], [])
+            self.assertEqual(bulk["restart"], [cid_live])
+            self.assertEqual(set(bulk["stop"]), {cid_live, cid_sched_pause, cid_sched_sleep})
+
+            # Idle -> Start (not Pause, not Stop)
+            idle_btns = [b for row in status_mod.build_channel_buttons(cid_idle).inline_keyboard for b in row]
+            idle_cbs = [b.callback_data for b in idle_btns]
+            self.assertIn(f"remote_start:{cid_idle}", idle_cbs)
+            self.assertNotIn(f"remote_pause:{cid_idle}", idle_cbs)
+            self.assertNotIn(f"remote_confirm:stop:{cid_idle}", idle_cbs)
+
+            # Scheduled stopped -> Start Now
+            sched_stop_btns = [b for row in status_mod.build_channel_buttons(cid_sched_stop).inline_keyboard for b in row]
+            self.assertTrue(any(b.callback_data == f"remote_start:{cid_sched_stop}" and "Start Now" in b.text for b in sched_stop_btns))
+
+            # Scheduled paused -> Resume Now + Stop (not Pause)
+            sched_pause_btns = [b for row in status_mod.build_channel_buttons(cid_sched_pause).inline_keyboard for b in row]
+            sched_pause_cbs = [b.callback_data for b in sched_pause_btns]
+            self.assertTrue(any(b.callback_data == f"remote_resume:{cid_sched_pause}" and "Resume Now" in b.text for b in sched_pause_btns))
+            self.assertIn(f"remote_confirm:stop:{cid_sched_pause}", sched_pause_cbs)
+            self.assertNotIn(f"remote_pause:{cid_sched_pause}", sched_pause_cbs)
+
 
 if __name__ == "__main__":
     unittest.main()

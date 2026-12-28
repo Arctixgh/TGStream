@@ -179,9 +179,12 @@
       if (curKey !== wantKey) {
         grid.innerHTML = channels.map(ch => {
           const isOpen = chBreakdownOpen.get(String(ch.cid)) === true;
+          const isScheduled = ch.stream_state === "scheduled";
+          const isRunning = Boolean(ch.controller && ch.controller.running);
           const isPaused = Boolean(ch.controller && ch.controller.paused);
           const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
-          const cardState = (ch.controller && ch.controller.running && !isPaused && !isSleeping) ? "live" :
+          const cardState = isScheduled ? "scheduled" :
+                            (isRunning && !isPaused && !isSleeping) ? "live" :
                             isSleeping ? "sleeping" :
                             isPaused ? "paused" :
                             (ch.stream && ch.stream.running) ? "buffering" : "idle";
@@ -293,11 +296,17 @@
           ? `<option value="" disabled>— No live tracks probed yet —</option>`
           : "";
         const isScheduled = ch.stream_state === "scheduled";
-        const isPaused = !isScheduled && Boolean(ch.controller && ch.controller.paused);
-        const isSleeping = !isScheduled && Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
+        const isRunning = Boolean(ch.controller && ch.controller.running);
+        const isPaused = Boolean(ch.controller && ch.controller.paused);
+        const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
+        const nextSchedStart = (ch.controller && ch.controller.next_start_at) || getNextScheduleStart(sched);
         const endInfo = isScheduled
-          ? { full: sched.start_at ? `Scheduled off-hours (starts ${sched.start_at})` : "Scheduled off-hours" }
-          : fmtEndsText(ch.playback, isPaused, ch.controller.running, isSleeping);
+          ? {
+              full: isRunning && isPaused
+                ? (nextSchedStart ? `Scheduled pause (resumes ${nextSchedStart})` : "Scheduled pause (off-hours)")
+                : (nextSchedStart ? `Scheduled off-hours (starts ${nextSchedStart})` : "Scheduled off-hours")
+            }
+          : fmtEndsText(ch.playback, isPaused, isRunning, isSleeping);
         const trackStr = `${ch.player.current_index}/${ch.player.playlist_size}`;
         const curMsg = ch.stream.msg_id ?? "—";
         const durStr = fmtDurSec((ch.stream && ch.stream.duration) || (ch.playback && ch.playback.duration_sec));
@@ -315,15 +324,15 @@
         if (subEl) subEl.textContent = `${ch.cid} • Worker #${ch.controller.client_index ?? "—"}`;
         const badgeEl = card.querySelector('[data-slot="badge"]');
         if (badgeEl) {
-          badgeEl.className = `badge ${isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"))}`;
-          const label = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
+          const dispState = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
+          badgeEl.className = `badge ${dispState}`;
           const icon = isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
-          badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(label)}`;
+          badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(dispState)}`;
         }
 
         // Update status border color
         const cardState = isScheduled ? "scheduled" :
-                          (ch.controller && ch.controller.running && !isPaused && !isSleeping) ? "live" :
+                          (isRunning && !isPaused && !isSleeping) ? "live" :
                           isSleeping ? "sleeping" :
                           isPaused ? "paused" :
                           (ch.stream && ch.stream.running) ? "buffering" : "idle";
@@ -447,39 +456,7 @@
           if (!schedFocused && !schedDirty && kvSched.dataset.state !== schedState) {
             kvSched.dataset.state = schedState;
             const schedIsOpen = chSchedOpen.get(String(ch.cid)) === true;
-            const activeSlotCount = schedSlots.filter(s => s && s.enabled !== false && (s.start_at || s.pause_at)).length;
-            let schedCountdown = "";
-            if (sched.enabled && activeSlotCount > 0) {
-              const nowD = new Date();
-              const nowSec = nowD.getHours() * 3600 + nowD.getMinutes() * 60 + nowD.getSeconds();
-              let bestDelta = null;
-              let bestAct = "";
-              for (const s of schedSlots) {
-                if (!s || s.enabled === false) continue;
-                for (const [k, act] of [["start_at", "Start"], ["pause_at", "Pause"]]) {
-                  const v = String(s[k] || "").trim();
-                  if (/^\d{2}:\d{2}$/.test(v)) {
-                    const [hh, mm] = v.split(":").map(Number);
-                    let d = hh * 3600 + mm * 60 - nowSec;
-                    if (d <= 0) d += 86400;
-                    if (bestDelta === null || d < bestDelta) {
-                      bestDelta = d;
-                      bestAct = act;
-                    }
-                  }
-                }
-              }
-              if (bestDelta !== null) {
-                const h = Math.floor(bestDelta / 3600);
-                const m = Math.floor((bestDelta % 3600) / 60);
-                const s = bestDelta % 60;
-                const txt = h ? `${h}h ${String(m).padStart(2, "0")}m` : (m < 10 ? `${m}m ${String(s).padStart(2, "0")}s` : `${m}m`);
-                schedCountdown = ` • ${bestAct} ${txt}`;
-              }
-            }
-            const schedTag = sched.enabled
-              ? `${activeSlotCount} slot${activeSlotCount === 1 ? "" : "s"} • ${(ch.controller && ch.controller.in_scheduled_pause) ? "Off-hours" : "Active"}${schedCountdown}`
-              : "Off";
+            const schedTag = computeSchedTag(sched, Boolean(ch.controller && ch.controller.in_scheduled_pause), schedSlots);
             const slotRowsHtml = schedSlots.map((slot) => `
               <div class="ch-sched-slot has-remove" data-sched-row="1">
                 <label class="ch-sched-slot-toggle" title="Enable/disable this slot"><input type="checkbox" data-sched-slot-en="1" ${slot.enabled !== false ? "checked" : ""} onchange="markScheduleDirty(${ch.cid})" /></label>
@@ -568,24 +545,27 @@
         }
 
         const actEl = card.querySelector('[data-slot="actions"]');
-        const actState = `${Boolean(ch.controller.running)}:${isPaused}:${isSleeping}`;
+        const actState = `${isRunning}:${isPaused}:${isSleeping}:${isScheduled}`;
         if (actEl && actEl.dataset.state !== actState) {
           actEl.dataset.state = actState;
+          const dis = isRunning ? "" : "disabled";
+          const startBtn = isRunning
+            ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true, this)">${TgUI.icon("stop")} Stop</button>`
+            : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start', false, this)" title="${isScheduled ? "Start stream now (manual schedule override)" : "Start stream"}">${TgUI.icon("play")} ${isScheduled ? "Start Now" : "Start"}</button>`;
+          const pauseResumeBtn = !isRunning
+            ? `<button type="button" class="btn-warn" disabled title="Start stream first">${TgUI.icon("pause")} Pause</button>`
+            : (isPaused
+              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)" title="${isScheduled ? "Resume stream now (manual schedule override)" : "Resume stream"}">${TgUI.icon("play")} ${isScheduled ? "Resume Now" : "Resume"}</button>`
+              : (isSleeping
+                ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">${TgUI.icon("play")} Wake</button>`
+                : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause', false, this)">${TgUI.icon("pause")} Pause</button>`));
           actEl.innerHTML = `
-            ${ch.controller.running
-              ? `<button type="button" class="btn-danger" onclick="streamAction(${ch.cid}, 'stop', true, this)">${TgUI.icon("stop")} Stop</button>`
-              : `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'start', false, this)">${TgUI.icon("play")} Start</button>`
-            }
-            ${isSleeping
-              ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">${TgUI.icon("play")} Wake</button>`
-              : (isPaused
-                ? `<button type="button" class="btn-success" onclick="streamAction(${ch.cid}, 'resume', false, this)">${TgUI.icon("play")} Resume</button>`
-                : `<button type="button" class="btn-warn" onclick="streamAction(${ch.cid}, 'pause', false, this)">${TgUI.icon("pause")} Pause</button>`)
-            }
-            <button type="button" onclick="streamAction(${ch.cid}, 'skip', false, this)">${TgUI.icon("forward-step")} Skip</button>
+            ${startBtn}
+            ${pauseResumeBtn}
+            <button type="button" ${dis} onclick="streamAction(${ch.cid}, 'skip', false, this)">${TgUI.icon("forward-step")} Skip</button>
             <button type="button" onclick="streamAction(${ch.cid}, 'prev', false, this)">${TgUI.icon("backward-step")} Prev</button>
             <button type="button" onclick="streamAction(${ch.cid}, 'next', false, this)">${TgUI.icon("forward-fast")} Next</button>
-            <button type="button" onclick="streamAction(${ch.cid}, 'restart', true, this)">${TgUI.icon("rotate")} Restart</button>
+            <button type="button" ${dis} onclick="streamAction(${ch.cid}, 'restart', true, this)">${TgUI.icon("rotate")} Restart</button>
           `;
         }
         card.dataset.searchText = `${ch.channel_name || ""} ${ch.cid} ${curMsg} ${(ch.stream && ch.stream.file_name) || ""}`.toLowerCase();
@@ -863,6 +843,27 @@
         if (data.overview) applyOverview(data.overview);
         showToast(`✅ Quality preset: ${quality} (applies on next track/restart)`);
       } catch (e) { showToast("❌ " + e.message); }
+    }
+
+    function getNextScheduleStart(sched) {
+      if (!sched || !sched.enabled) return "";
+      const slots = (Array.isArray(sched.slots) && sched.slots.length)
+        ? sched.slots
+        : [{ enabled: true, start_at: sched.start_at || "", pause_at: sched.pause_at || "" }];
+      const starts = [];
+      for (const s of slots) {
+        if (!s || s.enabled === false) continue;
+        const st = String(s.start_at || "").trim();
+        if (/^\d{2}:\d{2}$/.test(st)) starts.push(st);
+      }
+      if (!starts.length) return "";
+      starts.sort();
+      const nowD = new Date();
+      const nowHm = `${String(nowD.getHours()).padStart(2, "0")}:${String(nowD.getMinutes()).padStart(2, "0")}`;
+      for (const st of starts) {
+        if (st > nowHm) return st;
+      }
+      return starts[0];
     }
 
     function markScheduleDirty(cid) {
@@ -1763,5 +1764,41 @@
         showToast("❌ " + e.message);
         return false;
       }
+    }
+
+    function computeSchedTag(sched, inPause, schedSlots) {
+      const slots = Array.isArray(schedSlots) ? schedSlots : [];
+      const activeSlotCount = slots.filter(s => s && s.enabled !== false && (s.start_at || s.pause_at)).length;
+      if (!sched || !sched.enabled) return "Off";
+      let schedCountdown = "";
+      if (activeSlotCount > 0) {
+        const nowD = new Date();
+        const nowSec = nowD.getHours() * 3600 + nowD.getMinutes() * 60 + nowD.getSeconds();
+        let bestDelta = null;
+        let bestAct = "";
+        for (const s of slots) {
+          if (!s || s.enabled === false) continue;
+          for (const [k, act] of [["start_at", "Start"], ["pause_at", "Pause"]]) {
+            const v = String(s[k] || "").trim();
+            if (/^\d{2}:\d{2}$/.test(v)) {
+              const [hh, mm] = v.split(":").map(Number);
+              let d = hh * 3600 + mm * 60 - nowSec;
+              if (d <= 0) d += 86400;
+              if (bestDelta === null || d < bestDelta) {
+                bestDelta = d;
+                bestAct = act;
+              }
+            }
+          }
+        }
+        if (bestDelta !== null) {
+          const h = Math.floor(bestDelta / 3600);
+          const m = Math.floor((bestDelta % 3600) / 60);
+          const s = bestDelta % 60;
+          const txt = h ? `${h}h ${String(m).padStart(2, "0")}m` : (m < 10 ? `${m}m ${String(s).padStart(2, "0")}s` : `${m}m`);
+          schedCountdown = ` • ${bestAct} ${txt}`;
+        }
+      }
+      return `${activeSlotCount} slot${activeSlotCount === 1 ? "" : "s"} • ${inPause ? "Off-hours" : "Active"}${schedCountdown}`;
     }
 

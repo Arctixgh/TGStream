@@ -25,6 +25,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from tgstream import __title__, __version__
 from tgstream.config import Telegram
+from tgstream.handlers.status_formatters import fmt_next_schedule_start
 from tgstream.helpers.admin_web import (
     admin_router,
     admin_ui_router,
@@ -292,6 +293,16 @@ async def internal_media_stream(job_id: str, request: Request):
     )
 
 
+def _is_channel_scheduled_off(controller, cid: int, sched: dict | None, now_hm: str) -> bool:
+    checker = getattr(controller, "_is_in_scheduled_pause", None)
+    in_window = bool(checker(sched, now_hm)) if callable(checker) else False
+    return bool(
+        in_window
+        or cid in (getattr(controller, "_scheduled_skipped", None) or ())
+        or cid in (getattr(controller, "_scheduled_paused", None) or ())
+    )
+
+
 def _classify_stream_state(ctrl: dict, stream: dict, is_sched_off: bool) -> str:
     if ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"):
         return "live" if stream.get("running") else "buffering"
@@ -322,16 +333,13 @@ def _collect_streams_payload() -> dict:
         )
 
         sched = st.get("schedule") or {}
-        is_sched_off = (
-            controller._is_in_scheduled_pause(sched, now_hm)
-            or cid in (getattr(controller, "_scheduled_skipped", None) or ())
-            or cid in (getattr(controller, "_scheduled_paused", None) or ())
-        )
+        is_sched_off = _is_channel_scheduled_off(controller, cid, sched, now_hm)
         state = _classify_stream_state(ctrl, stream, is_sched_off)
+        next_start = fmt_next_schedule_start(sched, now_hm)
 
         default_name = (
-            f"Scheduled off-hours (starts {sched.get('start_at')})"
-            if state == "scheduled" and sched.get("start_at")
+            f"Scheduled off-hours (starts {next_start})"
+            if state == "scheduled" and next_start
             else ("Scheduled off-hours" if state == "scheduled" else ("Sleeping..." if ctrl.get("paused_idle") else "Preparing..."))
         )
 

@@ -1170,6 +1170,44 @@ for (const action of ["stream", "playlist"]) {
             finally:
                 ClientManager.SESSION_DIR = orig_dir
 
+    def test_admin_start_and_resume_schedule_override_and_stopped_guard(self):
+        cid = -100123
+        fake_pm = SimpleNamespace(schedule={"enabled": True, "start_at": "18:00", "pause_at": "22:00"})
+        fake_controller = SimpleNamespace(
+            states={cid: {"running": False, "paused": False, "paused_idle": False}},
+            _scheduled_skipped={cid},
+            _scheduled_paused=set(),
+            _is_in_scheduled_pause=lambda _s, _hm: True,
+            start=AsyncMock(),
+            resume=Mock(),
+        )
+
+        async def run():
+            with (
+                patch.object(admin_web, "_ctrl", return_value=fake_controller),
+                patch.object(admin_web, "_get_pm", return_value=fake_pm),
+                patch.object(admin_web, "_build_overview", return_value={"channels": []}),
+            ):
+                resume_stopped = await admin_web.admin_channel_stream(cid, "resume", "admin")
+                start_override = await admin_web.admin_channel_stream(cid, "start", "admin")
+                fake_controller.states[cid] = {"running": True, "paused": True, "paused_idle": False}
+                resume_override = await admin_web.admin_channel_stream(cid, "resume", "admin")
+            return resume_stopped, start_override, resume_override
+
+        res_stopped, res_start, res_resume = asyncio.run(run())
+        self.assertIn("use Start instead", json.loads(res_stopped.body.decode("utf-8"))["message"])
+        fake_controller.resume.assert_called_once_with(cid)
+        self.assertIn("manual schedule override", json.loads(res_start.body.decode("utf-8"))["message"])
+        fake_controller.start.assert_awaited_once_with(cid)
+        self.assertIn("manual schedule override", json.loads(res_resume.body.decode("utf-8"))["message"])
+
+    def test_admin_channels_js_keeps_paused_and_running_independent_of_scheduled_badge(self):
+        channels_js = (web_server.WEB_DIR / "scripts" / "admin" / "channels.js").read_text(encoding="utf-8")
+        self.assertNotIn("const isPaused = !isScheduled &&", channels_js)
+        self.assertIn('isScheduled ? "Start Now" : "Start"', channels_js)
+        self.assertIn('isScheduled ? "Resume Now" : "Resume"', channels_js)
+        self.assertIn("getNextScheduleStart", channels_js)
+
 
 if __name__ == "__main__":
     unittest.main()
