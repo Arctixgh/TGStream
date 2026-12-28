@@ -547,10 +547,52 @@ body {
   background: var(--surface-2);
 }
 
-.configured-channel-row code {
+.ch-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 0.76rem;
+}
+
+.ch-row-name {
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ch-row-id {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ch-row-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.status-dot.active {
+  background: var(--emerald);
+  box-shadow: 0 0 6px var(--emerald);
+}
+
+.ch-row-actions {
+  display: flex;
+  align-items: center;
 }
 
 .configured-channel-row .badge {
@@ -564,11 +606,11 @@ body {
   border-color: var(--accent-border);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 600px) {
   .configured-channel-panel {
     grid-template-columns: minmax(0, 1fr);
-    gap: 13px;
-    padding: 14px;
+    gap: 16px;
+    padding: 16px;
   }
 
   .configured-channel-picker {
@@ -576,21 +618,27 @@ body {
   }
 
   .configured-channel-picker .configured-channel-menu {
-    max-height: var(--configured-channel-menu-max-height, 55vh);
+    max-height: var(--configured-channel-menu-max-height, 60vh);
   }
 
   .configured-channel-picker.opens-up .configured-channel-menu {
     top: auto;
-    bottom: calc(100% + 6px);
+    bottom: calc(100% + 8px);
   }
 
   .configured-channel-row {
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 7px;
+    gap: 10px;
   }
 
-  .configured-channel-row code {
-    grid-column: 1 / -1;
+  .configured-channel-row .btn-sm {
+    min-height: 36px;
+    padding: 8px 14px;
+    font-size: 0.78rem;
+  }
+
+  .ch-row-name {
+    font-size: 0.88rem;
   }
 }
 

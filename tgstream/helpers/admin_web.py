@@ -377,6 +377,7 @@ def _build_overview() -> dict:
         },
         "channels": channels,
         "configured_channels": list(dict.fromkeys(int(cid) for cid in Telegram.CHANNELSLIST)),
+        "channels_dict": Telegram.CHANNELS_DICT,
         "workers": workers,
         "metrics_history": metrics_history,
     }

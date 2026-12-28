@@ -41,7 +41,7 @@
         <span class="channel-picker-avatar" aria-hidden="true">📺</span>
         <span class="channel-picker-text">
           <span class="channel-picker-name">Manage Player Channels</span>
-          <span class="channel-picker-id" id="configured-channel-count">0 in player</span>
+          <span class="channel-picker-id" id="configured-channel-count">0 in player · 0 available</span>
         </span>
         <span class="channel-picker-caret" aria-hidden="true">▾</span>
       </button>
@@ -49,7 +49,7 @@
         role="group" aria-label="Available channels" hidden>
         <label class="configured-channel-search">
           <span aria-hidden="true">🔎</span>
-          <input id="configured-channel-filter" type="search" aria-label="Filter available channels" placeholder="Filter channel IDs..." oninput="filterConfiguredChannels()" />
+          <input id="configured-channel-filter" type="search" aria-label="Filter available channels" placeholder="Search channels by name or ID..." oninput="filterConfiguredChannels()" />
         </label>
         <div id="configured-channel-list" class="configured-channel-list"></div>
       </div>

@@ -522,7 +522,7 @@ PRISMPLAY_TEXT = {
     "apk_button": "Get the PrismPlay APK",
     "playlist_label": "playlist",
     "stream_label": "stream",
-    "apk_url": "https://github.com/Arctixgh/Player-2/releases/latest",
+    "apk_url": "https://github.com/Arctixgh/PrismPlay/releases/latest",
 }
 
 UI_TOASTS = {

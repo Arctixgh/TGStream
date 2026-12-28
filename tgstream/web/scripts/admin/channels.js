@@ -598,7 +598,7 @@
       if (!picker || !trigger || !menu) return;
       picker.classList.toggle("is-open", open);
       picker.classList.remove("opens-up");
-      if (open && window.innerWidth <= 560) {
+      if (open && window.innerWidth <= 600) {
         const triggerRect = trigger.getBoundingClientRect();
         const navTop = document.querySelector(".nav-strip")?.getBoundingClientRect().top ?? window.innerHeight;
         const availableBelow = Math.max(0, navTop - triggerRect.bottom - 12);
@@ -654,6 +654,8 @@
         ? [...new Set(overview.configured_channels.map(Number).filter(Number.isSafeInteger))]
         : [];
       const registered = new Set((overview.channels || []).map(ch => Number(ch.cid)));
+      const channelNames = overview.channels_dict || {};
+
       count.textContent = `${registered.size} in player · ${configured.length} available`;
 
       if (!configured.length) {
@@ -663,13 +665,24 @@
 
       list.innerHTML = configured.map(cid => {
         const isRegistered = registered.has(cid);
+        const cidStr = String(cid);
+        const name = channelNames[cidStr] || (overview.channels || []).find(c => String(c.cid) === cidStr)?.channel_name || cidStr;
+
         return `
-          <div class="configured-channel-row" data-search-text="${esc(cid)}">
-            <code>${esc(cid)}</code>
-            <span class="badge ${isRegistered ? "in-player" : "idle"}">${isRegistered ? "In player" : "Available"}</span>
-            <button type="button" class="btn-sm ${isRegistered ? "btn-danger" : "btn-success"}" aria-label="${isRegistered ? "Remove" : "Add and start"} channel ${esc(cid)} ${isRegistered ? "from" : "to"} player" onclick="toggleConfiguredChannel(${cid}, ${isRegistered}, this)">
-              ${isRegistered ? "Remove" : "Add &amp; Start"}
-            </button>
+          <div class="configured-channel-row" data-search-text="${esc(name).toLowerCase()} ${esc(cidStr)}">
+            <div class="ch-row-info">
+              <span class="ch-row-name" title="${esc(name)}">${esc(name)}</span>
+              <span class="ch-row-id">${esc(cidStr)}</span>
+            </div>
+            <div class="ch-row-status">
+              <span class="status-dot ${isRegistered ? "active" : ""}"></span>
+              <span class="badge ${isRegistered ? "in-player" : "idle"}">${isRegistered ? "In player" : "Available"}</span>
+            </div>
+            <div class="ch-row-actions">
+              <button type="button" class="btn-sm ${isRegistered ? "btn-danger" : "btn-success"}" aria-label="${isRegistered ? "Remove" : "Add and start"} channel ${esc(cidStr)} ${isRegistered ? "from" : "to"} player" onclick="toggleConfiguredChannel(${cid}, ${isRegistered}, this)">
+                ${isRegistered ? "Remove" : "Add &amp; Start"}
+              </button>
+            </div>
           </div>
         `;
       }).join("");

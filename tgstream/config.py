@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 from dotenv import load_dotenv
@@ -19,6 +20,20 @@ def _parse_channel_lists(channel_list: str, channels: str) -> tuple[list[int], l
     startup_channels = _parse_channel_ids(channels)
     available_channels = _parse_channel_ids(channel_list) or startup_channels
     return available_channels, startup_channels
+
+
+def _parse_channel_names(value: str) -> dict[str, str]:
+    try:
+        channel_names = json.loads(value or "{}")
+    except json.JSONDecodeError as exc:
+        raise ValueError("CHANNELS_DICT must be valid JSON") from exc
+    if not isinstance(channel_names, dict) or any(
+        not isinstance(name, str) for name in channel_names.values()
+    ):
+        raise ValueError(
+            "CHANNELS_DICT must be a JSON object mapping channel IDs to names"
+        )
+    return channel_names
 
 
 class Telegram:
@@ -91,6 +106,8 @@ class Telegram:
         for x in os.getenv("AUTHORIZED_USERS", "").split(",")
         if x.strip().isdigit()
     ]
+
+    CHANNELS_DICT = _parse_channel_names(os.getenv("CHANNELS_DICT", "{}").strip())
 
     CHANNELSLIST, CHANNELS = _parse_channel_lists(
         os.getenv("CHANNELSLIST", ""),

@@ -157,15 +157,21 @@ class TestWebAndAdmin(unittest.TestCase):
         fake_controller = SimpleNamespace(playlist_managers={}, hls_sessions={})
         with (
             patch.object(Telegram, "CHANNELSLIST", [-100123, -100456, -100123]),
+            patch.object(Telegram, "CHANNELS_DICT", {"-100123": "News"}),
             patch.object(admin_web, "_ctrl", return_value=fake_controller),
         ):
             overview = admin_web._build_overview()
 
         self.assertEqual(overview["configured_channels"], [-100123, -100456])
+        self.assertEqual(overview["channels_dict"], {"-100123": "News"})
         self.assertEqual(overview["channels"], [])
 
     def test_channel_id_parser_reads_comma_separated_env_values(self):
-        from tgstream.config import _parse_channel_ids, _parse_channel_lists
+        from tgstream.config import (
+            _parse_channel_ids,
+            _parse_channel_lists,
+            _parse_channel_names,
+        )
 
         self.assertEqual(
             _parse_channel_ids("-100123, 456, invalid, -789, --999"),
@@ -179,6 +185,18 @@ class TestWebAndAdmin(unittest.TestCase):
             _parse_channel_lists("", "-100789"),
             ([-100789], [-100789]),
         )
+
+    def test_channel_names_parser_requires_json_mapping_to_names(self):
+        from tgstream.config import _parse_channel_names
+
+        self.assertEqual(
+            _parse_channel_names('{"-100123":"News"}'),
+            {"-100123": "News"},
+        )
+        with self.assertRaisesRegex(ValueError, "valid JSON"):
+            _parse_channel_names("{invalid")
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            _parse_channel_names('["News"]')
 
     def test_admin_console_playlist_channel_picker(self):
         html = admin_web._render_html("admin_console.html")
@@ -512,6 +530,10 @@ for (const action of ["stream", "playlist"]) {
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_prismplay_handoff_routes_use_https_and_embed_app_links(self):
+        self.assertEqual(
+            PRISMPLAY_TEXT["apk_url"],
+            "https://github.com/Arctixgh/PrismPlay/releases/latest",
+        )
         routes = (
             (
                 "/open/prismplay/playlist",
