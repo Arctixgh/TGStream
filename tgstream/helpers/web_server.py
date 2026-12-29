@@ -317,6 +317,7 @@ def _classify_stream_state(ctrl: dict, stream: dict, is_sched_off: bool) -> str:
 
 def _collect_streams_payload() -> dict:
     from tgstream import controller, timezone as tz
+    from tgstream.helpers.stream_controller import StreamController
 
     channels = []
     now_hm = datetime.now(tz).strftime("%H:%M")
@@ -334,6 +335,16 @@ def _collect_streams_payload() -> dict:
 
         sched = st.get("schedule") or {}
         is_sched_off = _is_channel_scheduled_off(controller, cid, sched, now_hm)
+        schedule_active = bool(
+            ctrl.get("running")
+            and StreamController._is_in_scheduled_window(sched, now_hm)
+        )
+        schedule_paused = bool(
+            sched.get("enabled")
+            and StreamController._schedule_windows(sched)
+            and ctrl.get("running")
+            and ctrl.get("paused")
+        )
         state = _classify_stream_state(ctrl, stream, is_sched_off)
         next_start = fmt_next_schedule_start(sched, now_hm)
 
@@ -349,6 +360,8 @@ def _collect_streams_payload() -> dict:
             "state": state,
             "paused_idle": bool(ctrl.get("paused_idle")),
             "schedule": sched,
+            "schedule_active": schedule_active,
+            "schedule_paused": schedule_paused,
             "hls_ready": hls_ready,
             "hls_url": f"/hls/{cid}/index.m3u8",
             "logo_url": f"/api/v1/channel/{cid}/logo",

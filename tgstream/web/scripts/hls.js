@@ -344,7 +344,8 @@
     const grid = document.getElementById("grid");
     const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
     const filtered = lastChannels.filter((ch) => {
-      if (activeFilter !== "all" && ch.state !== activeFilter) return false;
+      if (activeFilter !== "all" && ch.state !== activeFilter
+          && !(activeFilter === "scheduled" && ch.schedule_active)) return false;
       if (q) {
         const hay = (String(ch.channel_name || "") + " " + String(ch.cid || "") + " " + String(ch.file_name || "")).toLowerCase();
         if (!hay.includes(q)) return false;
@@ -378,17 +379,20 @@
           logoUrl && chLogoCache.get(cidKey) !== "missing"
             ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
             : "";
-        const isScheduled = ch.state === "scheduled";
+        const isScheduled = ch.state === "scheduled" || Boolean(ch.schedule_active);
+        const isSchedulePaused = Boolean(ch.schedule_paused);
         const isSleeping = Boolean(ch.paused_idle) || ch.state === "sleeping";
         const nextSchedStart = getNextScheduleStart(ch.schedule);
-        const endInfo = isScheduled
+        const endInfo = ch.state === "scheduled"
           ? { full: nextSchedStart ? `Starts ${nextSchedStart}` : "Scheduled", short: nextSchedStart || "Scheduled" }
           : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
-        const badgeLabel = isScheduled && isSleeping
-          ? "scheduled • sleeping"
-          : (isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state));
-        const badgeIcon = isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";
-        const badgeClass = isScheduled && isSleeping ? "scheduled-sleeping" : ch.state;
+        const badgeLabel = isSchedulePaused
+          ? "schedule paused"
+          : (isScheduled && isSleeping
+            ? "scheduled • sleeping"
+            : (ch.schedule_active ? "schedule" : (isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state))));
+        const badgeIcon = isSchedulePaused ? "circle-pause" : isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";
+        const badgeClass = isSchedulePaused ? "scheduled-paused" : isScheduled && isSleeping ? "scheduled-sleeping" : isScheduled ? "scheduled" : ch.state;
         const cardState = badgeClass;
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
@@ -402,7 +406,7 @@
                   <div class="ch-id">${cidAttr} &bull; Worker ${esc(clientStr)}</div>
                 </div>
               </div>
-              <span class="badge ${esc(badgeClass)}" title="${isScheduled && isSleeping ? "Scheduled off-hours; channel is sleeping until a viewer connects" : esc(badgeLabel)}"><span class="dot"></span>${TgUI.icon(badgeIcon)} ${esc(badgeLabel)}</span>
+              <span class="badge ${esc(badgeClass)}" title="${!isSchedulePaused && isScheduled && isSleeping ? "Scheduled off-hours; channel is sleeping until a viewer connects" : esc(badgeLabel)}"><span class="dot"></span>${TgUI.icon(badgeIcon)} ${esc(badgeLabel)}</span>
             </div>
 
             <div class="now-playing">

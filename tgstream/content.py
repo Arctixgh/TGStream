@@ -25,6 +25,8 @@ ALERT_CHANNEL_STREAM_PAUSED = "Channel Stream Paused"
 ALERT_CHANNEL_STREAM_RESUMED = "Channel Stream Resumed"
 
 # Common UI labels
+UI_STATE_SCHEDULE = "Schedule"
+UI_STATE_SCHEDULE_PAUSED = "Schedule Paused"
 UI_CHANNEL_ID = "Channel ID"
 UI_CHANNEL = "Channel"
 UI_STATUS = "Status"

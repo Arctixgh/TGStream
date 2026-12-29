@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from tgstream.helpers import web_server
+from tgstream.helpers.stream_controller import StreamController
 
 
 class TestEpgAndM3U(unittest.TestCase):
@@ -290,6 +291,45 @@ class TestEpgAndM3U(unittest.TestCase):
         ch = next(channel for channel in payload["channels"] if channel["cid"] == cid)
         self.assertEqual(ch["state"], "live")
         self.assertEqual(ch["file_name"], "Episode.mkv")
+
+    def test_schedule_pause_state_is_returned_separately_from_transport_state(self):
+        cid = -1003517298644
+        sched = {"enabled": True, "start_at": "09:00", "pause_at": "23:00"}
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace()},
+            playlist_players={},
+            hls_sessions={},
+            last_client={},
+            _scheduled_skipped=set(),
+            _scheduled_paused=set(),
+            _is_in_scheduled_pause=Mock(return_value=False),
+            status=lambda channel_id: {
+                "controller": {"running": True, "paused": True, "paused_idle": False},
+                "stream": {"running": False},
+                "playback": {},
+                "playlist": {"channel_name": "Scheduled Channel"},
+                "player": {"current_index": 0, "playlist_size": 1, "current_id": 1, "next_id": None},
+                "schedule": sched,
+                "upcoming": [],
+            },
+        )
+        with (
+            patch("tgstream.controller", fake_ctrl),
+            patch.object(StreamController, "_is_in_scheduled_window", return_value=True),
+        ):
+            payload = web_server._collect_streams_payload()
+
+        channel = next(ch for ch in payload["channels"] if ch["cid"] == cid)
+        self.assertEqual(channel["state"], "paused")
+        self.assertTrue(channel["schedule_active"])
+        self.assertTrue(channel["schedule_paused"])
+
+        sched.update({"start_at": "", "pause_at": ""})
+        with patch("tgstream.controller", fake_ctrl):
+            payload = web_server._collect_streams_payload()
+        channel = next(ch for ch in payload["channels"] if ch["cid"] == cid)
+        self.assertFalse(channel["schedule_active"])
+        self.assertFalse(channel["schedule_paused"])
 
 
 if __name__ == "__main__":

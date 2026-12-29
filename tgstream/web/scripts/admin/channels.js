@@ -179,11 +179,13 @@
       if (curKey !== wantKey) {
         grid.innerHTML = channels.map(ch => {
           const isOpen = chBreakdownOpen.get(String(ch.cid)) === true;
-          const isScheduled = ch.stream_state === "scheduled";
+          const isScheduled = ch.stream_state === "scheduled" || Boolean(ch.schedule_active);
+          const isSchedulePaused = Boolean(ch.schedule_paused);
           const isRunning = Boolean(ch.controller && ch.controller.running);
           const isPaused = Boolean(ch.controller && ch.controller.paused);
           const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
-          const cardState = isScheduled && isSleeping ? "scheduled-sleeping" :
+          const cardState = isSchedulePaused ? "scheduled-paused" :
+                            isScheduled && isSleeping ? "scheduled-sleeping" :
                             isScheduled ? "scheduled" :
                             (isRunning && !isPaused && !isSleeping) ? "live" :
                             isSleeping ? "sleeping" :
@@ -296,12 +298,13 @@
         const noTracksHint = !aList.length
           ? `<option value="" disabled>— No live tracks probed yet —</option>`
           : "";
-        const isScheduled = ch.stream_state === "scheduled";
+        const isScheduled = ch.stream_state === "scheduled" || Boolean(ch.schedule_active);
+        const isSchedulePaused = Boolean(ch.schedule_paused);
         const isRunning = Boolean(ch.controller && ch.controller.running);
         const isPaused = Boolean(ch.controller && ch.controller.paused);
         const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
         const nextSchedStart = (ch.controller && ch.controller.next_start_at) || getNextScheduleStart(sched);
-        const endInfo = isScheduled
+        const endInfo = ch.stream_state === "scheduled"
           ? {
               full: isRunning && isPaused
                 ? (nextSchedStart ? `Scheduled pause (resumes ${nextSchedStart})` : "Scheduled pause (off-hours)")
@@ -325,19 +328,26 @@
         if (subEl) subEl.textContent = `${ch.cid} • Worker #${ch.controller.client_index ?? "—"}`;
         const badgeEl = card.querySelector('[data-slot="badge"]');
         if (badgeEl) {
-          const dispState = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
-          const combinedState = isScheduled && isSleeping ? "scheduled • sleeping" : dispState;
-          const baseClass = isScheduled && isSleeping ? "scheduled-sleeping" : (isScheduled ? "scheduled" : dispState);
+          const dispState = isScheduled
+            ? (ch.schedule_active ? "schedule" : "scheduled")
+            : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
+          const combinedState = isSchedulePaused
+            ? "schedule paused"
+            : (isScheduled && isSleeping ? "scheduled • sleeping" : dispState);
+          const baseClass = isSchedulePaused
+            ? "scheduled-paused"
+            : (isScheduled && isSleeping ? "scheduled-sleeping" : (isScheduled ? "scheduled" : dispState));
           badgeEl.className = `badge ${baseClass}`;
-          const icon = isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
+          const icon = isSchedulePaused ? "circle-pause" : isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
           badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(combinedState)}`;
-          badgeEl.title = isScheduled && isSleeping
+          badgeEl.title = !isSchedulePaused && isScheduled && isSleeping
             ? "Scheduled off-hours; channel is sleeping until a viewer connects"
             : combinedState;
         }
 
         // Update status border color
-        const cardState = isScheduled && isSleeping ? "scheduled-sleeping" :
+        const cardState = isSchedulePaused ? "scheduled-paused" :
+                          isScheduled && isSleeping ? "scheduled-sleeping" :
                           isScheduled ? "scheduled" :
                           (isRunning && !isPaused && !isSleeping) ? "live" :
                           isSleeping ? "sleeping" :

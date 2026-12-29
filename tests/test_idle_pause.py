@@ -344,6 +344,36 @@ class TestIdlePause(unittest.TestCase):
         finally:
             loop.close()
 
+    def test_idle_wake_alerts_distinguish_viewer_from_manual_resume(self):
+        async def run_wake(manual: bool) -> list[str]:
+            cid = -100445
+            ctrl = StreamController(asyncio.get_running_loop())
+            ctrl.idle_pause_sec = 30
+            ctrl.states[cid] = {"running": True, "paused": False, "paused_idle": False}
+            ctrl._viewer_events[cid] = asyncio.Event()
+
+            with patch("tgstream.helpers.stream_controller.schedule_log_alert") as alert:
+                waiting = asyncio.create_task(ctrl._wait_if_idle(cid))
+                await asyncio.sleep(0)
+                self.assertTrue(ctrl.states[cid]["paused_idle"])
+
+                if manual:
+                    ctrl.resume(cid)
+                else:
+                    ctrl.touch_viewer(cid)
+
+                self.assertTrue(await asyncio.wait_for(waiting, timeout=1))
+                self.assertFalse(ctrl.states[cid]["paused_idle"])
+                self.assertFalse(ctrl._manual_idle_wake_alerts)
+                return [call.args[0] for call in alert.call_args_list]
+
+        manual_alerts = asyncio.run(run_wake(True))
+        viewer_alerts = asyncio.run(run_wake(False))
+        self.assertEqual(manual_alerts.count("Channel Stream Resumed"), 1)
+        self.assertNotIn("Channel Viewer Wake-Up", manual_alerts)
+        self.assertEqual(viewer_alerts.count("Channel Viewer Wake-Up"), 1)
+        self.assertNotIn("Channel Stream Resumed", viewer_alerts)
+
     def test_status_while_sleeping_preserves_track_metadata_without_switching(self):
         from tgstream.helpers.playlist_player import PlaylistPlayer
 
@@ -443,6 +473,8 @@ class TestIdlePause(unittest.TestCase):
         night_sched = {"enabled": True, "start_at": "22:00", "pause_at": "06:00"}
         self.assertTrue(StreamController._is_in_scheduled_pause(night_sched, "08:00"))
         self.assertFalse(StreamController._is_in_scheduled_pause(night_sched, "23:00"))
+        self.assertTrue(StreamController._is_in_scheduled_window(night_sched, "23:00"))
+        self.assertFalse(StreamController._is_in_scheduled_window(night_sched, "08:00"))
         self.assertFalse(StreamController._is_in_scheduled_pause({"enabled": False, "start_at": "09:00", "pause_at": "23:00"}, "02:00"))
 
     def test_playlist_m3u_excludes_idle_and_paused_channels(self):
@@ -523,11 +555,60 @@ class TestIdlePause(unittest.TestCase):
         )
         self.assertEqual(fmt_schedule({"enabled": False}, in_sched_pause=False), "Off")
         self.assertEqual(state_icon({"running": False, "paused": False}, {}, in_sched_pause=True), ("⏰", "Scheduled"))
-        self.assertEqual(state_icon({"running": True, "paused": True}, {}, in_sched_pause=True), ("⏰", "Scheduled Pause"))
+        self.assertEqual(state_icon({"running": True, "paused": True}, {}, in_sched_pause=True), ("⏰", "Schedule Paused"))
         self.assertEqual(
             state_icon({"running": True, "paused": True, "paused_idle": True}, {}, in_sched_pause=True),
-            ("⏰", "Scheduled Pause"),
+            ("⏰", "Schedule Paused"),
         )
+        self.assertEqual(
+            state_icon(
+                {"running": True, "paused": False, "paused_idle": False},
+                {"running": True},
+                schedule_active=True,
+            ),
+            ("⏰", "Schedule"),
+        )
+        self.assertEqual(
+            state_icon(
+                {"running": True, "paused": True, "paused_idle": False},
+                {"running": False},
+                schedule_active=True,
+            ),
+            ("⏰", "Schedule Paused"),
+        )
+
+    def test_schedule_status_tracks_pause_resume_and_restart(self):
+        async def run():
+            cid = -100654
+            ctrl = StreamController(asyncio.get_running_loop())
+            ctrl.playlist_managers[cid] = types.SimpleNamespace(
+                schedule={"enabled": True, "start_at": "09:00", "pause_at": "23:00"}
+            )
+            ctrl.states[cid] = {"running": True, "paused": False, "paused_idle": False}
+            stream = {"running": True}
+
+            async def stop_channel(_cid):
+                ctrl.states[cid] = {"running": False, "paused": False, "paused_idle": False}
+
+            async def start_channel(_cid):
+                ctrl.states[cid] = {"running": True, "paused": False, "paused_idle": False}
+
+            ctrl.stop = stop_channel
+            ctrl.start = start_channel
+
+            with patch("tgstream.helpers.stream_controller.schedule_log_alert"):
+                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule")
+                ctrl.pause(cid)
+                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule Paused")
+                ctrl.resume(cid)
+                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule")
+                ctrl.pause(cid)
+                await ctrl.restart(cid)
+                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule Paused")
+
+        from tgstream.handlers.status_formatters import state_icon
+
+        asyncio.run(run())
 
     def test_disabling_schedule_auto_starts_skipped_and_resumes_paused(self):
         async def _run():

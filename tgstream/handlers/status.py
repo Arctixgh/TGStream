@@ -260,6 +260,12 @@ def _is_channel_scheduled_off(cid: int, sched: dict | None = None, now_hm: str |
     )
 
 
+def _is_scheduled_playback_active(sched: dict | None, now_hm: str | None = None) -> bool:
+    if now_hm is None:
+        now_hm = datetime.now(timezone).strftime("%H:%M")
+    return StreamController._is_in_scheduled_window(sched, now_hm)
+
+
 def _status_page_channels(page: int = 0) -> tuple[list[int], int, int, int]:
     channels = list(controller.playlist_managers)
     total_pages = max(1, (len(channels) + STATUS_CHANNELS_PER_PAGE - 1) // STATUS_CHANNELS_PER_PAGE)
@@ -308,7 +314,10 @@ def build_status_text(
         sched = data.get("schedule")
         now_hm = datetime.now(timezone).strftime("%H:%M")
         in_sched_pause = _is_channel_scheduled_off(cid, sched, now_hm)
-        icon, label  = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
+        icon, label  = state_icon(
+            ctrl, stream, in_sched_pause=in_sched_pause,
+            schedule_active=_is_scheduled_playback_active(sched, now_hm),
+        )
         client_idx   = controller.last_client.get(cid, "—")
         track_pos    = player.get("current_index", 0) + 1
         total_tracks = player.get("playlist_size", 0)
@@ -530,7 +539,10 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
 
             sched = data.get("schedule")
             in_sched_pause = _is_channel_scheduled_off(cid, sched)
-            icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
+            icon, label = state_icon(
+                ctrl, stream, in_sched_pause=in_sched_pause,
+                schedule_active=_is_scheduled_playback_active(sched),
+            )
             track       = player.get("current_index", 0) + 1
             total       = player.get("playlist_size", 0)
             ch_name     = plist.get("channel_name") or str(cid)
@@ -747,7 +759,10 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
     sched = data.get("schedule")
     now_hm = datetime.now(timezone).strftime("%H:%M")
     in_sched_pause = _is_channel_scheduled_off(cid, sched, now_hm)
-    icon, label = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
+    icon, label = state_icon(
+        ctrl, stream, in_sched_pause=in_sched_pause,
+        schedule_active=_is_scheduled_playback_active(sched, now_hm),
+    )
     client_idx  = controller.last_client.get(cid, "—")
     track       = player.get("current_index", 0) + 1
     total       = player.get("playlist_size", 0)
@@ -1805,7 +1820,10 @@ async def streams_cmd(_, message: Message):
     for cid in channels:
         st = controller.status(cid)
         in_sched_pause = _is_channel_scheduled_off(cid, st.get("schedule"), now_hm)
-        icon, label = state_icon(st["controller"], st["stream"], in_sched_pause=in_sched_pause)
+        icon, label = state_icon(
+            st["controller"], st["stream"], in_sched_pause=in_sched_pause,
+            schedule_active=_is_scheduled_playback_active(st.get("schedule"), now_hm),
+        )
         player = st["player"]
         ch_name = fmt_name(st["playlist"].get("channel_name") or str(cid), 24)
         track = f"{player.get('current_index', 0) + 1}/{player.get('playlist_size', 0)}"
@@ -1881,7 +1899,10 @@ def _build_playback_action_rich(
     plist = data["playlist"]
 
     in_sched_pause = _is_channel_scheduled_off(cid, data.get("schedule"))
-    state_ic, state_lbl = state_icon(ctrl, stream, in_sched_pause=in_sched_pause)
+    state_ic, state_lbl = state_icon(
+        ctrl, stream, in_sched_pause=in_sched_pause,
+        schedule_active=_is_scheduled_playback_active(data.get("schedule")),
+    )
     client_idx = controller.last_client.get(cid, "—")
     ch_name = fmt_name(plist.get("channel_name") or str(cid), 30)
     total = player.get("playlist_size", 0)

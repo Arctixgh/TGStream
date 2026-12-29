@@ -2751,6 +2751,9 @@ details.breakdown summary {
 .card[data-state="scheduled"] {
   border-top: 3px solid var(--rose);
 }
+.card[data-state="scheduled-paused"] {
+  border-top: 3px solid #a855f7;
+}
 .card[data-state="scheduled-sleeping"] {
   border-top: 3px solid #fb923c;
 }
@@ -4361,6 +4364,11 @@ details.breakdown summary {
 #channels-grid .card[data-state="scheduled"] {
   border-top: 1px solid var(--border-subtle);
   border-left-color: var(--rose);
+}
+
+#channels-grid .card[data-state="scheduled-paused"] {
+  border-top: 1px solid var(--border-subtle);
+  border-left-color: #a855f7;
 }
 
 #channels-grid .card[data-state="scheduled-sleeping"] {

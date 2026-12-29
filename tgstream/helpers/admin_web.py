@@ -236,6 +236,7 @@ def _get_pm(cid: int):
 
 def _build_overview() -> dict:
     from tgstream.helpers import web_server
+    from tgstream.helpers.stream_controller import StreamController
 
     controller = _ctrl()
     local_base, network_base = web_server.get_base_urls()
@@ -257,6 +258,16 @@ def _build_overview() -> dict:
         now_hm = datetime.now(tz).strftime("%H:%M")
         sched = st.get("schedule") or {"enabled": False, "start_at": "", "pause_at": ""}
         in_scheduled_pause = web_server._is_channel_scheduled_off(controller, cid, sched, now_hm)
+        schedule_active = bool(
+            ctrl.get("running")
+            and StreamController._is_in_scheduled_window(sched, now_hm)
+        )
+        schedule_paused = bool(
+            sched.get("enabled")
+            and StreamController._schedule_windows(sched)
+            and ctrl.get("running")
+            and ctrl.get("paused")
+        )
         next_start = fmt_next_schedule_start(sched, now_hm)
 
         stream_state = web_server._classify_stream_state(ctrl, stream, in_scheduled_pause)
@@ -285,6 +296,8 @@ def _build_overview() -> dict:
             "cid": cid,
             "channel_name": plist.get("channel_name") or str(cid),
             "stream_state": stream_state,
+            "schedule_active": schedule_active,
+            "schedule_paused": schedule_paused,
             "controller": {
                 "running": bool(ctrl.get("running")),
                 "paused": bool(ctrl.get("paused")),

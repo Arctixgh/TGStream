@@ -57,6 +57,7 @@ class StreamController:
         self._last_sched_minute: Dict[int, str] = {}
         self._scheduled_skipped: Set[int] = set()
         self._scheduled_paused: Set[int] = set()
+        self._manual_idle_wake_alerts: Set[int] = set()
 
         # auto-pause on viewer inactivity
         self.idle_pause_sec: float = float(getattr(Telegram, "IDLE_PAUSE_SEC", 0) or 0)
@@ -186,6 +187,7 @@ class StreamController:
         self._warmed_up_at.pop(cid, None)
         self._scheduled_skipped.discard(cid)
         self._scheduled_paused.discard(cid)
+        self._manual_idle_wake_alerts.discard(cid)
         self._buffering_channels.discard(cid)
         self.last_client.pop(cid, None)
         self.byte_streamers.pop(cid, None)
@@ -258,9 +260,9 @@ class StreamController:
         return []
 
     @staticmethod
-    def _is_in_scheduled_pause(sched: dict | None, now_hm: str) -> bool:
+    def _schedule_windows(sched: dict | None) -> list[tuple[str, str]]:
         if not sched or not sched.get("enabled"):
-            return False
+            return []
         windows = []
         for slot in StreamController._schedule_slots(sched):
             if slot.get("enabled") is False:
@@ -269,16 +271,24 @@ class StreamController:
             pause_at = str(slot.get("pause_at") or "").strip()
             if start_at and pause_at and start_at != pause_at:
                 windows.append((start_at, pause_at))
-        if not windows:
-            return False
-        for start_at, pause_at in windows:
+        return windows
+
+    @staticmethod
+    def _is_in_scheduled_window(sched: dict | None, now_hm: str) -> bool:
+        for start_at, pause_at in StreamController._schedule_windows(sched):
             if start_at < pause_at:
                 if start_at <= now_hm < pause_at:
-                    return False
-            else:
-                if now_hm >= start_at or now_hm < pause_at:
-                    return False
-        return True
+                    return True
+            elif now_hm >= start_at or now_hm < pause_at:
+                return True
+        return False
+
+    @staticmethod
+    def _is_in_scheduled_pause(sched: dict | None, now_hm: str) -> bool:
+        windows = StreamController._schedule_windows(sched)
+        if not windows:
+            return False
+        return not StreamController._is_in_scheduled_window(sched, now_hm)
 
     def is_scheduled_off(self, cid: int, now_hm: Optional[str] = None) -> bool:
         """Return True if channel is in scheduled off-hours or tracked as skipped/paused by the scheduler."""
@@ -332,6 +342,7 @@ class StreamController:
 
             self._scheduled_skipped.discard(target_cid)
             self._scheduled_paused.discard(target_cid)
+            self._manual_idle_wake_alerts.discard(target_cid)
 
             self.skip_flags[target_cid] = False
             self.manual_jump[target_cid] = False
@@ -464,6 +475,7 @@ class StreamController:
         self._persist_playback_position(target_cid)
         self._scheduled_skipped.discard(target_cid)
         self._scheduled_paused.discard(target_cid)
+        self._manual_idle_wake_alerts.discard(target_cid)
         self.pending_seek.pop(target_cid, None)
         if target_cid in self.states:
             self.states[target_cid]["running"] = False
@@ -558,7 +570,8 @@ class StreamController:
         if hls:
             hls.resume()
         if was_idle:
-            self.touch_viewer(cid)
+            if self.touch_viewer(cid):
+                self._manual_idle_wake_alerts.add(cid)
         LOGGER.info(f"[{format_channel_label(cid)}] {LOG_MESSAGES['stream_resumed']}")
         schedule_log_alert(
             ALERT_CHANNEL_STREAM_RESUMED,
@@ -600,7 +613,7 @@ class StreamController:
             cooldown=30.0,
         )
 
-    def touch_viewer(self, cid: int) -> None:
+    def touch_viewer(self, cid: int) -> bool:
         """Record viewer activity on an HLS endpoint and wake an idle-paused channel."""
         pm = self.playlist_managers.get(cid)
         sched = getattr(pm, "schedule", None) if pm else None
@@ -610,11 +623,12 @@ class StreamController:
 
             now_hm = datetime.now(tz).strftime("%H:%M")
             if self._is_in_scheduled_pause(sched, now_hm):
-                return
+                return False
         self.last_viewer_at[cid] = monotonic()
         ev = self._viewer_events.get(cid)
         if ev is not None:
             ev.set()
+        return ev is not None
 
     def _is_idle(self, cid: int, hls: HLSStreamSession) -> bool:
         idle_sec = float(self.idle_pause_sec or 0.0)
@@ -683,14 +697,19 @@ class StreamController:
         if not self.states.get(cid, {}).get("running"):
             return False
 
-        LOGGER.info(f"[{format_channel_label(cid)}] ▶ {LOG_MESSAGES['idle_wake_resuming']}")
-        schedule_log_alert(
-            ALERT_TITLES["idle_wake"],
-            [("Channel", cid), ("Status", "Viewer connected; resuming")],
-            level="INFO",
-            key=f"idle_wake:{cid}",
-            cooldown=15.0,
-        )
+        manual_wake = cid in self._manual_idle_wake_alerts
+        self._manual_idle_wake_alerts.discard(cid)
+        if manual_wake:
+            LOGGER.info(f"[{format_channel_label(cid)}] ▶ {LOG_MESSAGES['stream_resumed']}")
+        else:
+            LOGGER.info(f"[{format_channel_label(cid)}] ▶ {LOG_MESSAGES['idle_wake_resuming']}")
+            schedule_log_alert(
+                ALERT_TITLES["idle_wake"],
+                [("Channel", cid), ("Status", "Viewer connected; resuming")],
+                level="INFO",
+                key=f"idle_wake:{cid}",
+                cooldown=15.0,
+            )
         return True
 
     def _trigger_skip(self, cid: int):

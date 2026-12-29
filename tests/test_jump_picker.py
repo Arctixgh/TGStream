@@ -58,7 +58,7 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             rich = status_mod.build_channel_text(cid)
 
         text = str(rich)
-        self.assertIn("Scheduled Pause", text)
+        self.assertIn("Schedule Paused", text)
         self.assertIn("Episode.mkv", text)
         self.assertNotIn("Switching to", text)
 
