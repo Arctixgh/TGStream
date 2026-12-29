@@ -713,6 +713,15 @@ class TestIdlePause(unittest.TestCase):
             state_icon({"running": True, "paused": False, "paused_idle": True}, {}, in_sched_pause=False),
             ("💤", "Sleeping"),
         )
+        self.assertEqual(
+            state_icon(
+                {"running": True, "paused": False, "paused_idle": True},
+                {},
+                in_sched_pause=False,
+                schedule_active=True,
+            ),
+            ("⏰", "Schedule • Sleeping"),
+        )
 
         multi_sched = {
             "enabled": True,

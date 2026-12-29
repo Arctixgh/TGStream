@@ -552,6 +552,9 @@ video {
 .card[data-state="scheduled"] {
   border-left: 3px solid var(--rose);
 }
+.card[data-state="schedule-sleeping"] {
+  border-left: 3px solid #60a5fa;
+}
 .card[data-state="scheduled-paused"] {
   border-left: 3px solid #a855f7;
 }

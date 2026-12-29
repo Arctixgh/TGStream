@@ -206,6 +206,8 @@ def state_icon(
         if in_sched_pause or schedule_active:
             return "⏰", UI_STATE_SCHEDULE_PAUSED
         return "⏸", "Paused"
+    if ctrl.get("paused_idle") and schedule_active:
+        return "⏰", "Schedule • Sleeping"
     if ctrl.get("paused_idle") and in_sched_pause:
         return "⏰", "Scheduled • Sleeping"
     if in_sched_pause:

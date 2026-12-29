@@ -81,8 +81,14 @@
       chBreakdownOpen.set(String(cid), Boolean(isOpen));
     }
 
-    function setSchedOpenState(cid, isOpen) {
+    function setSchedOpenState(cid, isOpen, details = null) {
       chSchedOpen.set(String(cid), Boolean(isOpen));
+      const panel = details || document.querySelector(`.ch-sched-details[data-cid="${String(cid)}"]`);
+      const arrow = panel && panel.querySelector(".ch-breakdown-arrow");
+      if (arrow) {
+        arrow.classList.toggle("is-open", Boolean(isOpen));
+        arrow.style.transform = isOpen ? "rotate(180deg)" : "rotate(0deg)";
+      }
     }
 
     function setQueueOpenState(cid, isOpen) {
@@ -185,6 +191,7 @@
           const isPaused = Boolean(ch.controller && ch.controller.paused);
           const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
           const cardState = isSchedulePaused ? "scheduled-paused" :
+                            ch.schedule_active && isSleeping ? "schedule-sleeping" :
                             isScheduled && isSleeping ? "scheduled-sleeping" :
                             ch.schedule_active ? "schedule" :
                             isScheduled ? "scheduled" :
@@ -334,14 +341,18 @@
             : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
           const combinedState = isSchedulePaused
             ? "schedule paused"
-            : (isScheduled && isSleeping ? "scheduled • sleeping" : dispState);
+            : (ch.schedule_active && isSleeping
+              ? "schedule • sleeping"
+              : (isScheduled && isSleeping ? "scheduled • sleeping" : dispState));
           const baseClass = isSchedulePaused
             ? "scheduled-paused"
-            : (isScheduled && isSleeping
-              ? "scheduled-sleeping"
-              : (ch.schedule_active
-                ? "schedule"
-                : (isScheduled ? "scheduled" : dispState)));
+            : (ch.schedule_active && isSleeping
+              ? "schedule-sleeping"
+              : (isScheduled && isSleeping
+                ? "scheduled-sleeping"
+                : (ch.schedule_active
+                  ? "schedule"
+                  : (isScheduled ? "scheduled" : dispState))));
           badgeEl.className = `badge ${baseClass}`;
           const icon = isSchedulePaused ? "circle-pause" : isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
           badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(combinedState)}`;
@@ -352,6 +363,7 @@
 
         // Update status border color
         const cardState = isSchedulePaused ? "scheduled-paused" :
+                          ch.schedule_active && isSleeping ? "schedule-sleeping" :
                           isScheduled && isSleeping ? "scheduled-sleeping" :
                           ch.schedule_active ? "schedule" :
                           isScheduled ? "scheduled" :
@@ -489,9 +501,9 @@
               </div>
             `).join("");
             kvSched.innerHTML = `
-              <details class="ch-breakdown ch-sched-details" ${schedIsOpen ? "open" : ""} ontoggle="setSchedOpenState(${ch.cid}, this.open)">
+              <details class="ch-breakdown ch-sched-details" data-cid="${ch.cid}" ${schedIsOpen ? "open" : ""} ontoggle="setSchedOpenState(${ch.cid}, this.open, this)">
                 <summary class="ch-breakdown-sum">
-                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow">${TgUI.icon("chevron-down")}</span><span>${TgUI.icon("clock")}Schedule</span></span>
+                  <span class="ch-breakdown-sum-left"><span class="ch-breakdown-arrow${schedIsOpen ? " is-open" : ""}" style="${schedIsOpen ? "transform:rotate(180deg)" : "transform:rotate(0deg)"}">${TgUI.icon("chevron-down")}</span><span>${TgUI.icon("clock")}Schedule</span></span>
                   <span class="ch-breakdown-tag">${esc(schedTag)}</span>
                 </summary>
                 <div class="ch-sched-box${sched.enabled ? "" : " is-disabled"}" id="sched-box-${ch.cid}" style="margin-top:8px">

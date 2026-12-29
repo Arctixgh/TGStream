@@ -1253,12 +1253,18 @@ for (const action of ["stream", "playlist"]) {
 
     def test_admin_channels_js_keeps_paused_and_running_independent_of_scheduled_badge(self):
         channels_js = (web_server.WEB_DIR / "scripts" / "admin" / "channels.js").read_text(encoding="utf-8")
+        admin_css = (web_server.WEB_DIR / "styles" / "admin.css").read_text(encoding="utf-8")
         self.assertNotIn("const isPaused = !isScheduled &&", channels_js)
         self.assertIn('isScheduled ? "Start Now" : "Start"', channels_js)
         self.assertIn('isScheduled ? "Resume Now" : "Resume"', channels_js)
         self.assertIn('"schedule paused"', channels_js)
         self.assertIn('"scheduled-paused"', channels_js)
         self.assertIn("getNextScheduleStart", channels_js)
+        self.assertIn('"schedule • sleeping"', channels_js)
+        self.assertIn('"schedule-sleeping"', channels_js)
+        self.assertIn("setSchedOpenState", channels_js)
+        self.assertIn("rotate(180deg)", channels_js)
+        self.assertIn(".ch-breakdown-arrow.is-open", admin_css)
 
 
 if __name__ == "__main__":

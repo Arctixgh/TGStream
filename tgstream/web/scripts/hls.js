@@ -388,17 +388,21 @@
           : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
         const badgeLabel = isSchedulePaused
           ? "schedule paused"
-          : (isScheduled && isSleeping
-            ? "scheduled • sleeping"
-            : (ch.schedule_active ? "schedule" : (isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state))));
+          : (ch.schedule_active && isSleeping
+            ? "schedule • sleeping"
+            : (isScheduled && isSleeping
+              ? "scheduled • sleeping"
+              : (ch.schedule_active ? "schedule" : (isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state)))));
         const badgeIcon = isSchedulePaused ? "circle-pause" : isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";
         const badgeClass = isSchedulePaused
           ? "scheduled-paused"
-          : (isScheduled && isSleeping
-            ? "scheduled-sleeping"
-            : (ch.schedule_active
-              ? "schedule"
-              : (isScheduled ? "scheduled" : ch.state)));
+          : (ch.schedule_active && isSleeping
+            ? "schedule-sleeping"
+            : (isScheduled && isSleeping
+              ? "scheduled-sleeping"
+              : (ch.schedule_active
+                ? "schedule"
+                : (isScheduled ? "scheduled" : ch.state))));
         const cardState = badgeClass;
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
