@@ -392,7 +392,13 @@
             ? "scheduled • sleeping"
             : (ch.schedule_active ? "schedule" : (isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state))));
         const badgeIcon = isSchedulePaused ? "circle-pause" : isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";
-        const badgeClass = isSchedulePaused ? "scheduled-paused" : isScheduled && isSleeping ? "scheduled-sleeping" : isScheduled ? "scheduled" : ch.state;
+        const badgeClass = isSchedulePaused
+          ? "scheduled-paused"
+          : (isScheduled && isSleeping
+            ? "scheduled-sleeping"
+            : (ch.schedule_active
+              ? "schedule"
+              : (isScheduled ? "scheduled" : ch.state)));
         const cardState = badgeClass;
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 

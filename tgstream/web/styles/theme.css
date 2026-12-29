@@ -225,6 +225,8 @@ input:focus, select:focus, textarea:focus {
 .badge.paused .dot { background: var(--amber); }
 .badge.sleeping { color: #a5b4fc; background: rgba(129, 140, 248, 0.14); border-color: rgba(129, 140, 248, 0.35); }
 .badge.sleeping .dot { background: #818cf8; }
+.badge.schedule { color: var(--cyan); background: var(--cyan-soft); border-color: var(--cyan-border); }
+.badge.schedule .dot { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 .badge.scheduled { color: var(--rose); background: var(--rose-soft); border-color: var(--rose-border); }
 .badge.scheduled .dot { background: var(--rose); }
 .badge.scheduled-paused { color: #d8b4fe; background: rgba(168, 85, 247, 0.14); border-color: rgba(168, 85, 247, 0.38); }

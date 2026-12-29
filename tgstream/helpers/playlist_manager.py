@@ -9,6 +9,10 @@ from pyrogram.errors import FloodWait, MessageIdInvalid
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.storage import get_storage
 from tgstream.helpers.tgstream_client import ClientManager, USER_FLOOD_LOCKS
+from tgstream.helpers.telegram_recovery import (
+    RecoveryKind,
+    classify_telegram_exception,
+)
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES, LOG_PLAYLIST_UPDATED
 
@@ -652,8 +656,14 @@ class PlaylistManager:
         offset_id: int = 0,
         stop_on_empty_batch: bool = False,
     ) -> AsyncGenerator:
+        excluded_workers: set[int] = set()
+        temporary_failures = 0
+        flood_failures = 0
         while True:
-            cid, client = ClientManager.get_least_loaded()
+            try:
+                cid, client = ClientManager.get_healthy_worker(excluded_workers)
+            except RuntimeError:
+                cid, client = ClientManager.get_least_loaded()
             ClientManager.add_load(cid)
             LOGGER.debug(
                 f"[{format_channel_label(self.chat_id, self.channel_name)}] Using client {cid} | loads={ClientManager.work_loads}"
@@ -669,6 +679,7 @@ class PlaylistManager:
                     yield msg
                 break
             except FloodWait as e:
+                flood_failures += 1
                 LOGGER.warning(f"[{format_channel_label(self.chat_id, self.channel_name)}] FloodWait — retrying after {e.value}s")
                 USER_FLOOD_LOCKS[f"worker:{cid}"].set_lock(e.value + 1)
                 if e.value >= 10:
@@ -684,8 +695,63 @@ class PlaylistManager:
                         cooldown=120.0,
                     )
                 await USER_FLOOD_LOCKS[f"worker:{cid}"].wait_if_locked()
-            except Exception:
-                LOGGER.error(f"[{format_channel_label(self.chat_id, self.channel_name)}] iter_messages error:\n{format_exc()}")
+                if flood_failures >= 3:
+                    excluded_workers.add(cid)
+                    LOGGER.warning(
+                        "[%s] Excluding worker #%s after %d bounded FloodWait retries",
+                        format_channel_label(self.chat_id, self.channel_name),
+                        cid,
+                        flood_failures,
+                    )
+                    break
+                excluded_workers.add(cid)
+                continue
+            except Exception as exc:
+                decision = classify_telegram_exception(exc)
+                if decision.kind in (
+                    RecoveryKind.AUTH_SESSION,
+                    RecoveryKind.PERMANENT_ACCESS,
+                    RecoveryKind.PERMANENT_INVALID_REQUEST,
+                ):
+                    excluded_workers.add(cid)
+                    LOGGER.error(
+                        "[%s] Permanent Telegram playlist failure: kind=%s exception=%s",
+                        format_channel_label(self.chat_id, self.channel_name),
+                        decision.kind.value,
+                        type(exc).__name__,
+                        exc_info=(type(exc), exc, exc.__traceback__),
+                    )
+                    break
+                if decision.retry and temporary_failures < 3:
+                    temporary_failures += 1
+                    excluded_workers.add(cid)
+                    try:
+                        next_cid, _ = ClientManager.get_healthy_worker(exclude_worker_ids=[cid])
+                        LOGGER.warning(
+                            "[%s] Switching playlist worker after %s from #%s to #%s",
+                            format_channel_label(self.chat_id, self.channel_name),
+                            type(exc).__name__,
+                            cid,
+                            next_cid,
+                        )
+                    except RuntimeError:
+                        pass
+                    await asyncio.sleep(min(0.5 * (2 ** (temporary_failures - 1)), 4.0))
+                    continue
+                if decision.kind == RecoveryKind.UNKNOWN:
+                    LOGGER.error(
+                        "[%s] Unknown Telegram playlist error:\n%s",
+                        format_channel_label(self.chat_id, self.channel_name),
+                        format_exc(),
+                    )
+                    break
+                if decision.kind != RecoveryKind.UNKNOWN:
+                    LOGGER.warning(
+                        "[%s] Temporary Telegram playlist failure: kind=%s exception=%s",
+                        format_channel_label(self.chat_id, self.channel_name),
+                        decision.kind.value,
+                        type(exc).__name__,
+                    )
                 break
             finally:
                 ClientManager.remove_load(cid)

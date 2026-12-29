@@ -28,6 +28,10 @@ from pyrogram.errors import (
 from tgstream.config import Telegram
 from tgstream.logger import format_channel_label, get_logger
 from tgstream.content import ALERT_TITLES
+from tgstream.helpers.telegram_recovery import (
+    RecoveryKind,
+    classify_telegram_exception,
+)
 
 LOGGER = get_logger("tgstream.client")
 
@@ -138,6 +142,8 @@ class ClientManager:
     failed_workers: Dict[int, str] = {}
     _least_loaded_cursor = 0
     _work_load_lock = Lock()
+    _worker_recovery_task: Optional[asyncio.Task] = None
+    _worker_recovery_attempts: Dict[int, int] = {}
 
     BNAME: Optional[str] = None
     ID: Optional[int] = None
@@ -450,6 +456,8 @@ class ClientManager:
 
         await gather(*task)
 
+        cls._ensure_worker_recovery_running()
+
         LOGGER.info_debug(
             f"{len(cls.multi_clients)} Worker clients ready",
             workers=sorted(cls.multi_clients.keys()),
@@ -458,6 +466,14 @@ class ClientManager:
 
     @classmethod
     async def stop(cls) -> None:
+        if cls._worker_recovery_task and not cls._worker_recovery_task.done():
+            cls._worker_recovery_task.cancel()
+            try:
+                await cls._worker_recovery_task
+            except asyncio.CancelledError:
+                pass
+        cls._worker_recovery_task = None
+        cls._worker_recovery_attempts.clear()
         bg_tasks = list(cls._bg_start_tasks)
         for t in bg_tasks:
             t.cancel()
@@ -529,7 +545,13 @@ class ClientManager:
             )
 
     @classmethod
-    async def _probe_member(cls, client: Optional[Client], cid: int, label: str) -> Dict:
+    async def _probe_member(
+        cls,
+        client: Optional[Client],
+        cid: int,
+        label: str,
+        flood_attempt: int = 0,
+    ) -> Dict:
         if client is None:
             return {"label": label, "username": None, "present": False, "status": "offline", "error": "Client offline"}
 
@@ -571,9 +593,9 @@ class ClientManager:
         except FloodWait as e:
             controller = USER_FLOOD_LOCKS[f"client:{id(client)}"]
             controller.set_lock(e.value + 1)
-            if e.value <= 8:
+            if e.value <= 8 and flood_attempt < 1:
                 await controller.wait_if_locked()
-                return await cls._probe_member(client, cid, label)
+                return await cls._probe_member(client, cid, label, flood_attempt + 1)
             return {
                 "label": label,
                 "username": username,
@@ -592,6 +614,15 @@ class ClientManager:
                 "error": str(e),
             }
         except Exception as e:
+            decision = classify_telegram_exception(e)
+            if decision.kind == RecoveryKind.UNKNOWN:
+                LOGGER.error(
+                    "Unknown Telegram membership error for %s in channel %s: %s",
+                    label,
+                    cid,
+                    type(e).__name__,
+                    exc_info=(type(e), e, e.__traceback__),
+                )
             return {
                 "label": label,
                 "username": username,
@@ -754,6 +785,130 @@ class ClientManager:
                 cls._least_loaded_cursor += 1
             client = cls.multi_clients[cid]
         return cid, client
+
+    @classmethod
+    async def mark_worker_failed(cls, worker_id: int, reason: str) -> None:
+        """Remove an unhealthy worker from the ready pool without exposing tokens."""
+        with cls._work_load_lock:
+            normalized_id = int(worker_id)
+            client = cls.multi_clients.pop(normalized_id, None)
+            cls.failed_workers[normalized_id] = reason[:80]
+            cls.work_loads.pop(normalized_id, None)
+            cls.client_dc_map.pop(normalized_id, None)
+        if client is not None:
+            try:
+                await asyncio.wait_for(client.stop(), timeout=3)
+            except Exception as exc:
+                LOGGER.debug(
+                    "Failed stopping removed worker %s cleanly: %s",
+                    worker_id,
+                    type(exc).__name__,
+                )
+        cls._ensure_worker_recovery_running()
+
+    @classmethod
+    async def reactivate_worker(cls, worker_id: int) -> bool:
+        """Start one previously failed worker again and restore it to the pool."""
+        cid = int(worker_id)
+        if cid in cls.multi_clients:
+            cls.failed_workers.pop(cid, None)
+            cls._worker_recovery_attempts.pop(cid, None)
+            return True
+
+        token = TokenParser.parse_from_config().get(cid)
+        if not token:
+            return False
+
+        client = cls._make_live_client(
+            f"tgStream-HBot{cid}",
+            token,
+            no_updates=False,
+            skip_updates=True,
+        )
+
+        async def _on_started() -> None:
+            async with cls._lock:
+                with cls._work_load_lock:
+                    cls.multi_clients[cid] = client
+                    cls.work_loads[cid] = 0
+                cls.client_dc_map[cid] = await client.storage.dc_id()
+
+        try:
+            started = await cls._start_with_recovery(
+                client,
+                f"tgStream-HBot{cid}",
+                on_started=_on_started,
+            )
+            if started is False:
+                cls.failed_workers[cid] = "FloodWait"
+                try:
+                    await asyncio.wait_for(client.stop(), timeout=3)
+                except Exception:
+                    pass
+                return False
+            cls.failed_workers.pop(cid, None)
+            cls._worker_recovery_attempts.pop(cid, None)
+            LOGGER.info("Worker %s reactivated successfully", cid)
+            return True
+        except Exception as exc:
+            cls.failed_workers[cid] = type(exc).__name__
+            LOGGER.warning(
+                "Worker %s reactivation failed: %s",
+                cid,
+                type(exc).__name__,
+            )
+            try:
+                await asyncio.wait_for(client.stop(), timeout=3)
+            except Exception:
+                pass
+            return False
+
+    @classmethod
+    def _ensure_worker_recovery_running(cls) -> None:
+        if cls._worker_recovery_task and not cls._worker_recovery_task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            cls._worker_recovery_task = loop.create_task(
+                cls._worker_recovery_loop(),
+                name="tgstream_worker_recovery",
+            )
+        except RuntimeError:
+            pass
+
+    @classmethod
+    async def _worker_recovery_loop(cls) -> None:
+        try:
+            await asyncio.sleep(30)
+            while cls.failed_workers:
+                failed_ids = list(cls.failed_workers)
+                for cid in failed_ids:
+                    reason = cls.failed_workers.get(cid, "")
+                    if reason.startswith("permanent_access:") or reason.startswith("permanent_invalid_request:"):
+                        continue
+                    attempts = cls._worker_recovery_attempts.get(cid, 0)
+                    if attempts >= 5:
+                        continue
+                    cls._worker_recovery_attempts[cid] = attempts + 1
+                    await cls.reactivate_worker(cid)
+                await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            raise
+
+    @classmethod
+    def get_healthy_worker(
+        cls,
+        exclude_worker_ids: Optional[Sequence[int]] = None,
+    ) -> tuple[int, LiveTgClient]:
+        """Select the least-loaded worker while excluding known-bad workers."""
+        excluded = {int(worker_id) for worker_id in (exclude_worker_ids or ())}
+        candidates = [
+            worker_id for worker_id in cls.multi_clients.keys()
+            if worker_id not in excluded
+        ]
+        if not candidates:
+            raise RuntimeError("No healthy tgStream multi-clients available")
+        return cls.get_least_loaded(candidates)
 
     @classmethod
     def get_client_for_dc(cls, dc_id: int) -> tuple[int, LiveTgClient]:

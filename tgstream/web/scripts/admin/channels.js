@@ -186,6 +186,7 @@
           const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
           const cardState = isSchedulePaused ? "scheduled-paused" :
                             isScheduled && isSleeping ? "scheduled-sleeping" :
+                            ch.schedule_active ? "schedule" :
                             isScheduled ? "scheduled" :
                             (isRunning && !isPaused && !isSleeping) ? "live" :
                             isSleeping ? "sleeping" :
@@ -336,7 +337,11 @@
             : (isScheduled && isSleeping ? "scheduled • sleeping" : dispState);
           const baseClass = isSchedulePaused
             ? "scheduled-paused"
-            : (isScheduled && isSleeping ? "scheduled-sleeping" : (isScheduled ? "scheduled" : dispState));
+            : (isScheduled && isSleeping
+              ? "scheduled-sleeping"
+              : (ch.schedule_active
+                ? "schedule"
+                : (isScheduled ? "scheduled" : dispState)));
           badgeEl.className = `badge ${baseClass}`;
           const icon = isSchedulePaused ? "circle-pause" : isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
           badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(combinedState)}`;
@@ -348,6 +353,7 @@
         // Update status border color
         const cardState = isSchedulePaused ? "scheduled-paused" :
                           isScheduled && isSleeping ? "scheduled-sleeping" :
+                          ch.schedule_active ? "schedule" :
                           isScheduled ? "scheduled" :
                           (isRunning && !isPaused && !isSleeping) ? "live" :
                           isSleeping ? "sleeping" :

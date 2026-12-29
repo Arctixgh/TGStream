@@ -2748,6 +2748,9 @@ details.breakdown summary {
 .card[data-state="paused"] {
   border-top: 3px solid var(--amber);
 }
+.card[data-state="schedule"] {
+  border-top: 3px solid var(--cyan);
+}
 .card[data-state="scheduled"] {
   border-top: 3px solid var(--rose);
 }
@@ -4359,6 +4362,11 @@ details.breakdown summary {
 #channels-grid .card[data-state="paused"] {
   border-top: 1px solid var(--border-subtle);
   border-left-color: var(--amber);
+}
+
+#channels-grid .card[data-state="schedule"] {
+  border-top: 1px solid var(--border-subtle);
+  border-left-color: var(--cyan);
 }
 
 #channels-grid .card[data-state="scheduled"] {

@@ -8,6 +8,10 @@ from pyrogram.session import Session, Auth
 from tgstream.logger import get_logger
 from tgstream.utils.pro import get_file_ids, FIleNotFound, is_media
 from tgstream.helpers.alerts import schedule_log_alert
+from tgstream.helpers.telegram_recovery import (
+    RecoveryKind,
+    classify_telegram_exception,
+)
 from tgstream.content import ALERT_TITLES
 from tgstream.helpers.tgstream_client import (
     ClientManager,
@@ -80,6 +84,22 @@ class ByteStreamer:
             controller.set_lock(e.value + 1)
             await controller.wait_if_locked()
             msg = await self.client.get_messages(int(cid), int(mid))
+        except Exception as exc:
+            decision = classify_telegram_exception(exc)
+            if decision.invalidate_session and self.client_index >= 0:
+                await ClientManager.mark_worker_failed(
+                    self.client_index,
+                    f"{decision.kind.value}:{type(exc).__name__}",
+                )
+            LOGGER.error(
+                "Telegram media metadata lookup failed for channel %s message %s: kind=%s exception=%s",
+                cid,
+                mid,
+                decision.kind.value,
+                type(exc).__name__,
+                exc_info=(type(exc), exc, exc.__traceback__),
+            )
+            raise
         if not msg or msg.empty:
             raise FIleNotFound("Message not found or empty")
 
@@ -108,6 +128,47 @@ class ByteStreamer:
             "file_size": file_size,
         }
         return file_id_obj, meta
+
+    async def switch_media_worker(self) -> bool:
+        """Switch this stream to another healthy worker without changing the track."""
+        if self.client_index < 0:
+            return False
+        try:
+            old_index = self.client_index
+            new_index, new_client = ClientManager.get_healthy_worker(
+                exclude_worker_ids=[old_index]
+            )
+            if new_index == old_index:
+                return False
+            ClientManager.remove_load(old_index)
+            self.client_index = new_index
+            self.client = new_client
+            ClientManager.add_load(new_index)
+            LOGGER.warning(
+                "ByteStreamer switched worker #%s -> #%s",
+                old_index,
+                new_index,
+            )
+            return True
+        except RuntimeError:
+            return False
+
+    async def refresh_media_reference(self) -> bool:
+        """Fetch the track again and replace the in-memory file/location reference."""
+        if not self._last_ref:
+            return False
+        try:
+            new_file_id, _ = await self.get_media_info(*self._last_ref)
+            self._file_id_cache[int(self._last_ref[1])] = new_file_id
+            return True
+        except Exception as exc:
+            LOGGER.warning(
+                "File reference refresh failed for channel %s message %s: %s",
+                self._last_ref[0],
+                self._last_ref[1],
+                type(exc).__name__,
+            )
+            return False
 
     async def get_metadata(self, cid, mid):
         msg = await self.client.get_messages(int(cid), int(mid))
@@ -410,7 +471,7 @@ class ByteStreamer:
             location = await self._get_location(file_id)
         except Exception:
             if track_load:
-                ClientManager.remove_load(client_index)
+                ClientManager.remove_load(self.client_index)
             raise
 
         part_count = max(part_count, 1)
@@ -420,9 +481,9 @@ class ByteStreamer:
 
         async def fetch(seq_idx: int, off: int):
             tries = 0
-            flood_key = f"worker:{self.client_index}" if self.client_index >= 0 else f"client:{id(self.client)}"
             cid, message_id = self._last_ref or (None, None)
             while tries < 8:
+                flood_key = f"worker:{self.client_index}" if self.client_index >= 0 else f"client:{id(self.client)}"
                 current_session: Optional[Session] = None
                 try:
                     await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
@@ -475,9 +536,12 @@ class ByteStreamer:
                     )
                     if self._last_ref:
                         try:
-                            new_fid, _ = await self.get_media_info(*self._last_ref)
-                            nonlocal_file["file_id"] = new_fid
-                            nonlocal_file["location"] = await self._get_location(new_fid)
+                            if await self.refresh_media_reference():
+                                new_fid = self._file_id_cache[int(self._last_ref[1])]
+                                nonlocal_file["file_id"] = new_fid
+                                nonlocal_file["location"] = await self._get_location(new_fid)
+                            else:
+                                raise RuntimeError("Could not refresh Telegram file reference")
                         except Exception as ref_err:
                             LOGGER.warning(
                                 f"ByteStreamer[{self.client_index}] failed refreshing "
@@ -500,6 +564,29 @@ class ByteStreamer:
                     raise
                 except Exception as e:
                     tries += 1
+                    decision = classify_telegram_exception(e)
+                    if decision.kind in (
+                        RecoveryKind.AUTH_SESSION,
+                        RecoveryKind.PERMANENT_ACCESS,
+                        RecoveryKind.PERMANENT_INVALID_REQUEST,
+                    ):
+                        if self.client_index >= 0:
+                            if decision.kind == RecoveryKind.AUTH_SESSION:
+                                await ClientManager.mark_worker_failed(
+                                    self.client_index,
+                                    f"{decision.kind.value}:{type(e).__name__}",
+                                )
+                        LOGGER.error(
+                            "Permanent Telegram media failure seq=%d offset=%d: kind=%s exception=%s",
+                            seq_idx,
+                            off,
+                            decision.kind.value,
+                            type(e).__name__,
+                            exc_info=(type(e), e, e.__traceback__),
+                        )
+                        return seq_idx, None
+                    if decision.switch_worker and self.client_index >= 0:
+                        await self.switch_media_worker()
                     if current_session is not None:
                         await self._reset_media_session(nonlocal_file["file_id"].dc_id, current_session)
                     if _is_tg_conn_error(e):

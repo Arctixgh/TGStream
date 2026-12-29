@@ -546,6 +546,9 @@ video {
 .card[data-state="paused"] {
   border-left: 3px solid var(--amber);
 }
+.card[data-state="schedule"] {
+  border-left: 3px solid var(--cyan);
+}
 .card[data-state="scheduled"] {
   border-left: 3px solid var(--rose);
 }
