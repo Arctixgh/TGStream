@@ -1,7 +1,7 @@
 from datetime import datetime
 from pyrogram import raw, types
 from pyrogram.enums import BlockAlignment, RichButtonStyle
-from pyrogram.errors import MessageNotModified
+from pyrogram.errors import MessageIdInvalid, MessageNotModified
 
 
 # ================= RICH TEXT BASE =================
@@ -358,7 +358,7 @@ async def edit_rich(message, content, reply_markup=object):
         if isinstance(content, types.InputRichMessage):
             return await message.edit_text(rich_text=content, reply_markup=reply_markup)
         return await message.edit_text(content, reply_markup=reply_markup)
-    except MessageNotModified:
+    except (MessageIdInvalid, MessageNotModified):
         return None
 
 
@@ -378,7 +378,7 @@ async def edit_rich_by_id(client, chat_id, message_id, content, reply_markup=obj
             content,
             reply_markup=reply_markup,
         )
-    except MessageNotModified:
+    except (MessageIdInvalid, MessageNotModified):
         return None
 
 

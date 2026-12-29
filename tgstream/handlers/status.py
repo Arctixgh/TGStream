@@ -856,6 +856,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     else:
         btn.data_button(f"⏸ {UI_BUTTONS['pause']}", f"remote_pause:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"⏭ {UI_BUTTONS['next']}", f"remote_next:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"⏹ {UI_BUTTONS['skip']}", f"remote_skip:{cid}", style=ButtonStyle.PRIMARY)
 
     btn.new_row()
     btn.data_button(f"⏪ {UI_BUTTONS['seek_back_30']}", f"remote_seek:{cid}:-30", style=ButtonStyle.PRIMARY)
@@ -864,7 +865,7 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
 
     btn.new_row()
     btn.data_button(f"🎯 {UI_BUTTONS['jump_to']}", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
-    btn.data_button(f"📥 {UI_BUTTONS['queue_next']}", f"remote_jump:{cid}", style=ButtonStyle.PRIMARY)
+    btn.data_button(f"📥 {UI_BUTTONS['queue_next']}", f"remote_qnext_pick:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"🖼 {UI_BUTTONS['seek_preview']}", f"remote_seek_preview:{cid}", style=ButtonStyle.PRIMARY)
     _mode_labels = {
         "loop-all": f"🔁 {UI_BUTTONS['mode_loop_all']}",
@@ -2138,6 +2139,7 @@ async def queuenext_cmd(client, message: Message):
     )
 
 
+@new_task
 async def jump_cmd(client, message: Message):
     args = (message.text or "").split()
     if len(args) == 1:

@@ -238,6 +238,37 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertNotIn("message", payload)
         fake_controller.stop.assert_awaited_once_with(cid)
 
+    def test_admin_restart_all_restarts_only_running_unpaused_channels(self):
+        running_cid = -100123
+        paused_cid = -100456
+        stopped_cid = -100789
+        fake_controller = SimpleNamespace(
+            playlist_managers={
+                running_cid: SimpleNamespace(schedule=None),
+                paused_cid: SimpleNamespace(schedule=None),
+                stopped_cid: SimpleNamespace(schedule=None),
+            },
+            states={
+                running_cid: {"running": True, "paused": False, "paused_idle": False},
+                paused_cid: {"running": True, "paused": True, "paused_idle": False},
+                stopped_cid: {"running": False, "paused": False, "paused_idle": False},
+            },
+            restart=AsyncMock(),
+        )
+
+        async def run():
+            with (
+                patch.object(admin_web, "_ctrl", return_value=fake_controller),
+                patch.object(admin_web, "_build_overview", return_value={"channels": []}),
+                patch.object(admin_web, "schedule_log_alert"),
+            ):
+                return await admin_web.admin_all_streams("restart_all")
+
+        response = asyncio.run(run())
+        payload = json.loads(response.body.decode("utf-8"))
+        self.assertTrue(payload["ok"])
+        fake_controller.restart.assert_awaited_once_with(running_cid)
+
     def test_channel_id_parser_reads_comma_separated_env_values(self):
         from tgstream.config import (
             _parse_channel_ids,

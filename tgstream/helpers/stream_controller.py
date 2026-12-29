@@ -316,9 +316,6 @@ class StreamController:
             if self.states[target_cid]["running"]:
                 return
 
-            await self.init_hls(target_cid)
-            await self.playlist_managers[target_cid].start()
-
             if cid is None:
                 sched = getattr(self.playlist_managers[target_cid], "schedule", None)
                 if self._is_in_scheduled_pause(sched, now_hm):
@@ -328,6 +325,9 @@ class StreamController:
                         f"(scheduled off-hours {sched.get('pause_at')}–{sched.get('start_at')})"
                     )
                     return
+
+            await self.init_hls(target_cid)
+            await self.playlist_managers[target_cid].start()
 
             self._scheduled_skipped.discard(target_cid)
             self._scheduled_paused.discard(target_cid)

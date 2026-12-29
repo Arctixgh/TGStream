@@ -241,7 +241,12 @@ class TestPlaybackETA(unittest.TestCase):
 
                 probe_args = mock_exec.await_args.args
                 entries = probe_args[probe_args.index("-show_entries") + 1]
-                self.assertEqual(entries, "format=duration:stream=codec_name,pix_fmt,width,height,duration")
+                self.assertIn("format=duration", entries)
+                self.assertIn(
+                    "stream=index,codec_type,codec_name,pix_fmt,width,height,duration,channels",
+                    entries,
+                )
+                self.assertIn("stream_tags=language,title", entries)
                 mock_metadata_fallback.assert_not_awaited()
                 return transcode, job.duration, job.streamer._status["duration"]
 

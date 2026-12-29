@@ -235,6 +235,19 @@ class TestCheckCommand(unittest.TestCase):
             ch_markup = status_mod.build_channel_buttons(cid)
             ch_cbs = [b.callback_data for row in ch_markup.inline_keyboard for b in row]
             self.assertIn(f"remote_confirm:remove:{cid}", ch_cbs)
+            self.assertIn(f"remote_qnext_pick:{cid}", ch_cbs)
+            self.assertIn(f"remote_skip:{cid}", ch_cbs)
+            skip_buttons = [
+                b for row in ch_markup.inline_keyboard for b in row
+                if b.callback_data == f"remote_skip:{cid}"
+            ]
+            self.assertEqual(len(skip_buttons), 1)
+            self.assertTrue(skip_buttons[0].text.startswith("⏹"))
+            jump_buttons = [
+                b for row in ch_markup.inline_keyboard for b in row
+                if b.callback_data == f"remote_jump:{cid}"
+            ]
+            self.assertEqual(len(jump_buttons), 1)
 
             ppl_list_cbs = [b.callback_data for row in ppl_mod._channel_list_keyboard().inline_keyboard for b in row]
             self.assertIn("ppl|add|0", ppl_list_cbs)

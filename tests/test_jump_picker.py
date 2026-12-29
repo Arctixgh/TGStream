@@ -158,7 +158,7 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             self.assertIn("▶️ Start All (25)", labels)
             self.assertIn("⏸ Pause All (0)", labels)
             self.assertIn("▶️ Resume All (0)", labels)
-            self.assertIn("🔁 Restart All (25)", labels)
+            self.assertIn("🔁 Restart Running (0)", labels)
             self.assertIn("🛑 Stop All (0)", labels)
             self.assertTrue(any("Long Channel Name -100000" in label for label in labels))
             self.assertTrue(any("[1/0]" in label for label in labels))
@@ -195,7 +195,7 @@ class TestInteractiveJumpPicker(unittest.TestCase):
             self.assertIn("▶️ Start All (22)", live_labels)
             self.assertIn("⏸ Pause All (2)", live_labels)
             self.assertIn("▶️ Resume All (1)", live_labels)
-            self.assertIn("🔁 Restart All (25)", live_labels)
+            self.assertIn("🔁 Restart Running (2)", live_labels)
             self.assertIn("🛑 Stop All (3)", live_labels)
     def test_control_callback_recovers_when_channel_was_removed(self):
         key = (9001, 77)

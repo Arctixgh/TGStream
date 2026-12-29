@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from pyrogram import types
+from pyrogram.errors import MessageIdInvalid
 
 from tgstream.handlers import status as status_mod
 from tgstream.utils.rich_styles import (
@@ -17,12 +18,22 @@ from tgstream.utils.rich_styles import (
     MESSAGE,
     P,
     TABLE,
+    edit_rich,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class TestRichStyleResponses(unittest.TestCase):
+    def test_edit_rich_ignores_deleted_or_invalid_message_edits(self):
+        async def run():
+            message = SimpleNamespace(
+                edit_text=AsyncMock(side_effect=MessageIdInvalid("invalid"))
+            )
+            return await edit_rich(message, "updated")
+
+        self.assertIsNone(asyncio.run(run()))
+
     def test_no_direct_plain_text_send_reply_edit_outside_rich_helpers(self):
         disallowed = {"reply_text", "edit_text", "send_message", "edit_message_text"}
         violations = []

@@ -111,6 +111,35 @@ class _FakeJob:
 
 
 class TestIdlePause(unittest.TestCase):
+    def test_bulk_start_does_not_initialize_scheduled_off_channel(self):
+        async def _run():
+            loop = asyncio.get_running_loop()
+            ctrl = StreamController(loop)
+            cid = -100777
+            pm = _FakePlaylistManager(cid)
+            pm.schedule = {
+                "enabled": True,
+                "start_at": "09:00",
+                "pause_at": "10:00",
+                "slots": [{"enabled": True, "start_at": "09:00", "pause_at": "10:00"}],
+            }
+            ctrl.playlist_managers[cid] = pm
+            ctrl.states[cid] = {"running": False, "paused": False, "paused_idle": False}
+
+            init_calls = []
+
+            async def _fake_init(target_cid):
+                init_calls.append(target_cid)
+
+            ctrl.init_hls = _fake_init
+            with patch.object(StreamController, "_is_in_scheduled_pause", return_value=True):
+                await ctrl.start()
+
+            self.assertEqual(init_calls, [])
+            self.assertIn(cid, ctrl._scheduled_skipped)
+
+        asyncio.run(_run())
+
     def test_is_idle_disabled_when_zero(self):
         loop = asyncio.new_event_loop()
         try:
