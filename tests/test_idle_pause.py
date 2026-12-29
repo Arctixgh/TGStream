@@ -111,6 +111,31 @@ class _FakeJob:
 
 
 class TestIdlePause(unittest.TestCase):
+    def test_viewer_does_not_wake_channel_paused_by_schedule(self):
+        loop = asyncio.new_event_loop()
+        try:
+            ctrl = StreamController(loop)
+            cid = -100777
+            pm = _FakePlaylistManager(cid)
+            pm.schedule = {
+                "enabled": True,
+                "start_at": "09:00",
+                "pause_at": "10:00",
+                "slots": [{"enabled": True, "start_at": "09:00", "pause_at": "10:00"}],
+            }
+            ctrl.playlist_managers[cid] = pm
+            ctrl.states[cid] = {"running": True, "paused": True, "paused_idle": True}
+            ctrl._scheduled_paused.add(cid)
+            ctrl._viewer_events[cid] = asyncio.Event()
+
+            with patch.object(StreamController, "_is_in_scheduled_pause", return_value=True):
+                ctrl.touch_viewer(cid)
+
+            self.assertNotIn(cid, ctrl.last_viewer_at)
+            self.assertFalse(ctrl._viewer_events[cid].is_set())
+        finally:
+            loop.close()
+
     def test_bulk_start_does_not_initialize_scheduled_off_channel(self):
         async def _run():
             loop = asyncio.get_running_loop()

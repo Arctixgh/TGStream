@@ -601,6 +601,15 @@ class StreamController:
 
     def touch_viewer(self, cid: int) -> None:
         """Record viewer activity on an HLS endpoint and wake an idle-paused channel."""
+        pm = self.playlist_managers.get(cid)
+        sched = getattr(pm, "schedule", None) if pm else None
+        if sched and (cid in self._scheduled_paused or cid in self._scheduled_skipped):
+            from datetime import datetime
+            from tgstream import timezone as tz
+
+            now_hm = datetime.now(tz).strftime("%H:%M")
+            if self._is_in_scheduled_pause(sched, now_hm):
+                return
         self.last_viewer_at[cid] = monotonic()
         ev = self._viewer_events.get(cid)
         if ev is not None:
