@@ -34,6 +34,39 @@ class TestRemoteAlerts(unittest.TestCase):
         Telegram.LOG_CHANNEL = self._orig_log_ch
         Telegram.OWNER_ID = self._orig_owner
 
+    def test_schedule_update_schedules_alert(self):
+        from tgstream.helpers import stream_controller as sc_mod
+
+        cid = -100777
+        pm = SimpleNamespace(
+            schedule={"enabled": False, "start_at": "", "pause_at": "", "slots": []},
+            set_schedule=lambda enabled, start_at, pause_at, slots=None: {
+                "enabled": enabled,
+                "start_at": start_at,
+                "pause_at": pause_at,
+                "slots": slots or [],
+            },
+        )
+        async def run():
+            ctrl = sc_mod.StreamController(asyncio.get_running_loop())
+            ctrl.playlist_managers[cid] = pm
+            calls = []
+
+            def _cap(title, details, level="WARNING", key=None, cooldown=120.0):
+                calls.append((title, level, dict(details)))
+
+            with patch.object(sc_mod, "schedule_log_alert", _cap):
+                ctrl.set_schedule(cid, True, "19:00", "23:00")
+
+            return calls
+
+        calls = asyncio.run(run())
+        self.assertEqual(calls[0][0], "Channel Schedule Updated")
+        self.assertEqual(calls[0][1], "INFO")
+        self.assertEqual(calls[0][2]["Enabled"], "True")
+        self.assertEqual(calls[0][2]["Start"], "19:00")
+        self.assertEqual(calls[0][2]["Pause"], "23:00")
+
     def test_build_alert_rich_serializes(self):
         from tgstream import controller
 
