@@ -426,6 +426,40 @@ class TestInteractiveJumpPicker(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_bulk_restart_and_stop_require_confirmation(self):
+        cid = -100999
+        message = SimpleNamespace(chat=SimpleNamespace(id=9001), id=81)
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace()},
+            states={cid: {"running": True, "paused": False, "paused_idle": False}},
+            restart=AsyncMock(),
+            stop=AsyncMock(),
+        )
+
+        async def run():
+            for callback_data, expected_label in (
+                ("remote_restart_all", "Restart Running"),
+                ("remote_stop_all", "Stop All"),
+            ):
+                query = SimpleNamespace(
+                    data=callback_data,
+                    message=message,
+                    answer=AsyncMock(),
+                )
+                with (
+                    patch.object(status_mod, "controller", fake_ctrl),
+                    patch.object(status_mod, "safe_edit", new=AsyncMock()) as mock_edit,
+                ):
+                    await status_mod.control_callback.__wrapped__(SimpleNamespace(), query)
+
+                query.answer.assert_awaited_once_with()
+                rich = mock_edit.await_args.args[1]
+                self.assertIn(expected_label, str(rich))
+                fake_ctrl.restart.assert_not_awaited()
+                fake_ctrl.stop.assert_not_awaited()
+
+        asyncio.run(run())
+
     def test_playlist_callback_refreshes_list_when_channel_was_removed(self):
         from tgstream.handlers import playlist as playlist_mod
 

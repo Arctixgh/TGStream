@@ -325,9 +325,14 @@
         const badgeEl = card.querySelector('[data-slot="badge"]');
         if (badgeEl) {
           const dispState = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
-          badgeEl.className = `badge ${dispState}`;
+          const combinedState = isScheduled && isSleeping ? "scheduled • sleeping" : dispState;
+          const baseClass = isScheduled ? "scheduled" : dispState;
+          badgeEl.className = `badge ${baseClass}`;
           const icon = isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
-          badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(dispState)}`;
+          badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(combinedState)}`;
+          badgeEl.title = isScheduled && isSleeping
+            ? "Scheduled off-hours; channel is sleeping until a viewer connects"
+            : combinedState;
         }
 
         // Update status border color

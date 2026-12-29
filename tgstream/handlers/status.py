@@ -2338,6 +2338,46 @@ async def control_callback(client, query: CallbackQuery):
         await query.answer(UI_MESSAGES["channel_control_stale"], show_alert=True)
         return await _recover_stale_control_panel(key, query.message)
 
+    if data in ("remote_restart_all", "remote_stop_all"):
+        action = "restart" if data == "remote_restart_all" else "stop"
+        targets = _dashboard_bulk_targets()[action]
+        if not targets:
+            message_key = "no_channels_to_stop" if action == "stop" else "no_channels_available"
+            await query.answer(UI_MESSAGES[message_key], show_alert=True)
+            text, markup = _dashboard_for_key(key)
+            return await safe_edit(query.message, text, reply_markup=markup)
+        label = UI_BUTTONS["restart_all"] if action == "restart" else UI_BUTTONS["stop_all"]
+        btn = ButtonBuilder()
+        btn.data_button("✅ Confirm", f"remote_bulk_confirm:{action}", style=ButtonStyle.DANGER)
+        btn.data_button(f"❌ {UI_BUTTONS['cancel']}", "remote_bulk_cancel", style=ButtonStyle.PRIMARY)
+        rich = MESSAGE(
+            H(f"⚠️ Confirm {label}", size=2),
+            P(f"This action affects {len(targets)} running channel(s)."),
+        )
+        await query.answer()
+        return await safe_edit(query.message, rich, reply_markup=btn.build_menu(2))
+
+    if data == "remote_bulk_cancel":
+        await query.answer("Cancelled.")
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
+    if data in ("remote_bulk_confirm:restart", "remote_bulk_confirm:stop"):
+        action = data.rsplit(":", 1)[1]
+        targets = _dashboard_bulk_targets()[action]
+        if not targets:
+            await query.answer(UI_MESSAGES["no_channels_available"], show_alert=True)
+            text, markup = _dashboard_for_key(key)
+            return await safe_edit(query.message, text, reply_markup=markup)
+        if action == "restart":
+            for target_cid in targets:
+                await controller.restart(target_cid)
+        else:
+            await controller.stop()
+        await query.answer(f"✅ {UI_BUTTONS['restart_all'] if action == 'restart' else UI_BUTTONS['stop_all']} completed.")
+        text, markup = _dashboard_for_key(key)
+        return await safe_edit(query.message, text, reply_markup=markup)
+
     if (
         data in ("remote_add_channel", "remote_add_cancel", "remote_remove_list")
         or data.startswith("remote_remove:")
@@ -2352,8 +2392,6 @@ async def control_callback(client, query: CallbackQuery):
         "remote_start_all": ("start", "no_channels_to_start"),
         "remote_pause_all": ("pause", "no_channels_to_pause"),
         "remote_resume_all": ("resume", "no_channels_to_resume"),
-        "remote_restart_all": ("restart", None),
-        "remote_stop_all": ("stop", "no_channels_to_stop"),
     }.get(data)
     if bulk_action:
         target_type, no_target_message = bulk_action

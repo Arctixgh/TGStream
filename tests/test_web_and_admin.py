@@ -132,6 +132,8 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertIn("kv-ends", channels_js)
         self.assertIn("kv-access", channels_js)
         self.assertIn("white-space: nowrap;", admin_css)
+        self.assertIn('const combinedState = isScheduled && isSleeping ? "scheduled • sleeping" : dispState', channels_js)
+        self.assertIn("Scheduled off-hours; channel is sleeping until a viewer connects", channels_js)
 
     def test_admin_console_configured_channels_section(self):
         html = admin_web._render_html("admin_console.html")
