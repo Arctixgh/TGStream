@@ -294,6 +294,8 @@ async def internal_media_stream(job_id: str, request: Request):
 
 
 def _is_channel_scheduled_off(controller, cid: int, sched: dict | None, now_hm: str) -> bool:
+    if cid in (getattr(controller, "_scheduled_overrides", None) or ()):
+        return False
     checker = getattr(controller, "_is_in_scheduled_pause", None)
     in_window = bool(checker(sched, now_hm)) if callable(checker) else False
     return bool(
@@ -315,7 +317,14 @@ def _classify_stream_state(ctrl: dict, stream: dict, is_sched_off: bool) -> str:
     return "sleeping"
 
 
-def _is_playback_allowed(ctrl: dict, state: str, paused_idle: bool) -> bool:
+def _is_playback_allowed(
+    ctrl: dict,
+    state: str,
+    paused_idle: bool,
+    schedule_paused: bool = False,
+) -> bool:
+    if schedule_paused:
+        return False
     if state in ("idle", "paused"):
         return False
     if state == "scheduled" and not paused_idle:
@@ -351,13 +360,17 @@ def _collect_streams_payload() -> dict:
             sched.get("enabled")
             and StreamController._schedule_windows(sched)
             and ctrl.get("running")
-            and (ctrl.get("paused") or is_sched_off)
+            and (
+                is_sched_off
+                or cid in (getattr(controller, "_scheduled_paused", None) or ())
+            )
         )
         state = _classify_stream_state(ctrl, stream, is_sched_off)
         hls_ready = hls_ready and not schedule_paused and _is_playback_allowed(
             ctrl,
             state,
             bool(ctrl.get("paused_idle")),
+            schedule_paused,
         )
         next_start = fmt_next_schedule_start(sched, now_hm)
 
@@ -742,7 +755,11 @@ async def hls_files(cid: str, file_name: str):
             is_sched_off = _is_channel_scheduled_off(controller, cid_int, sched, now_hm)
             state = _classify_stream_state(ctrl, stream, is_sched_off)
             paused_idle = bool(ctrl.get("paused_idle"))
-            if not _is_playback_allowed(ctrl, state, paused_idle):
+            schedule_paused = bool(
+                cid_int in (getattr(controller, "_scheduled_paused", None) or ())
+                or (is_sched_off and state == "scheduled")
+            )
+            if not _is_playback_allowed(ctrl, state, paused_idle, schedule_paused):
                 raise HTTPException(status_code=409, detail="Channel is currently paused")
         controller.touch_viewer(cid_int)
 

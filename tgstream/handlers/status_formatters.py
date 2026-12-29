@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from tgstream import timezone
-from tgstream.content import UI_STATE_SCHEDULE, UI_STATE_SCHEDULE_PAUSED
+from tgstream.content import UI_STATE_SCHEDULE_PAUSED
 
 
 def fmt_size(size: float) -> str:
@@ -190,11 +190,10 @@ def state_icon(
     stream: dict,
     in_sched_pause: bool = False,
     schedule_active: bool = False,
+    schedule_paused: bool = False,
 ) -> tuple[str, str]:
     """Return (icon, label) for the current stream state."""
     if ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"):
-        if schedule_active:
-            return "⏰", UI_STATE_SCHEDULE
         if stream.get("running"):
             return "▶️", "Live"
         return "⏳", "Buffering"
@@ -203,7 +202,7 @@ def state_icon(
             return "⏰", "Scheduled"
         return "⛔", "Idle"
     if ctrl.get("paused"):
-        if in_sched_pause or schedule_active:
+        if schedule_paused:
             return "⏰", UI_STATE_SCHEDULE_PAUSED
         return "⏸", "Paused"
     if ctrl.get("paused_idle") and schedule_active:

@@ -266,7 +266,10 @@ def _build_overview() -> dict:
             sched.get("enabled")
             and StreamController._schedule_windows(sched)
             and ctrl.get("running")
-            and (ctrl.get("paused") or in_scheduled_pause)
+            and (
+                in_scheduled_pause
+                or cid in (getattr(controller, "_scheduled_paused", None) or ())
+            )
         )
         next_start = fmt_next_schedule_start(sched, now_hm)
 
@@ -275,6 +278,7 @@ def _build_overview() -> dict:
             ctrl,
             stream_state,
             bool(ctrl.get("paused_idle")),
+            schedule_paused,
         )
 
         cur_msg_id = player.get("current_id") or stream.get("msg_id")

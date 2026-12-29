@@ -57,6 +57,7 @@ class StreamController:
         self._last_sched_minute: Dict[int, str] = {}
         self._scheduled_skipped: Set[int] = set()
         self._scheduled_paused: Set[int] = set()
+        self._scheduled_overrides: Set[int] = set()
         self._manual_idle_wake_alerts: Set[int] = set()
 
         # auto-pause on viewer inactivity
@@ -187,6 +188,7 @@ class StreamController:
         self._warmed_up_at.pop(cid, None)
         self._scheduled_skipped.discard(cid)
         self._scheduled_paused.discard(cid)
+        self._scheduled_overrides.discard(cid)
         self._manual_idle_wake_alerts.discard(cid)
         self._buffering_channels.discard(cid)
         self.last_client.pop(cid, None)
@@ -292,6 +294,8 @@ class StreamController:
 
     def is_scheduled_off(self, cid: int, now_hm: Optional[str] = None) -> bool:
         """Return True if channel is in scheduled off-hours or tracked as skipped/paused by the scheduler."""
+        if cid in self._scheduled_overrides:
+            return False
         pm = self.playlist_managers.get(cid)
         sched = getattr(pm, "schedule", None) if pm else None
         if now_hm is None:
@@ -308,7 +312,7 @@ class StreamController:
         self._ensure_scheduler_running()
         targets = [cid] if cid is not None else list(self.playlist_managers.keys())
         now_hm = ""
-        if cid is None:
+        if targets:
             from datetime import datetime
             from tgstream import timezone as tz
             now_hm = datetime.now(tz).strftime("%H:%M")
@@ -336,9 +340,18 @@ class StreamController:
                         f"(scheduled off-hours {sched.get('pause_at')}–{sched.get('start_at')})"
                     )
                     return
+            else:
+                sched = getattr(self.playlist_managers[target_cid], "schedule", None)
+                if not self._is_in_scheduled_pause(sched, now_hm):
+                    self._scheduled_overrides.discard(target_cid)
 
             await self.init_hls(target_cid)
             await self.playlist_managers[target_cid].start()
+
+            if cid is not None:
+                sched = getattr(self.playlist_managers[target_cid], "schedule", None)
+                if self._is_in_scheduled_pause(sched, now_hm):
+                    self._scheduled_overrides.add(target_cid)
 
             self._scheduled_skipped.discard(target_cid)
             self._scheduled_paused.discard(target_cid)
@@ -430,6 +443,7 @@ class StreamController:
                         self._last_sched_minute[cid] = now_hm
                         self._scheduled_skipped.discard(cid)
                         self._scheduled_paused.discard(cid)
+                        self._scheduled_overrides.discard(cid)
                         if not ctrl.get("running"):
                             await self.start(cid)
                         elif ctrl.get("paused"):
@@ -475,6 +489,7 @@ class StreamController:
         self._persist_playback_position(target_cid)
         self._scheduled_skipped.discard(target_cid)
         self._scheduled_paused.discard(target_cid)
+        self._scheduled_overrides.discard(target_cid)
         self._manual_idle_wake_alerts.discard(target_cid)
         self.pending_seek.pop(target_cid, None)
         if target_cid in self.states:
@@ -546,6 +561,7 @@ class StreamController:
 
     def pause(self, cid: int):
         self._scheduled_paused.discard(cid)
+        self._scheduled_overrides.discard(cid)
         self._persist_playback_position(cid)
         if cid in self.states:
             self.states[cid]["paused"] = True
@@ -563,6 +579,15 @@ class StreamController:
 
     def resume(self, cid: int):
         self._scheduled_paused.discard(cid)
+        pm = self.playlist_managers.get(cid)
+        sched = getattr(pm, "schedule", None) if pm else None
+        from datetime import datetime
+        from tgstream import timezone as tz
+        now_hm = datetime.now(tz).strftime("%H:%M")
+        if self._is_in_scheduled_pause(sched, now_hm):
+            self._scheduled_overrides.add(cid)
+        else:
+            self._scheduled_overrides.discard(cid)
         was_idle = bool(self.states.get(cid, {}).get("paused_idle"))
         if cid in self.states:
             self.states[cid]["paused"] = False
@@ -980,6 +1005,7 @@ class StreamController:
         in_pause = self._is_in_scheduled_pause(getattr(pm, "schedule", None), now_hm)
         ctrl = self.states.get(cid) or {}
         if in_pause:
+            self._scheduled_overrides.discard(cid)
             if ctrl.get("running") and not ctrl.get("paused"):
                 self.pause(cid)
                 self._scheduled_paused.add(cid)

@@ -247,6 +247,8 @@ def _status_channel_msg_id(stream: dict, player: dict) -> int:
 
 
 def _is_channel_scheduled_off(cid: int, sched: dict | None = None, now_hm: str | None = None) -> bool:
+    if cid in (getattr(controller, "_scheduled_overrides", None) or ()):
+        return False
     if sched is None:
         pms = getattr(controller, "playlist_managers", None)
         pm = pms.get(cid) if isinstance(pms, dict) else None
@@ -314,9 +316,17 @@ def build_status_text(
         sched = data.get("schedule")
         now_hm = datetime.now(timezone).strftime("%H:%M")
         in_sched_pause = _is_channel_scheduled_off(cid, sched, now_hm)
+        schedule_paused = bool(
+            ctrl.get("running")
+            and (
+                in_sched_pause
+                or cid in (getattr(controller, "_scheduled_paused", None) or ())
+            )
+        )
         icon, label  = state_icon(
             ctrl, stream, in_sched_pause=in_sched_pause,
             schedule_active=_is_scheduled_playback_active(sched, now_hm),
+            schedule_paused=schedule_paused,
         )
         client_idx   = controller.last_client.get(cid, "—")
         track_pos    = player.get("current_index", 0) + 1
@@ -539,9 +549,17 @@ def build_dashboard(page: int = 0, auto: bool = False) -> tuple[object, object]:
 
             sched = data.get("schedule")
             in_sched_pause = _is_channel_scheduled_off(cid, sched)
+            schedule_paused = bool(
+                ctrl.get("running")
+                and (
+                    in_sched_pause
+                    or cid in (getattr(controller, "_scheduled_paused", None) or ())
+                )
+            )
             icon, label = state_icon(
                 ctrl, stream, in_sched_pause=in_sched_pause,
                 schedule_active=_is_scheduled_playback_active(sched),
+                schedule_paused=schedule_paused,
             )
             track       = player.get("current_index", 0) + 1
             total       = player.get("playlist_size", 0)
@@ -759,9 +777,17 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
     sched = data.get("schedule")
     now_hm = datetime.now(timezone).strftime("%H:%M")
     in_sched_pause = _is_channel_scheduled_off(cid, sched, now_hm)
+    schedule_paused = bool(
+        ctrl.get("running")
+        and (
+            in_sched_pause
+            or cid in (getattr(controller, "_scheduled_paused", None) or ())
+        )
+    )
     icon, label = state_icon(
         ctrl, stream, in_sched_pause=in_sched_pause,
         schedule_active=_is_scheduled_playback_active(sched, now_hm),
+        schedule_paused=schedule_paused,
     )
     client_idx  = controller.last_client.get(cid, "—")
     track       = player.get("current_index", 0) + 1
@@ -1820,9 +1846,17 @@ async def streams_cmd(_, message: Message):
     for cid in channels:
         st = controller.status(cid)
         in_sched_pause = _is_channel_scheduled_off(cid, st.get("schedule"), now_hm)
+        schedule_paused = bool(
+            st["controller"].get("running")
+            and (
+                in_sched_pause
+                or cid in (getattr(controller, "_scheduled_paused", None) or ())
+            )
+        )
         icon, label = state_icon(
             st["controller"], st["stream"], in_sched_pause=in_sched_pause,
             schedule_active=_is_scheduled_playback_active(st.get("schedule"), now_hm),
+            schedule_paused=schedule_paused,
         )
         player = st["player"]
         ch_name = fmt_name(st["playlist"].get("channel_name") or str(cid), 24)
@@ -1899,9 +1933,17 @@ def _build_playback_action_rich(
     plist = data["playlist"]
 
     in_sched_pause = _is_channel_scheduled_off(cid, data.get("schedule"))
+    schedule_paused = bool(
+        ctrl.get("running")
+        and (
+            in_sched_pause
+            or cid in (getattr(controller, "_scheduled_paused", None) or ())
+        )
+    )
     state_ic, state_lbl = state_icon(
         ctrl, stream, in_sched_pause=in_sched_pause,
         schedule_active=_is_scheduled_playback_active(data.get("schedule")),
+        schedule_paused=schedule_paused,
     )
     client_idx = controller.last_client.get(cid, "—")
     ch_name = fmt_name(plist.get("channel_name") or str(cid), 30)

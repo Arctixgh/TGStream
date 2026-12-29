@@ -581,9 +581,17 @@ class TestIdlePause(unittest.TestCase):
         )
         self.assertEqual(fmt_schedule({"enabled": False}, in_sched_pause=False), "Off")
         self.assertEqual(state_icon({"running": False, "paused": False}, {}, in_sched_pause=True), ("⏰", "Scheduled"))
-        self.assertEqual(state_icon({"running": True, "paused": True}, {}, in_sched_pause=True), ("⏰", "Schedule Paused"))
         self.assertEqual(
-            state_icon({"running": True, "paused": True, "paused_idle": True}, {}, in_sched_pause=True),
+            state_icon({"running": True, "paused": True}, {}, in_sched_pause=True, schedule_paused=True),
+            ("⏰", "Schedule Paused"),
+        )
+        self.assertEqual(
+            state_icon(
+                {"running": True, "paused": True, "paused_idle": True},
+                {},
+                in_sched_pause=True,
+                schedule_paused=True,
+            ),
             ("⏰", "Schedule Paused"),
         )
         self.assertEqual(
@@ -592,7 +600,7 @@ class TestIdlePause(unittest.TestCase):
                 {"running": True},
                 schedule_active=True,
             ),
-            ("⏰", "Schedule"),
+            ("▶️", "Live"),
         )
         self.assertEqual(
             state_icon(
@@ -600,7 +608,7 @@ class TestIdlePause(unittest.TestCase):
                 {"running": False},
                 schedule_active=True,
             ),
-            ("⏰", "Schedule Paused"),
+            ("⏸", "Paused"),
         )
 
     def test_schedule_status_tracks_pause_resume_and_restart(self):
@@ -623,14 +631,22 @@ class TestIdlePause(unittest.TestCase):
             ctrl.start = start_channel
 
             with patch("tgstream.helpers.stream_controller.schedule_log_alert"):
-                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule")
+                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Live")
                 ctrl.pause(cid)
-                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule Paused")
+                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Paused")
                 ctrl.resume(cid)
-                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule")
+                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Live")
                 ctrl.pause(cid)
                 await ctrl.restart(cid)
-                self.assertEqual(state_icon(ctrl.states[cid], stream, schedule_active=True)[1], "Schedule Paused")
+                self.assertEqual(
+                    state_icon(
+                        ctrl.states[cid],
+                        stream,
+                        schedule_active=True,
+                        schedule_paused=cid in ctrl._scheduled_paused,
+                    )[1],
+                    "Schedule Paused",
+                )
 
         from tgstream.handlers.status_formatters import state_icon
 

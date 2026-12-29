@@ -313,7 +313,7 @@ class TestEpgAndM3U(unittest.TestCase):
         self.assertTrue(ch["schedule_paused"])
         self.assertEqual(ch["file_name"], "Scheduled off-hours (starts 07:00)")
 
-    def test_schedule_pause_state_is_returned_separately_from_transport_state(self):
+    def test_manual_pause_in_active_schedule_is_not_schedule_paused(self):
         cid = -1003517298644
         sched = {"enabled": True, "start_at": "09:00", "pause_at": "23:00"}
         fake_ctrl = SimpleNamespace(
@@ -343,7 +343,7 @@ class TestEpgAndM3U(unittest.TestCase):
         channel = next(ch for ch in payload["channels"] if ch["cid"] == cid)
         self.assertEqual(channel["state"], "paused")
         self.assertTrue(channel["schedule_active"])
-        self.assertTrue(channel["schedule_paused"])
+        self.assertFalse(channel["schedule_paused"])
 
         sched.update({"start_at": "", "pause_at": ""})
         with patch("tgstream.controller", fake_ctrl):
@@ -351,6 +351,41 @@ class TestEpgAndM3U(unittest.TestCase):
         channel = next(ch for ch in payload["channels"] if ch["cid"] == cid)
         self.assertFalse(channel["schedule_active"])
         self.assertFalse(channel["schedule_paused"])
+
+    def test_manual_schedule_override_reports_live_in_off_hours(self):
+        cid = -1003517298645
+        sched = {"enabled": True, "start_at": "09:00", "pause_at": "23:00"}
+        fake_session = SimpleNamespace(
+            running=True,
+            latest_playlist="#EXTM3U",
+            playlist_path="/tmp/index.m3u8",
+        )
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace()},
+            playlist_players={},
+            hls_sessions={cid: fake_session},
+            last_client={},
+            _scheduled_skipped=set(),
+            _scheduled_paused=set(),
+            _scheduled_overrides={cid},
+            _is_in_scheduled_pause=Mock(return_value=True),
+            status=lambda channel_id: {
+                "controller": {"running": True, "paused": False, "paused_idle": False},
+                "stream": {"running": True},
+                "playback": {},
+                "playlist": {"channel_name": "Manual Override"},
+                "player": {"current_index": 0, "playlist_size": 1, "current_id": 1, "next_id": None},
+                "schedule": sched,
+                "upcoming": [],
+            },
+        )
+        with patch("tgstream.controller", fake_ctrl):
+            payload = web_server._collect_streams_payload()
+
+        channel = next(ch for ch in payload["channels"] if ch["cid"] == cid)
+        self.assertEqual(channel["state"], "live")
+        self.assertFalse(channel["schedule_paused"])
+        self.assertTrue(channel["hls_ready"])
 
 
 if __name__ == "__main__":
