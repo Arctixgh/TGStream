@@ -109,6 +109,7 @@ class StreamController:
                 check_interval=3600,
                 limit=5000,
             )
+            manager.load()
 
             player = PlaylistPlayer(manager)
 

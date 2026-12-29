@@ -111,6 +111,32 @@ class _FakeJob:
 
 
 class TestIdlePause(unittest.TestCase):
+    def test_init_channels_loads_saved_schedule_before_bulk_start(self):
+        async def _run():
+            loop = asyncio.get_running_loop()
+            ctrl = StreamController(loop)
+
+            class _FakeManager:
+                def __init__(self, **kwargs):
+                    self.chat_id = kwargs["chat_id"]
+                    self.schedule = {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
+
+                def load(self):
+                    self.schedule = {
+                        "enabled": True,
+                        "start_at": "09:00",
+                        "pause_at": "10:00",
+                        "slots": [{"enabled": True, "start_at": "09:00", "pause_at": "10:00"}],
+                    }
+                    return True
+
+            with patch("tgstream.helpers.stream_controller.PlaylistManager", _FakeManager):
+                await ctrl.init_channels([-100777])
+
+            self.assertTrue(ctrl.playlist_managers[-100777].schedule["enabled"])
+
+        asyncio.run(_run())
+
     def test_viewer_does_not_wake_channel_paused_by_schedule(self):
         loop = asyncio.new_event_loop()
         try:
