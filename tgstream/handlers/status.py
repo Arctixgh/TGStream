@@ -296,6 +296,14 @@ def build_status_text(
         stream = data["stream"]
         player = data["player"]
         plist  = data["playlist"]
+        playback_mode = data.get("playback_mode") or "loop-all"
+        mode_labels = {
+            "loop-all": UI_BUTTONS["mode_loop_all"],
+            "shuffle": UI_BUTTONS["mode_shuffle"],
+            "loop-one": UI_BUTTONS["mode_loop_one"],
+            "stop-after-current": UI_BUTTONS["mode_stop_after"],
+        }
+        mode_label = mode_labels.get(playback_mode, playback_mode)
 
         sched = data.get("schedule")
         now_hm = datetime.now(timezone).strftime("%H:%M")
@@ -323,6 +331,7 @@ def build_status_text(
                 KV_ROW(UI_STATUS, CONCAT(icon, " ", B(label))),
                 KV_ROW(UI_CLIENT, CODE(f"#{client_idx}")),
                 KV_ROW(UI_PLAYLIST, I(f"📭 {UI_PLAYLIST_EMPTY}")),
+                KV_ROW("Playback Mode", CODE(mode_label)),
             ]
             if sched and sched.get("enabled"):
                 rows.append(KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_sched_pause, now_hm))))
@@ -332,6 +341,7 @@ def build_status_text(
                 KV_ROW(UI_STATUS, CONCAT(icon, " ", B(label))),
                 KV_ROW(UI_CLIENT, CODE(f"#{client_idx}")),
                 KV_ROW(UI_TRACK, CONCAT(CODE(track_str), "  ·  🆔 ", CODE(cur_mid_int or "—"))),
+                KV_ROW("Playback Mode", CODE(mode_label)),
             ]
             if sched and sched.get("enabled"):
                 rows.append(KV_ROW(UI_LABELS["schedule"], CODE(fmt_schedule(sched, in_sched_pause, now_hm))))
@@ -351,6 +361,7 @@ def build_status_text(
             rows = [
                 KV_ROW(UI_LABELS["status"], CONCAT(icon, " ", B(label), "  ·  🤖 ", CODE(f"#{client_idx}"))),
                 KV_ROW(UI_LABELS["track"], CONCAT(CODE(track_str), "  ·  🆔 ", CODE(msg_id))),
+                KV_ROW("Playback Mode", CODE(mode_label)),
                 KV_ROW(UI_LABELS["file"], CODE(file_name)),
                 KV_ROW(UI_LABELS["playback"], CONCAT("⏱ ", CODE(pos_str), "  ·  🏁 ", CODE(ends_str))),
                 KV_ROW(UI_LABELS["progress"], CONCAT(bar, " ", B(f"{pct:.1f}%"))),

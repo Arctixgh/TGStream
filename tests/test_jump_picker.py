@@ -11,6 +11,29 @@ from tgstream.handlers import status as status_mod
 
 
 class TestInteractiveJumpPicker(unittest.TestCase):
+    def test_status_page_includes_playback_mode(self):
+        cid = -1003613880985
+        fake_ctrl = SimpleNamespace(
+            playlist_managers={cid: SimpleNamespace()},
+            states={cid: {"running": True, "paused": False, "paused_idle": False}},
+            last_client={cid: 4},
+            status=lambda _cid: {
+                "controller": {"running": True, "paused": False, "paused_idle": False},
+                "stream": {"running": True, "file_name": "Episode.mkv", "msg_id": 9},
+                "player": {"current_index": 6, "playlist_size": 1218, "current_id": 9, "next_id": 55},
+                "playlist": {"channel_name": "Scheduled Ch"},
+                "playback": {"duration_sec": 1200, "elapsed_sec": 100, "remaining_sec": 1100},
+                "schedule": {"enabled": False},
+                "playback_mode": "shuffle",
+            },
+        )
+
+        with patch.object(status_mod, "controller", fake_ctrl):
+            rich = status_mod.build_status_text()
+
+        self.assertIn("Playback Mode", str(rich))
+        self.assertIn("Shuffle", str(rich))
+
     def test_scheduled_paused_channel_does_not_report_switching(self):
         cid = -1003613880985
         fake_ctrl = SimpleNamespace(
