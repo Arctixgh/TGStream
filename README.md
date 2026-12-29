@@ -62,7 +62,9 @@ flowchart LR
 - **Python Packages** (from [`requirements.txt`](requirements.txt)):
   - `wzgram[fast]==3.1.7` & `WarpCrypto==2.1.0`
   - `fastapi==0.136.1` & `uvicorn==0.46.0`
+  - `pymongo>=4.6.0` for direct MongoDB storage
   - `pydantic_core==2.46.3`, `PySocks==1.7.1`, `pytz==2026.1.post1`
+  - `python-dotenv` & `itsdangerous`
 
 ---
 
@@ -145,7 +147,8 @@ docker run -d --name tgstream --env-file .env -p 8080:8080 arctixhub/tgstream:la
 | `DB_URI` | When `DB_MODE=mongodb` | `""` | MongoDB connection string |
 | `DB_NAME` | No | `tgstream` | Database name |
 | `DB_BRIDGE_URL` | When `DB_MODE=bridge` | `""` | Deployed Cloudflare Worker URL (e.g. `https://tgstream-db-bridge.<subdomain>.workers.dev`) |
-| `DB_BRIDGE_TOKEN` | Recommended for `bridge` | `""` | Bearer secret token shared between `.env` and the Cloudflare Worker |
+| `DB_BRIDGE_TOKEN` | When `DB_MODE=bridge` | `""` | Required bearer secret shared between `.env` and the Cloudflare Worker |
+| `DB_SQLITE_PATH` | No | `""` | Optional SQLite database path; defaults to `playlist/tgstream.db` |
 | `MULTI_TOKEN1`..`15` | No | `""` | Additional bot tokens used as download workers |
 | `CHANNELS` | No | `""` | Legacy comma-separated startup channel IDs; merged with channels saved from the admin player selector. |
 | `CHANNELSLIST` | No | `""` | Comma-separated IDs available in the admin selector; this list alone does not register them for startup. Admin selections are saved for startup. |
@@ -162,7 +165,7 @@ docker run -d --name tgstream --env-file .env -p 8080:8080 arctixhub/tgstream:la
 | `WORKERS` | No | `6` | Pyrogram worker count per client |
 | `SLEEP_THRESHOLD` | No | `30` | Automatic FloodWait sleep threshold (seconds) |
 | `MAX_CONCURRENT_TRANSMISSIONS` | No | `10` | Max concurrent transmissions per client |
-| `LOG_LEVEL` | No | `INFO` | Minimum log level. At `INFO`, warnings are hidden; see logging levels below. |
+| `LOG_LEVEL` | No | `INFO` | Minimum log level. At `INFO`, warnings are hidden from the console but remain in `log.txt`; see logging levels below. |
 | `USER_SESSION` | No | `""` | Optional Pyrogram user session string (also obtainable via Admin QR Login) |
 | `ADMIN_USERNAME` | Yes for web console | — | Choose a unique web console username |
 | `ADMIN_PASSWORD` | Yes for web console | — | Set a unique password of at least 12 characters |
@@ -171,12 +174,12 @@ docker run -d --name tgstream --env-file .env -p 8080:8080 arctixhub/tgstream:la
 
 ### Logging Levels
 
-`LOG_LEVEL` applies to both the console and `log.txt`. Change it in `.env` and restart the application for the new level to take effect.
+`LOG_LEVEL` sets the minimum level for both handlers. At `INFO`, warning records are filtered from the console but are still written to `log.txt`. Change it in `.env` and restart the application for the new level to take effect.
 
 | Value | Logs shown |
 |---|---|
 | `DEBUG` | Debug, info, warning, error, and critical |
-| `INFO` *(default)* | Info and errors; warning logs are hidden |
+| `INFO` *(default)* | Info and above in `log.txt`; warnings are hidden from the console |
 | `WARNING` | Warning, error, and critical |
 | `ERROR` | Error and critical |
 | `CRITICAL` | Critical only |
@@ -253,7 +256,7 @@ TGStream persists playlists and channel state via [storage.py](tgstream/helpers/
 |---|---|---|
 | `json` *(default)* | Local PC / quick start | None (writes `playlist/*.json`) |
 | `sqlite` | Single-server / Termux (ACID local DB) | None (writes `playlist/tgstream.db`, optional `DB_SQLITE_PATH`) |
-| `mongodb` | VPS / Docker / PC | `pip install pymongo` + `DB_URI` |
+| `mongodb` | VPS / Docker / PC | `DB_URI` (`pymongo` is included in `requirements.txt`) |
 | `bridge` | **Termux (Android)** / restricted networks | Deployed `cf-worker/` + `DB_BRIDGE_URL` + `DB_BRIDGE_TOKEN` |
 
 ### Setting Up `DB_MODE=bridge` (Cloudflare Worker → MongoDB Atlas)
@@ -305,7 +308,7 @@ The web server is a FastAPI application. `/api/v1` is the canonical, OpenAPI-doc
 | `GET /api/v1` | API version and resource discovery |
 | `GET /api/v1/health` | Liveness and aggregate client/playlist counts |
 | `GET /api/v1/streams` | Live channel state, track progress, `Ends` ETA, throughput, and base URLs |
-| `GET /playlist.m3u` | IPTV M3U playlist with `url-tvg` EPG auto-discovery, `tvg-id`, `tvg-chno`, and `tvg-logo` (excludes `idle`, `paused`, and `scheduled` off-hours channels) |
+| `GET /playlist.m3u` | IPTV M3U playlist with `url-tvg` EPG auto-discovery, `tvg-id`, `tvg-chno`, and `tvg-logo` (excludes `idle`, `paused`, and off-hours scheduled channels, except scheduled channels sleeping due to idle pause) |
 | `GET /epg.xml` | Standard XMLTV EPG (Now Playing + upcoming queue with auto-cached track metadata); gzipped alias at `/epg.xml.gz` |
 | `GET /api/v1/channel/{cid}/logo` | Cached Telegram channel logo JPEG (`404` when unavailable) |
 | `GET /hls/{cid}/{file_name}` | Live `.m3u8` playlist and `.ts` media segments |
@@ -320,7 +323,7 @@ The web UI loads Font Awesome Free 6.7.2 from jsDelivr for decorative icons, so 
 - `GET /admin` serves the login page when unauthenticated and the 5-tab control console once signed in (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), protected by signed session cookies and login rate limiting (`5` attempts in `300s`, followed by a `300s` lockout). Sessions expire after 8 hours, use `SameSite=Lax`, and are marked `Secure` when `ADMIN_COOKIE_SECURE=true` behind HTTPS. The web server refuses to start with the default `admin/admin` credential pair or a password shorter than 12 characters.
 - Every `/api/v1/admin/*` route except login and logout requires a valid admin session (`401 Unauthorized` otherwise). The diagnostic `/status` compatibility route is also protected:
   - **Session & Overview**: `POST /api/v1/admin/login`, `POST /api/v1/admin/logout`, `GET /api/v1/admin/overview`, and `GET /api/v1/admin/status`.
-  - **Channels & Playback**: Start/Stop All, add & start one or more comma-separated channel IDs in the web console (`/api/v1/admin/channels/add`), channel logo avatars, live-channel count badge in the navigation bar (hidden when zero channels are live), collapsed-by-default **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, clear no-op Pause feedback that preserves schedules, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), schedule-aware status badges, and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview including generated 5-second covers and probed metadata for document videos, optional **Start At** timestamp with a one-click **⏱ Current** live position button, and centered seek frame preview).
+  - **Channels & Playback**: Start/Stop All, add & start one or more comma-separated channel IDs in the web console (`/api/v1/admin/channels/add`), channel logo avatars, live-channel count badge in the navigation bar (hidden when zero channels are live), collapsed-by-default **Now Playing & Breakdown** card with current video cover preview, per-channel Start, Stop, Pause, Resume, Skip, Prev, Next, Restart, Hard Reset, clear no-op Pause feedback that preserves schedules, live clickable timeline seek bar & quick seek controls (`-30s`, `+30s`, `+2m`, `mm:ss` / `%`), schedule-aware status badges (**Schedule** while scheduled playback is active and **Schedule Paused** while it is paused), and an interactive **Jump Browser** (48 tracks/page, clickable `📄 X/Y` range cards, `#track`/Msg ID search, cover & metadata preview including generated 5-second covers and probed metadata for document videos, optional **Start At** timestamp with a one-click **⏱ Current** live position button, and centered seek frame preview).
   - **Playlists**: Select channels using the visual picker with channel names, IDs, avatars, and selected-state styling; Start, Stop, Pause, Resume, Scan Now, Restart, Clear, channel logo header, manual Refresh + 3s Auto-Refresh toggle, browse/search track IDs, jump-to-play, or delete single track IDs.
   - **Workers & Access Matrix**: Live worker load/DC table, including active preview transfers, and per-channel bot membership check (`/api/v1/admin/channels/check_access`).
   - **Live Logs**: Tail/filter `log.txt` (`All` / `Errors Only`), 3s auto-refresh, and direct `log.txt` download (`/api/v1/admin/logs/download`).
@@ -338,6 +341,8 @@ The web UI loads Font Awesome Free 6.7.2 from jsDelivr for decorative icons, so 
 .\myenv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
+The live Telegram bot test is skipped unless `TEST_USER_SESSION` is set. It contacts the configured bots and exercises their commands and buttons, so set it only when you intend to run that integration test.
+
 Includes unit & live integration tests covering HLS MPEG-TS PTS continuity, `IDLE_PAUSE_SEC` auto-pause & on-demand viewer wake-up, multi-slot channel scheduling & countdown timers, scheduled/live state classification, Admin and Telegram Pause no-op feedback, Admin Stop action routing, `/playlist.m3u` active-channel filtering, playlist persistence, storage backends (`json`, `sqlite` WAL roundtrip & JSON migration, `mongodb`, `bridge` keep-alive/retries/throttling/batch migration, SQLite offline write queue, background auto-sync, crash/restart recovery, duplicate coalescing, optimistic version guard, and start/stop/error/recovery alerts), ETA & progress seek (`-ss` input seeking, `parse_seek_spec`, seek-aligned `Size`), playback duration probing and fallback, RichText message enforcement, adaptive terminal logging & startup log truncation, remote alerts (including Next/Prev track & Stream Seeked file lookup & `tg://privatepost` deep links) & bootup delivery, worker speed benchmarks (with `t.me/c/...` post-link support), background worker webhook cleanup, and preview-transfer load accounting, `/check`, `/addchannel`, `/removechannel` channel-list picker, interactive Telegram Add/Remove Channel controls with 60s countdowns, no-arg channel pickers, & `/restart` full-process restart with `.restartmessage` recovery and 2-step randomized 4+4 Web Admin Panel verification, role-based `/start` (Main, Helper, & Worker bots with reactions) & `/help` views, `/panel` & Web channel logos, background `/control` & `/status` covers including generated 5-second document-video frames, document-video metadata, idle preview-streamer cleanup, multi-channel browser add and partial-failure handling, no-channel admin empty states, owner first-name links, live bulk-action counts and no-op alerts, Jump picker ranges (10k+ IDs) and expiry lock handling, `/seek` & seek callbacks, automatic `session/` folder creation, web/admin auth, seek/jump endpoints & JS syntax (`node --check`), QR SVG generation/login, and channel setup APIs.
 
 ---
@@ -346,6 +351,8 @@ Includes unit & live integration tests covering HLS MPEG-TS PTS continuity, `IDL
 
 <details>
 <summary>Click to expand directory tree</summary>
+
+This representative tree highlights major components; it omits some implementation and test modules for readability.
 
 ```text
 TgStream3.0Code/
