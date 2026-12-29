@@ -4363,6 +4363,11 @@ details.breakdown summary {
   border-left-color: var(--rose);
 }
 
+#channels-grid .card[data-state="scheduled-sleeping"] {
+  border-top: 1px solid var(--border-subtle);
+  border-left-color: #fb923c;
+}
+
 #channels-grid .card[data-state="sleeping"] {
   border-top: 1px solid var(--border-subtle);
   border-left-color: #818cf8;

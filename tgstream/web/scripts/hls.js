@@ -389,10 +389,11 @@
           : (isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state));
         const badgeIcon = isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";
         const badgeClass = isScheduled && isSleeping ? "scheduled-sleeping" : ch.state;
+        const cardState = badgeClass;
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
         return `
-          <article class="card${isWatching ? " is-watching" : ""}">
+          <article class="card${isWatching ? " is-watching" : ""}" data-state="${esc(cardState)}">
             <div class="card-top">
               <div class="ch-ident">
                 <div class="ch-avatar">${esc(initial)}${logoImg}</div>

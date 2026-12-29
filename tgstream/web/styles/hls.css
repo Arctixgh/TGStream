@@ -540,6 +540,29 @@ video {
   box-shadow: 0 0 0 1px var(--accent-border);
 }
 
+.card[data-state="live"] {
+  border-left: 3px solid var(--success);
+}
+.card[data-state="paused"] {
+  border-left: 3px solid var(--amber);
+}
+.card[data-state="scheduled"] {
+  border-left: 3px solid var(--rose);
+}
+.card[data-state="scheduled-sleeping"] {
+  border-left: 3px solid #fb923c;
+}
+.card[data-state="sleeping"] {
+  border-left: 3px solid #818cf8;
+}
+.card[data-state="buffering"] {
+  border-left: 3px solid var(--cyan);
+}
+.card[data-state="idle"],
+.card[data-state="stopped"] {
+  border-left: 3px solid var(--border);
+}
+
 .card-top {
   display: flex;
   justify-content: space-between;

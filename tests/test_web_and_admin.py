@@ -140,6 +140,11 @@ class TestWebAndAdmin(unittest.TestCase):
         theme_css = (web_server.WEB_DIR / "styles" / "theme.css").read_text(encoding="utf-8")
         self.assertIn('const badgeLabel = isScheduled && isSleeping', hls_js)
         self.assertIn(".badge.scheduled-sleeping", theme_css)
+        hls_css = (web_server.WEB_DIR / "styles" / "hls.css").read_text(encoding="utf-8")
+        self.assertIn('card[data-state="scheduled-sleeping"]', hls_css)
+        self.assertIn('card[data-state="buffering"]', hls_css)
+        self.assertIn('card[data-state="idle"]', hls_css)
+        self.assertIn('card[data-state="scheduled-sleeping"]', admin_css)
 
     def test_admin_console_configured_channels_section(self):
         html = admin_web._render_html("admin_console.html")
