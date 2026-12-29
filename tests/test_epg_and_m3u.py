@@ -66,6 +66,25 @@ class TestEpgAndM3U(unittest.TestCase):
         self.assertIn('tvg-logo="http://testserver/api/v1/channel/-1003523724632/logo"', text)
         self.assertNotIn("Paused Channel", text)
 
+    def test_m3u_includes_scheduled_sleeping_channel(self):
+        req = SimpleNamespace(base_url="http://testserver/")
+        payload = self._sample_payload()
+        payload["channels"].append({
+            "cid": -100777,
+            "channel_name": "Scheduled Sleeping",
+            "state": "scheduled",
+            "paused_idle": True,
+            "hls_url": "/hls/-100777/index.m3u8",
+            "logo_url": "/api/v1/channel/-100777/logo",
+        })
+
+        with patch("tgstream.helpers.web_server._collect_streams_payload", return_value=payload):
+            resp = asyncio.run(web_server.m3u_playlist(req))
+
+        text = resp.body.decode("utf-8")
+        self.assertIn("Scheduled Sleeping", text)
+        self.assertIn("http://testserver/hls/-100777/index.m3u8", text)
+
     def test_epg_xml_and_gzip_are_valid_xmltv(self):
         req = SimpleNamespace(base_url="http://testserver/")
         with (

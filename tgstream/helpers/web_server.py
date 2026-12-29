@@ -421,7 +421,9 @@ async def m3u_playlist(request: Request):
     lines = [f'#EXTM3U url-tvg="{epg_url}" x-tvg-url="{epg_url}"']
     chno = 0
     for ch in payload.get("channels") or []:
-        if ch.get("state") in ("idle", "paused", "scheduled"):
+        state = ch.get("state")
+        is_scheduled_sleeping = state == "scheduled" and bool(ch.get("paused_idle"))
+        if state in ("idle", "paused") or (state == "scheduled" and not is_scheduled_sleeping):
             continue
         chno += 1
         cid = ch.get("cid")
