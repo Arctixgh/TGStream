@@ -379,13 +379,16 @@
             ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
             : "";
         const isScheduled = ch.state === "scheduled";
-        const isSleeping = !isScheduled && (ch.state === "sleeping" || Boolean(ch.paused_idle));
+        const isSleeping = Boolean(ch.paused_idle) || ch.state === "sleeping";
         const nextSchedStart = getNextScheduleStart(ch.schedule);
         const endInfo = isScheduled
           ? { full: nextSchedStart ? `Starts ${nextSchedStart}` : "Scheduled", short: nextSchedStart || "Scheduled" }
           : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
-        const badgeLabel = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state);
+        const badgeLabel = isScheduled && isSleeping
+          ? "scheduled • sleeping"
+          : (isScheduled ? "scheduled" : (isSleeping ? "sleeping" : ch.state));
         const badgeIcon = isScheduled ? "clock" : isSleeping ? "moon" : ch.state === "live" ? "circle-play" : ch.state === "paused" ? "circle-pause" : ch.state === "buffering" ? "spinner" : "circle";
+        const badgeClass = isScheduled && isSleeping ? "scheduled-sleeping" : ch.state;
         const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
 
         return `
@@ -398,7 +401,7 @@
                   <div class="ch-id">${cidAttr} &bull; Worker ${esc(clientStr)}</div>
                 </div>
               </div>
-              <span class="badge ${esc(ch.state)}"><span class="dot"></span>${TgUI.icon(badgeIcon)} ${esc(badgeLabel)}</span>
+              <span class="badge ${esc(badgeClass)}" title="${isScheduled && isSleeping ? "Scheduled off-hours; channel is sleeping until a viewer connects" : esc(badgeLabel)}"><span class="dot"></span>${TgUI.icon(badgeIcon)} ${esc(badgeLabel)}</span>
             </div>
 
             <div class="now-playing">

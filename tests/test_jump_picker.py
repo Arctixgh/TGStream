@@ -11,6 +11,34 @@ from tgstream.handlers import status as status_mod
 
 
 class TestInteractiveJumpPicker(unittest.TestCase):
+    def test_scheduled_paused_channel_does_not_report_switching(self):
+        cid = -1003613880985
+        fake_ctrl = SimpleNamespace(
+            last_client={cid: 4},
+            playlist_managers={cid: SimpleNamespace(schedule={"enabled": True, "start_at": "00:00", "pause_at": "03:30"})},
+            states={cid: {"running": True, "paused": True, "paused_idle": False}},
+            status=lambda _cid: {
+                "controller": {"running": True, "paused": True, "paused_idle": False},
+                "stream": {"running": False, "msg_id": 9, "file_name": "Episode.mkv"},
+                "player": {"current_index": 6, "playlist_size": 1218, "current_id": 9, "next_id": 55},
+                "playlist": {"channel_name": "Scheduled Ch"},
+                "playback": {"duration_sec": 1200, "elapsed_sec": 100, "remaining_sec": 1100},
+                "schedule": {"enabled": True, "start_at": "00:00", "pause_at": "03:30", "slots": []},
+                "play_next_queue": [55],
+            },
+        )
+
+        with (
+            patch.object(status_mod, "controller", fake_ctrl),
+            patch.object(status_mod, "_is_channel_scheduled_off", return_value=True),
+        ):
+            rich = status_mod.build_channel_text(cid)
+
+        text = str(rich)
+        self.assertIn("Scheduled Pause", text)
+        self.assertIn("Episode.mkv", text)
+        self.assertNotIn("Switching to", text)
+
     def setUp(self):
         status_mod.jump_sessions.clear()
         status_mod.seek_sessions.clear()

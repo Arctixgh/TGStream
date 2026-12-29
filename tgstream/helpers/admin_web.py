@@ -269,6 +269,8 @@ def _build_overview() -> dict:
         stream_mid = stream.get("msg_id")
         switching = bool(
             not ctrl.get("paused_idle")
+            and not ctrl.get("paused")
+            and not in_scheduled_pause
             and cur_msg_id_int > 0
             and stream_mid is not None
             and str(stream_mid) != str(cur_msg_id_int)

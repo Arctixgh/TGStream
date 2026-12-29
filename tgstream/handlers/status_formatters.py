@@ -198,6 +198,8 @@ def state_icon(ctrl: dict, stream: dict, in_sched_pause: bool = False) -> tuple[
         if in_sched_pause:
             return "⏰", "Scheduled Pause"
         return "⏸", "Paused"
+    if ctrl.get("paused_idle") and in_sched_pause:
+        return "⏰", "Scheduled • Sleeping"
     if in_sched_pause:
         return "⏰", "Scheduled"
     return "💤", "Sleeping"

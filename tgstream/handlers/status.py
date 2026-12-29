@@ -752,8 +752,11 @@ def build_channel_text(cid: int, cover_ref: str | None = None, loading_cover: bo
         cur_mid_int = 0
     stream_mid = stream.get("msg_id")
     is_sleeping = bool(ctrl and ctrl.get("paused_idle"))
+    is_manually_paused = bool(ctrl and ctrl.get("paused"))
     switching = bool(
         not is_sleeping
+        and not is_manually_paused
+        and not in_sched_pause
         and cur_mid_int > 0
         and (stream_mid is None or str(stream_mid) != str(cur_mid_int))
     )

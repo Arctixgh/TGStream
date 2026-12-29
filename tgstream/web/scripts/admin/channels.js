@@ -326,7 +326,7 @@
         if (badgeEl) {
           const dispState = isScheduled ? "scheduled" : (isSleeping ? "sleeping" : (ch.stream_state || "idle"));
           const combinedState = isScheduled && isSleeping ? "scheduled • sleeping" : dispState;
-          const baseClass = isScheduled ? "scheduled" : dispState;
+          const baseClass = isScheduled && isSleeping ? "scheduled-sleeping" : (isScheduled ? "scheduled" : dispState);
           badgeEl.className = `badge ${baseClass}`;
           const icon = isScheduled ? "clock" : isSleeping ? "moon" : ch.stream_state === "live" ? "circle-play" : ch.stream_state === "paused" ? "circle-pause" : "circle";
           badgeEl.innerHTML = `${TgUI.icon(icon)} ${esc(combinedState)}`;

@@ -619,10 +619,14 @@ class TestIdlePause(unittest.TestCase):
             state_icon({"running": True, "paused": False, "paused_idle": False}, {"running": False}, in_sched_pause=True),
             ("⏳", "Buffering"),
         )
+        self.assertEqual(
+            state_icon({"running": True, "paused": False, "paused_idle": True}, {"running": False}, in_sched_pause=True),
+            ("⏰", "Scheduled • Sleeping"),
+        )
         # Scheduled off-hours overrides idle-sleeping
         self.assertEqual(
             state_icon({"running": True, "paused": False, "paused_idle": True}, {}, in_sched_pause=True),
-            ("⏰", "Scheduled"),
+            ("⏰", "Scheduled • Sleeping"),
         )
         self.assertEqual(
             state_icon({"running": True, "paused": False, "paused_idle": True}, {}, in_sched_pause=False),

@@ -134,6 +134,10 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertIn("white-space: nowrap;", admin_css)
         self.assertIn('const combinedState = isScheduled && isSleeping ? "scheduled • sleeping" : dispState', channels_js)
         self.assertIn("Scheduled off-hours; channel is sleeping until a viewer connects", channels_js)
+        hls_js = (web_server.WEB_DIR / "scripts" / "hls.js").read_text(encoding="utf-8")
+        theme_css = (web_server.WEB_DIR / "styles" / "theme.css").read_text(encoding="utf-8")
+        self.assertIn('const badgeLabel = isScheduled && isSleeping', hls_js)
+        self.assertIn(".badge.scheduled-sleeping", theme_css)
 
     def test_admin_console_configured_channels_section(self):
         html = admin_web._render_html("admin_console.html")
