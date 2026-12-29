@@ -204,6 +204,7 @@
   function playStream(cid) {
     const ch = lastChannels.find((c) => String(c.cid) === String(cid));
     if (!ch) return;
+    if (!ch.hls_ready || ch.schedule_paused || ch.state === "paused" || ch.state === "idle") return;
     const name = ch.channel_name;
     const url = ch.hls_url;
     const { lanUrl } = getChannelUrls(ch);

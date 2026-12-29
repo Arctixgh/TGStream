@@ -86,6 +86,26 @@ class TestEpgAndM3U(unittest.TestCase):
         self.assertIn("Scheduled Sleeping", text)
         self.assertIn("http://testserver/hls/-100777/index.m3u8", text)
 
+    def test_m3u_excludes_schedule_paused_channel_even_if_state_is_included(self):
+        req = SimpleNamespace(base_url="http://testserver/")
+        payload = self._sample_payload()
+        payload["channels"].append({
+            "cid": -100778,
+            "channel_name": "Schedule Paused",
+            "state": "scheduled",
+            "paused_idle": True,
+            "schedule_paused": True,
+            "hls_url": "/hls/-100778/index.m3u8",
+            "logo_url": "/api/v1/channel/-100778/logo",
+        })
+
+        with patch("tgstream.helpers.web_server._collect_streams_payload", return_value=payload):
+            resp = asyncio.run(web_server.m3u_playlist(req))
+
+        text = resp.body.decode("utf-8")
+        self.assertNotIn("Schedule Paused", text)
+        self.assertNotIn("http://testserver/hls/-100778/index.m3u8", text)
+
     def test_epg_xml_and_gzip_are_valid_xmltv(self):
         req = SimpleNamespace(base_url="http://testserver/")
         with (
@@ -265,7 +285,7 @@ class TestEpgAndM3U(unittest.TestCase):
         self.assertEqual(ch["state"], "scheduled")
         self.assertEqual(ch["file_name"], "Scheduled off-hours (starts 07:00)")
 
-    def test_active_stream_overrides_scheduled_off_hours_state(self):
+    def test_scheduled_off_hours_overrides_active_stream_state(self):
         cid = -1003517298644
         fake_ctrl = SimpleNamespace(
             playlist_managers={cid: SimpleNamespace()},
@@ -289,8 +309,9 @@ class TestEpgAndM3U(unittest.TestCase):
             payload = web_server._collect_streams_payload()
 
         ch = next(channel for channel in payload["channels"] if channel["cid"] == cid)
-        self.assertEqual(ch["state"], "live")
-        self.assertEqual(ch["file_name"], "Episode.mkv")
+        self.assertEqual(ch["state"], "scheduled")
+        self.assertTrue(ch["schedule_paused"])
+        self.assertEqual(ch["file_name"], "Scheduled off-hours (starts 07:00)")
 
     def test_schedule_pause_state_is_returned_separately_from_transport_state(self):
         cid = -1003517298644

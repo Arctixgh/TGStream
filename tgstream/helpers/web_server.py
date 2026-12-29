@@ -304,15 +304,23 @@ def _is_channel_scheduled_off(controller, cid: int, sched: dict | None, now_hm: 
 
 
 def _classify_stream_state(ctrl: dict, stream: dict, is_sched_off: bool) -> str:
-    if ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"):
-        return "live" if stream.get("running") else "buffering"
     if is_sched_off:
         return "scheduled"
+    if ctrl.get("running") and not ctrl.get("paused") and not ctrl.get("paused_idle"):
+        return "live" if stream.get("running") else "buffering"
     if not ctrl.get("running"):
         return "idle"
     if ctrl.get("paused"):
         return "paused"
     return "sleeping"
+
+
+def _is_playback_allowed(ctrl: dict, state: str, paused_idle: bool) -> bool:
+    if state in ("idle", "paused"):
+        return False
+    if state == "scheduled" and not paused_idle:
+        return False
+    return True
 
 
 def _collect_streams_payload() -> dict:
@@ -343,9 +351,14 @@ def _collect_streams_payload() -> dict:
             sched.get("enabled")
             and StreamController._schedule_windows(sched)
             and ctrl.get("running")
-            and ctrl.get("paused")
+            and (ctrl.get("paused") or is_sched_off)
         )
         state = _classify_stream_state(ctrl, stream, is_sched_off)
+        hls_ready = hls_ready and not schedule_paused and _is_playback_allowed(
+            ctrl,
+            state,
+            bool(ctrl.get("paused_idle")),
+        )
         next_start = fmt_next_schedule_start(sched, now_hm)
 
         default_name = (
@@ -369,7 +382,7 @@ def _collect_streams_payload() -> dict:
             "playlist_size": player.get("playlist_size", 0),
             "msg_id": stream.get("msg_id") or player.get("current_id"),
             "next_id": player.get("next_id"),
-            "file_name": stream.get("file_name") or default_name,
+            "file_name": default_name if state == "scheduled" else (stream.get("file_name") or default_name),
             "progress": stream.get("progress", 0),
             "speed_bps": stream.get("speed", 0),
             "bytes_sent": stream.get("bytes_sent", 0),
@@ -436,7 +449,11 @@ async def m3u_playlist(request: Request):
     for ch in payload.get("channels") or []:
         state = ch.get("state")
         is_scheduled_sleeping = state == "scheduled" and bool(ch.get("paused_idle"))
-        if state in ("idle", "paused") or (state == "scheduled" and not is_scheduled_sleeping):
+        if (
+            bool(ch.get("schedule_paused"))
+            or state in ("idle", "paused")
+            or (state == "scheduled" and not is_scheduled_sleeping)
+        ):
             continue
         chno += 1
         cid = ch.get("cid")
@@ -713,6 +730,20 @@ async def hls_files(cid: str, file_name: str):
     except ValueError:
         cid_int = None
     if cid_int is not None:
+        status_reader = getattr(controller, "status", None)
+        if callable(status_reader):
+            st = status_reader(cid_int)
+            ctrl = st.get("controller") or {}
+            stream = st.get("stream") or {}
+            pm = getattr(controller, "playlist_managers", {}).get(cid_int)
+            sched = getattr(pm, "schedule", None) if pm else (st.get("schedule") or {})
+            from tgstream import timezone as tz
+            now_hm = datetime.now(tz).strftime("%H:%M")
+            is_sched_off = _is_channel_scheduled_off(controller, cid_int, sched, now_hm)
+            state = _classify_stream_state(ctrl, stream, is_sched_off)
+            paused_idle = bool(ctrl.get("paused_idle"))
+            if not _is_playback_allowed(ctrl, state, paused_idle):
+                raise HTTPException(status_code=409, detail="Channel is currently paused")
         controller.touch_viewer(cid_int)
 
     if file_name == "index.m3u8":

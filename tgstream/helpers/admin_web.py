@@ -266,11 +266,16 @@ def _build_overview() -> dict:
             sched.get("enabled")
             and StreamController._schedule_windows(sched)
             and ctrl.get("running")
-            and ctrl.get("paused")
+            and (ctrl.get("paused") or in_scheduled_pause)
         )
         next_start = fmt_next_schedule_start(sched, now_hm)
 
         stream_state = web_server._classify_stream_state(ctrl, stream, in_scheduled_pause)
+        hls_ready = hls_ready and not schedule_paused and web_server._is_playback_allowed(
+            ctrl,
+            stream_state,
+            bool(ctrl.get("paused_idle")),
+        )
 
         cur_msg_id = player.get("current_id") or stream.get("msg_id")
         try:
@@ -310,7 +315,9 @@ def _build_overview() -> dict:
                 "running": bool(stream.get("running")),
                 "msg_id": cur_msg_id,
                 "thumb_url": f"/api/v1/admin/channel/{cid}/message/{cur_msg_id_int}/thumb" if cur_msg_id_int > 0 else "",
-                "file_name": f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or default_file_name),
+                "file_name": default_file_name if stream_state == "scheduled" else (
+                    f"Switching to Msg #{cur_msg_id_int}..." if switching else (stream.get("file_name") or default_file_name)
+                ),
                 "progress": 0 if switching else stream.get("progress", 0),
                 "bytes_sent": 0 if switching else stream.get("bytes_sent", 0),
                 "file_size": 0 if switching else stream.get("file_size", 0),

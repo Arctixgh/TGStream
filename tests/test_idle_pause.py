@@ -320,6 +320,32 @@ class TestIdlePause(unittest.TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(touched, [-100333])
 
+    def test_hls_endpoint_blocks_schedule_paused_channel(self):
+        import tgstream
+
+        touched = []
+        fake_session = types.SimpleNamespace(latest_playlist="#EXTM3U\n#EXTINF:2.0,\nseg.ts\n")
+        fake_pm = _FakePlaylistManager(-100334)
+        fake_pm.schedule = {"enabled": True, "start_at": "09:00", "pause_at": "23:00"}
+        fake_ctrl = types.SimpleNamespace(
+            hls_sessions={-100334: fake_session},
+            playlist_managers={-100334: fake_pm},
+            _scheduled_skipped=set(),
+            _scheduled_paused={-100334},
+            _is_in_scheduled_pause=lambda sched, now_hm: True,
+            status=lambda cid: {
+                "controller": {"running": True, "paused": True, "paused_idle": False},
+                "stream": {"running": False},
+                "schedule": fake_pm.schedule,
+            },
+            touch_viewer=lambda cid: touched.append(cid),
+        )
+        with patch.object(tgstream, "controller", fake_ctrl):
+            with self.assertRaises(Exception) as ctx:
+                asyncio.run(hls_files("-100334", "index.m3u8"))
+            self.assertEqual(getattr(ctx.exception, "status_code", None), 409)
+        self.assertEqual(touched, [])
+
     def test_status_formatters_paused_idle(self):
         from tgstream.handlers.status_formatters import fmt_playback_end, state_icon
 
