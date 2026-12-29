@@ -183,7 +183,8 @@
           const isRunning = Boolean(ch.controller && ch.controller.running);
           const isPaused = Boolean(ch.controller && ch.controller.paused);
           const isSleeping = Boolean(ch.controller && ch.controller.paused_idle && !isPaused);
-          const cardState = isScheduled ? "scheduled" :
+          const cardState = isScheduled && isSleeping ? "scheduled-sleeping" :
+                            isScheduled ? "scheduled" :
                             (isRunning && !isPaused && !isSleeping) ? "live" :
                             isSleeping ? "sleeping" :
                             isPaused ? "paused" :
@@ -336,7 +337,8 @@
         }
 
         // Update status border color
-        const cardState = isScheduled ? "scheduled" :
+        const cardState = isScheduled && isSleeping ? "scheduled-sleeping" :
+                          isScheduled ? "scheduled" :
                           (isRunning && !isPaused && !isSleeping) ? "live" :
                           isSleeping ? "sleeping" :
                           isPaused ? "paused" :

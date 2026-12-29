@@ -2751,6 +2751,9 @@ details.breakdown summary {
 .card[data-state="scheduled"] {
   border-top: 3px solid var(--rose);
 }
+.card[data-state="scheduled-sleeping"] {
+  border-top: 3px solid #fb923c;
+}
 .card[data-state="sleeping"] {
   border-top: 3px solid #818cf8;
 }
