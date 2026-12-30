@@ -656,6 +656,14 @@ class TestInteractiveJumpPicker(unittest.TestCase):
                 self.assertIn("1920×1080", rendered)
                 play_cbs = [b.callback_data for row in preview_markup.inline_keyboard for b in row]
                 self.assertIn(f"remote_jump_play:{cid}:{target_mid}", play_cbs)
+                preview_copies = [
+                    b.copy_text.text
+                    for row in preview_markup.inline_keyboard
+                    for b in row
+                    if b.copy_text is not None
+                ]
+                self.assertIn(str(cid), preview_copies)
+                self.assertIn(str(target_mid), preview_copies)
 
                 # Click Play It -> calls play_now & cleans up jump session
                 await status_mod.handle_jump_play(fake_client, fake_query, cid, target_mid)

@@ -31,6 +31,17 @@ def _btn_texts_and_urls(markup):
     return [b.text for b in btns], [getattr(b, "url", None) for b in btns if getattr(b, "url", None)]
 
 
+def _btn_copy_texts(markup):
+    if not markup:
+        return []
+    return [
+        button.copy_text.text
+        for row in markup.inline_keyboard
+        for button in row
+        if getattr(button, "copy_text", None) is not None
+    ]
+
+
 class TestStartAndHelpRoles(unittest.TestCase):
     def setUp(self):
         self._orig_owner = Telegram.OWNER_ID
@@ -71,10 +82,16 @@ class TestStartAndHelpRoles(unittest.TestCase):
             # Owner sees Admin Web UI + Admin Panel button
             owner_rich = start_mod._build_start_main_rich("Boss", role="owner")
             owner_kb = start_mod._build_start_main_buttons(role="owner")
+            owner_helper_kb = start_mod._build_start_helper_buttons(role="owner")
             owner_txt = _flatten_rich_text(owner_rich)
             _, owner_urls = _btn_texts_and_urls(owner_kb)
             self.assertIn("http://192.168.1.50:8080/admin", owner_txt)
             self.assertIn("http://192.168.1.50:8080/admin", owner_urls)
+            self.assertIn("http://192.168.1.50:8080/playlist.m3u", _btn_copy_texts(owner_kb))
+            self.assertIn(
+                "http://192.168.1.50:8080/playlist.m3u",
+                _btn_copy_texts(owner_helper_kb),
+            )
             self.assertIn(
                 "http://192.168.1.50:8080/open/prismplay/playlist",
                 owner_urls,
@@ -88,11 +105,17 @@ class TestStartAndHelpRoles(unittest.TestCase):
             # Authorized user does NOT see /admin link, Admin Panel button, or Owner-only commands
             auth_rich = start_mod._build_start_main_rich("Mod", role="authorized")
             auth_kb = start_mod._build_start_main_buttons(role="authorized")
+            auth_helper_kb = start_mod._build_start_helper_buttons(role="authorized")
             auth_txt = _flatten_rich_text(auth_rich)
             auth_btn_txt, auth_urls = _btn_texts_and_urls(auth_kb)
             self.assertNotIn("/admin", auth_txt)
             self.assertFalse(any("/admin" in u for u in auth_urls))
             self.assertFalse(any("Admin Panel" in t for t in auth_btn_txt))
+            self.assertIn("http://192.168.1.50:8080/playlist.m3u", _btn_copy_texts(auth_kb))
+            self.assertIn(
+                "http://192.168.1.50:8080/playlist.m3u",
+                _btn_copy_texts(auth_helper_kb),
+            )
             self.assertIn("http://192.168.1.50:8080/", auth_urls)
             self.assertIn(
                 "http://192.168.1.50:8080/open/prismplay/playlist",
@@ -118,9 +141,15 @@ class TestStartAndHelpRoles(unittest.TestCase):
                 self.assertFalse(any("Admin Panel" in t for t in g_btn_txt))
                 if fn_kb is start_mod._build_start_main_buttons:
                     self.assertIn(
+                        "http://192.168.1.50:8080/playlist.m3u",
+                        _btn_copy_texts(fn_kb(role="guest")),
+                    )
+                    self.assertIn(
                         "http://192.168.1.50:8080/open/prismplay/playlist",
                         g_urls,
                     )
+                else:
+                    self.assertFalse(_btn_copy_texts(fn_kb(role="guest")))
 
             g_help = _flatten_rich_text(start_mod._build_help_main_rich(role="guest"))
             self.assertIn("/start", g_help)
@@ -192,6 +221,10 @@ class TestStartAndHelpRoles(unittest.TestCase):
             auth_btn_text, auth_urls = _btn_texts_and_urls(replies[0][1])
             self.assertNotIn("/admin", auth_txt)
             self.assertFalse(any("/admin" in u for u in auth_urls))
+            self.assertIn(
+                "http://192.168.1.50:8080/playlist.m3u",
+                _btn_copy_texts(replies[0][1]),
+            )
             self.assertIn(PRISMPLAY_TEXT["telegram_stream_button"].format(channel="Ch1"), auth_btn_text)
             self.assertIn(
                 "http://192.168.1.50:8080/open/prismplay/stream/-1001",
@@ -206,6 +239,10 @@ class TestStartAndHelpRoles(unittest.TestCase):
             _, own_urls = _btn_texts_and_urls(replies[1][1])
             self.assertIn("/admin", own_txt)
             self.assertTrue(any("/admin" in u for u in own_urls))
+            self.assertIn(
+                "http://192.168.1.50:8080/playlist.m3u",
+                _btn_copy_texts(replies[1][1]),
+            )
 
         asyncio.run(run())
 

@@ -707,6 +707,42 @@ class TestIdlePause(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_schedule_pauses_and_resumes_playlist_scanner(self):
+        async def _run():
+            ctrl = StreamController(asyncio.get_running_loop())
+            cid = -100123
+            pm = _FakePlaylistManager(cid)
+            pm.schedule = {"off": True}
+            pm.running = True
+            pm._paused = False
+            pm.pause = lambda: setattr(pm, "_paused", True)
+            pm.resume = lambda: setattr(pm, "_paused", False)
+            ctrl.playlist_managers[cid] = pm
+            ctrl.states[cid] = {"running": True, "paused": False, "paused_idle": False}
+            ctrl._persist_playback_position = lambda *_args, **_kwargs: None
+
+            with (
+                patch.object(
+                    StreamController,
+                    "_is_in_scheduled_pause",
+                    side_effect=lambda schedule, _now: schedule.get("off", False),
+                ),
+                patch("tgstream.helpers.stream_controller.schedule_log_alert"),
+            ):
+                await ctrl.apply_schedule_update(cid)
+                self.assertTrue(pm._paused)
+                self.assertIn(cid, ctrl._scheduled_scanners_paused)
+                self.assertIn(cid, ctrl._scheduled_paused)
+
+                pm.schedule["off"] = False
+                await ctrl.apply_schedule_update(cid)
+
+            self.assertFalse(pm._paused)
+            self.assertNotIn(cid, ctrl._scheduled_scanners_paused)
+            self.assertFalse(ctrl.states[cid]["paused"])
+
+        asyncio.run(_run())
+
     def test_telegram_schedule_slot_parser(self):
         from tgstream.handlers.status import _parse_schedule_slot_spec
 

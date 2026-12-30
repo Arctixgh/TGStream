@@ -190,6 +190,14 @@ class TestSpeedTest(unittest.TestCase):
                 mock_run.assert_awaited_once()
                 self.assertEqual(mock_run.call_args.kwargs["chat_id"], -1001611113667)
                 self.assertEqual(mock_run.call_args.kwargs["message_id"], 872)
+                result_markup = mock_edit.await_args.kwargs["reply_markup"]
+                result_copies = [
+                    button.copy_text.text
+                    for row in result_markup.inline_keyboard
+                    for button in row
+                    if button.copy_text is not None
+                ]
+                self.assertEqual(result_copies, ["-1001611113667", "872"])
 
         asyncio.run(run())
 

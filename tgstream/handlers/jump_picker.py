@@ -397,6 +397,9 @@ def _build_jump_preview(cid: int, target_id: int, page: int, meta: dict, remaini
     btn.data_button("▶ Play It", f"remote_jump_play:{cid}:{target_id}", style=ButtonStyle.SUCCESS)
     btn.data_button(f"📥 {UI_BUTTONS['queue_next']}", f"remote_jump_qnext:{cid}:{target_id}", style=ButtonStyle.PRIMARY)
     btn.data_button("🖼 Seek Preview", f"remote_jump_preview:{cid}:{target_id}:{page}", style=ButtonStyle.PRIMARY)
+    btn.new_row()
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_channel_id']}", cid, style=ButtonStyle.PRIMARY)
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_message_id']}", target_id, style=ButtonStyle.PRIMARY)
     if dur_sec >= 30:
         btn.new_row()
         for pct in (25, 50, 75):

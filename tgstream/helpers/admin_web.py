@@ -347,6 +347,7 @@ def _build_overview() -> dict:
                 "state": plist.get("state", "stopped"),
                 "running": bool(pm.running),
                 "paused": bool(pm._paused),
+                "scheduled_off": in_scheduled_pause,
                 "playlist_size": plist.get("playlist_size", 0),
                 "latest_id": plist.get("latest_id", 0),
                 "check_interval": plist.get("check_interval", 3600),
@@ -837,6 +838,8 @@ async def admin_channel_seek_preview(
 async def admin_channel_playlist(cid: int, action: str, _: str = Depends(require_admin)):
     pm = _get_pm(cid)
     try:
+        if action in {"start", "restart", "resume", "scan"} and _ctrl().is_scheduled_off(cid):
+            raise HTTPException(status_code=409, detail=UI_MESSAGES["playlist_scheduled_off"])
         if action == "start":
             await pm.start()
         elif action == "stop":

@@ -1,4 +1,4 @@
-from pyrogram.types import InlineKeyboardMarkup
+from pyrogram.types import CopyTextButton, DisabledButton, InlineKeyboardMarkup
 from tgstream.utils.button import Button
 
 
@@ -30,6 +30,22 @@ class ButtonBuilder:
 
     def data_button(self, key, data, position=None, style=None):
         self._add(Button(text=key, callback_data=data, style=style), position)
+
+    def disabled_button(self, key, position=None, style=None):
+        self._add(
+            Button(text=key, disabled=DisabledButton(), style=style),
+            position,
+        )
+
+    def copy_button(self, key, text, position=None, style=None):
+        self._add(
+            Button(
+                text=key,
+                copy_text=CopyTextButton(text=str(text)),
+                style=style,
+            ),
+            position,
+        )
 
     def build_menu(self, b_cols=1, h_cols=8, f_cols=8):
         if not self._row_breaks:

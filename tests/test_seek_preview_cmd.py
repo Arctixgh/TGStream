@@ -158,6 +158,14 @@ class SeekPreviewCommandTests(unittest.TestCase):
                 preview_callbacks = _collect_callbacks(mock_edit.await_args.kwargs["reply_markup"])
                 self.assertIn("remote_seek_abs:-1001:90", preview_callbacks)
                 self.assertIn("remote_seek_preview_cancel:-1001", preview_callbacks)
+                preview_copies = [
+                    button.copy_text.text
+                    for row in mock_edit.await_args.kwargs["reply_markup"].inline_keyboard
+                    for button in row
+                    if button.copy_text is not None
+                ]
+                self.assertIn("-1001", preview_copies)
+                self.assertIn("42", preview_copies)
 
                 query_cancel = SimpleNamespace(
                     data="remote_seek_preview_cancel:-1001",

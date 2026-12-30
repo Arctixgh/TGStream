@@ -27,6 +27,7 @@ ALERT_CHANNEL_STREAM_RESUMED = "Channel Stream Resumed"
 # Common UI labels
 UI_STATE_SCHEDULE = "Schedule"
 UI_STATE_SCHEDULE_PAUSED = "Schedule Paused"
+UI_STATE_SCHEDULED_OFF = "Scheduled off"
 UI_CHANNEL_ID = "Channel ID"
 UI_CHANNEL = "Channel"
 UI_STATUS = "Status"
@@ -501,6 +502,7 @@ UI_MESSAGES = {
     "channel_control_stale": "That channel is no longer available. The control panel was refreshed.",
     "channel_unavailable": "That channel is no longer available. The channel list was refreshed.",
     "select_channel_playlist": "Select a channel below to manage its playlist:",
+    "playlist_scheduled_off": "⏰ Playlist scanning is disabled during scheduled off-hours.",
     "no_cover_thumbnail": "No cover thumbnail available for this track.",
     "fetching_cover": "Fetching cover thumbnail in background…",
     "switching_track": "Switching track…",
@@ -571,6 +573,9 @@ UI_BUTTONS = {
     "back": "Back",
     "auto": "Auto",
     "control_panel": "Control Panel",
+    "copy_channel_id": "Copy Channel ID",
+    "copy_message_id": "Copy Message ID",
+    "copy_iptv_m3u": "Copy IPTV M3U URL",
 }
 
 PRISMPLAY_TEXT = {

@@ -28,6 +28,7 @@ from tgstream.content import (
     UI_TITLES,
     UI_BUTTONS,
     UI_TOASTS,
+    UI_STATE_SCHEDULED_OFF,
 )
 from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.filter_code import CustomFilters
@@ -58,6 +59,7 @@ panel_logo_cache: dict[int, str] = {}   # cid → uploaded file_id | temp jpg | 
 panel_view_state: dict[tuple[int, int], dict] = {}
 panel_logo_tasks: dict[tuple[int, int], asyncio.Task] = {}
 panel_auto_intervals: dict[tuple[int, int], SetInterval] = {}
+CHANNEL_LIST_PAGE_SIZE = 10
 
 
 def _cancel_panel_auto(key: tuple[int, int]) -> None:
@@ -118,9 +120,26 @@ def _pm(channel_id: int):
 
 
 def _state_icon(state: str) -> str:
-    return {"scanning": "🔄", "idle": "🟢", "paused": "🟡", "stopped": "🔴"}.get(
-        state, "⚪"
-    )
+    return {
+        "scanning": "🔄",
+        "idle": "🟢",
+        "paused": "🟡",
+        "stopped": "🔴",
+        UI_STATE_SCHEDULED_OFF: "⏰",
+    }.get(state, "⚪")
+
+
+def _display_state(channel_id: int, state: str) -> str:
+    if _is_scheduled_off(channel_id):
+        return UI_STATE_SCHEDULED_OFF
+    return state
+
+
+def _is_scheduled_off(channel_id: int) -> bool:
+    from tgstream import controller
+
+    is_scheduled_off = getattr(controller, "is_scheduled_off", None)
+    return bool(is_scheduled_off and is_scheduled_off(channel_id))
 
 
 async def _safe_edit(msg, content, reply_markup=object):
@@ -129,7 +148,8 @@ async def _safe_edit(msg, content, reply_markup=object):
 
 def _panel_text(channel_id: int, pm, logo_ref: str | None = None):
     s = pm.status()
-    icon = _state_icon(s["state"])
+    state = _display_state(channel_id, s["state"])
+    icon = _state_icon(state)
     ch_name = s["channel_name"] or "Unknown"
     if logo_ref is None:
         logo_ref = _resolve_cached_panel_logo(channel_id)
@@ -137,7 +157,7 @@ def _panel_text(channel_id: int, pm, logo_ref: str | None = None):
     rows = [
         KV_ROW(UI_LABELS["channel_id"], CODE(channel_id)),
         KV_ROW(UI_LABELS["name"], CODE(ch_name)),
-        KV_ROW(UI_LABELS["state"], CONCAT(icon, " ", B(s["state"]))),
+        KV_ROW(UI_LABELS["state"], CONCAT(icon, " ", B(state))),
         KV_ROW(UI_LABELS["videos"], CODE(s["playlist_size"])),
         KV_ROW(UI_LABELS["latest_id"], CODE(s["latest_id"])),
         KV_ROW(UI_LABELS["interval"], CODE(f"{s['check_interval']}s")),
@@ -157,49 +177,78 @@ def _panel_text(channel_id: int, pm, logo_ref: str | None = None):
     return MESSAGE(*blocks)
 
 
-def _list_text():
+def _channel_page(page: int = 0):
     from tgstream import controller
-    if not controller.playlist_managers:
+
+    channels = list(controller.playlist_managers.items())
+    page_count = max(1, (len(channels) + CHANNEL_LIST_PAGE_SIZE - 1) // CHANNEL_LIST_PAGE_SIZE)
+    page = max(0, min(page, page_count - 1))
+    start = page * CHANNEL_LIST_PAGE_SIZE
+    return channels[start : start + CHANNEL_LIST_PAGE_SIZE], page, page_count
+
+
+def _list_text(page: int = 0):
+    channels, page, page_count = _channel_page(page)
+    if not channels:
         return MESSAGE(
             H(f"❌ {UI_TITLES['no_channels_configured']}", size=2),
             P(CONCAT("Add entries to ", CODE("CHANNELSLIST"), " in ", CODE(".env"), " first.")),
         )
 
     rows = [ROW(CELL(B(UI_LABELS["channel"]), header=True), CELL(B(UI_LABELS["state"]), header=True), CELL(B(UI_LABELS["videos"]), header=True))]
-    for cid, pm in controller.playlist_managers.items():
+    for cid, pm in channels:
         s = pm.status()
-        icon = _state_icon(s["state"])
+        state = _display_state(cid, s["state"])
+        icon = _state_icon(state)
         ch_name = s.get("channel_name") or str(cid)
         rows.append(ROW(
             CELL(ch_name),
-            CELL(CONCAT(icon, " ", s["state"])),
+            CELL(CONCAT(icon, " ", state)),
             CELL(CODE(s["playlist_size"])),
         ))
 
-    return MESSAGE(
+    blocks = [
         H(f"📡 {UI_TITLES['playlist_manager']}", size=2),
         P(UI_MESSAGES["select_channel_playlist"]),
-        TABLE(UI_TITLES["configured_channels"], rows, bordered=True, striped=True, compact=True),
-    )
+    ]
+    if page_count > 1:
+        blocks.append(
+            P(UI_BUTTONS["page_indicator"].format(page=page + 1, pages=page_count))
+        )
+    blocks.append(TABLE(UI_TITLES["configured_channels"], rows, bordered=True, striped=True, compact=True))
+    return MESSAGE(*blocks)
 
 
-def _channel_list_keyboard() -> InlineKeyboardMarkup:
-    from tgstream import controller
+def _channel_list_keyboard(page: int = 0) -> InlineKeyboardMarkup:
+    channels, page, page_count = _channel_page(page)
     btn = ButtonBuilder()
-    for cid, pm in controller.playlist_managers.items():
+    for cid, pm in channels:
         s = pm.status()
-        icon = _state_icon(s["state"])
+        state = _display_state(cid, s["state"])
+        icon = _state_icon(state)
         ch_name = s.get("channel_name") or str(cid)
-        label = f"{icon}  {ch_name}  ({s['state']} · {s['playlist_size']} vids)"
+        label = f"{icon}  {ch_name}  ({state} · {s['playlist_size']} vids)"
         style = (
             ButtonStyle.SUCCESS
-            if s["state"] in ("idle", "scanning")
-            else (ButtonStyle.PRIMARY if s["state"] == "paused" else None)
+            if state in ("idle", "scanning")
+            else (ButtonStyle.PRIMARY if state in ("paused", UI_STATE_SCHEDULED_OFF) else None)
         )
         btn.data_button(label, f"ppl|open|{cid}", style=style)
-    btn.data_button(f"➕ {UI_BUTTONS['add_channel']}", "ppl|add|0", "footer", style=ButtonStyle.SUCCESS)
-    btn.data_button(f"🗑 {UI_BUTTONS['remove_channel']}", "ppl|remove_list|0", "footer", style=ButtonStyle.DANGER)
-    btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", "ppl|list_refresh|0", "footer", style=ButtonStyle.PRIMARY)
+    if page > 0:
+        btn.data_button(
+            f"⬅️ {UI_BUTTONS['previous']} ({page + 1}/{page_count})",
+            f"ppl|list_page|{page - 1}",
+            style=ButtonStyle.PRIMARY,
+        )
+    if page + 1 < page_count:
+        btn.data_button(
+            f"{UI_BUTTONS['next']} ({page + 1}/{page_count}) ➡️",
+            f"ppl|list_page|{page + 1}",
+            style=ButtonStyle.PRIMARY,
+        )
+    btn.data_button(f"➕ {UI_BUTTONS['add_channel']}", f"ppl|add|{page}", "footer", style=ButtonStyle.SUCCESS)
+    btn.data_button(f"🗑 {UI_BUTTONS['remove_channel']}", f"ppl|remove_list|{page}", "footer", style=ButtonStyle.DANGER)
+    btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", f"ppl|list_refresh|{page}", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "ppl|close|0", "footer", style=ButtonStyle.DANGER)
     return btn.build_menu(1, f_cols=2)
 
@@ -208,6 +257,7 @@ def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMa
     cid = str(channel_id)
     running = bool(pm.running)
     paused = bool(pm._paused)
+    scheduled_off = _is_scheduled_off(channel_id)
 
     btn = ButtonBuilder()
     btn.data_button(f"🔄 {UI_BUTTONS['refresh']}", f"ppl|refresh|{cid}", "header", style=ButtonStyle.PRIMARY)
@@ -217,26 +267,38 @@ def _panel_keyboard(channel_id: int, pm, auto: bool = False) -> InlineKeyboardMa
         "header",
         style=ButtonStyle.SUCCESS if auto else ButtonStyle.PRIMARY,
     )
+    btn.copy_button(
+        f"📋 {UI_BUTTONS['copy_channel_id']}",
+        cid,
+        style=ButtonStyle.PRIMARY,
+    )
+    btn.new_row()
+
+    def scanner_button(label: str, action: str, style: ButtonStyle) -> None:
+        if scheduled_off:
+            btn.disabled_button(label, style=style)
+        else:
+            btn.data_button(label, f"ppl|{action}|{cid}", style=style)
 
     if not running:
-        btn.data_button(f"▶️ {UI_BUTTONS['start_scanner']}", f"ppl|start|{cid}", style=ButtonStyle.SUCCESS)
-        btn.data_button(f"🔍 {UI_BUTTONS['scan']}", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
+        scanner_button(f"▶️ {UI_BUTTONS['start_scanner']}", "start", ButtonStyle.SUCCESS)
+        scanner_button(f"🔍 {UI_BUTTONS['scan']}", "scan", ButtonStyle.PRIMARY)
+        scanner_button(f"🔁 {UI_BUTTONS['restart']}", "restart", ButtonStyle.PRIMARY)
         btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
         btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
     elif paused:
-        btn.data_button(f"▶️ {UI_BUTTONS['resume']}", f"ppl|resume|{cid}", style=ButtonStyle.SUCCESS)
+        scanner_button(f"▶️ {UI_BUTTONS['resume']}", "resume", ButtonStyle.SUCCESS)
         btn.data_button(f"🛑 {UI_BUTTONS['stop']}", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
-        btn.data_button(f"🔍 {UI_BUTTONS['scan']}", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
+        scanner_button(f"🔍 {UI_BUTTONS['scan']}", "scan", ButtonStyle.PRIMARY)
+        scanner_button(f"🔁 {UI_BUTTONS['restart']}", "restart", ButtonStyle.PRIMARY)
         btn.new_row()
         btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
         btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
     else:
         btn.data_button(f"⏸ {UI_BUTTONS['pause']}", f"ppl|pause|{cid}", style=ButtonStyle.PRIMARY)
         btn.data_button(f"🛑 {UI_BUTTONS['stop']}", f"ppl|stop|{cid}", style=ButtonStyle.DANGER)
-        btn.data_button(f"🔍 {UI_BUTTONS['scan']}", f"ppl|scan|{cid}", style=ButtonStyle.PRIMARY)
-        btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"ppl|restart|{cid}", style=ButtonStyle.PRIMARY)
+        scanner_button(f"🔍 {UI_BUTTONS['scan']}", "scan", ButtonStyle.PRIMARY)
+        scanner_button(f"🔁 {UI_BUTTONS['restart']}", "restart", ButtonStyle.PRIMARY)
         btn.new_row()
         btn.data_button(f"🧹 {UI_BUTTONS['clear_playlist']}", f"ppl|clear_ask|{cid}", style=ButtonStyle.DANGER)
         btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"ppl|remove_ask|{cid}", style=ButtonStyle.DANGER)
@@ -330,7 +392,11 @@ async def _edit_channel_panel(client: Client, message: Message, channel_id: int,
         if existing_task and not existing_task.done():
             existing_task.cancel()
         panel_logo_tasks.pop(key, None)
-    panel_view_state[key] = {"cid": int(channel_id), "gen": gen}
+    panel_view_state[key] = {
+        "cid": int(channel_id),
+        "gen": gen,
+        "list_page": (prev or {}).get("list_page", 0),
+    }
 
     cache_val = panel_logo_cache.get(int(channel_id))
     cached_ref = _resolve_cached_panel_logo(channel_id)
@@ -413,18 +479,37 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
 
     key = (cq.message.chat.id, cq.message.id)
 
+    def current_list_page() -> int:
+        return panel_view_state.get(key, {}).get("list_page", 0)
+
     if action in ("add", "add_cancel", "remove_list", "remove_list_ask", "remove_ask", "remove_yes"):
         uid = cq.from_user.id if cq.from_user else None
         if not CustomFilters.is_owner(uid):
             await cq.answer(UI_TOASTS["owner_only"], show_alert=True)
             return
 
+    if action == "list_page":
+        _cancel_panel_auto(key)
+        _invalidate_panel_view(key)
+        _, page, _ = _channel_page(channel_id)
+        panel_view_state.setdefault(key, {})["list_page"] = page
+        await cq.answer()
+        await _safe_edit(
+            cq.message,
+            _list_text(page),
+            reply_markup=_channel_list_keyboard(page),
+        )
+        return
+
     if action not in ("back", "list_refresh", "close", "add", "add_cancel", "remove_list", "remove_list_ask") and _pm(channel_id) is None:
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
         await cq.answer(UI_MESSAGES["channel_unavailable"], show_alert=True)
+        page = current_list_page()
         await _safe_edit(
-            cq.message, _list_text(), reply_markup=_channel_list_keyboard()
+            cq.message,
+            _list_text(page),
+            reply_markup=_channel_list_keyboard(page),
         )
         return
 
@@ -435,13 +520,14 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
             _invalidate_panel_view(key)
             if not answered:
                 await cq.answer("❌ Manager disappeared.", show_alert=True)
+            page = current_list_page()
             await _safe_edit(
                 cq.message,
                 MESSAGE(
                     H("❌ Manager Not Found", size=3),
                     P(UI_MESSAGES["manager_disappeared"]),
                 ),
-                reply_markup=_channel_list_keyboard(),
+                reply_markup=_channel_list_keyboard(page),
             )
             return
 
@@ -462,31 +548,44 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         await _edit_channel_panel(client, cq.message, channel_id, pm)
 
     elif action in ("back", "list_refresh", "add_cancel"):
+        page = (
+            channel_id
+            if action in ("list_refresh", "add_cancel")
+            else current_list_page()
+        )
+        _, page, _ = _channel_page(page)
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
+        panel_view_state.setdefault(key, {})["list_page"] = page
         _cleanup_add_channel_session(key)
         _cleanup_remove_confirm_session(key)
         await cq.answer("🔄 Refreshed." if action == "list_refresh" else "")
         await _safe_edit(
-            cq.message, _list_text(), reply_markup=_channel_list_keyboard()
+            cq.message,
+            _list_text(page),
+            reply_markup=_channel_list_keyboard(page),
         )
 
     elif action == "add":
+        _, page, _ = _channel_page(channel_id)
         _cancel_panel_auto(key)
         _invalidate_panel_view(key)
+        panel_view_state.setdefault(key, {})["list_page"] = page
         _cleanup_remove_confirm_session(key)
         await cq.answer()
 
         async def _restore_list():
             await _safe_edit(
-                cq.message, _list_text(), reply_markup=_channel_list_keyboard()
+                cq.message,
+                _list_text(page),
+                reply_markup=_channel_list_keyboard(page),
             )
 
         await handle_add_channel_prompt(
             client,
             cq,
-            back_cb="ppl|add_cancel|0",
-            add_again_cb="ppl|add|0",
+            back_cb=f"ppl|add_cancel|{page}",
+            add_again_cb=f"ppl|add|{page}",
             close_cb="ppl|close|0",
             restore_fn=_restore_list,
         )
@@ -520,7 +619,12 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         if pm is None:
             await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             if from_list:
-                await _safe_edit(cq.message, _list_text(), reply_markup=_channel_list_keyboard())
+                page = current_list_page()
+                await _safe_edit(
+                    cq.message,
+                    _list_text(page),
+                    reply_markup=_channel_list_keyboard(page),
+                )
             return
         await cq.answer()
         btn = ButtonBuilder()
@@ -548,7 +652,12 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
             if cur_pm is not None:
                 await _edit_channel_panel(client, cq.message, channel_id, cur_pm)
             else:
-                await _safe_edit(cq.message, _list_text(), reply_markup=_channel_list_keyboard())
+                page = current_list_page()
+                await _safe_edit(
+                    cq.message,
+                    _list_text(page),
+                    reply_markup=_channel_list_keyboard(page),
+                )
 
         confirm_markup = btn.build_menu(2)
         _schedule_remove_confirm_timeout(
@@ -593,6 +702,9 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         if pm is None:
             await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
+        if _is_scheduled_off(channel_id):
+            await cq.answer(UI_MESSAGES["playlist_scheduled_off"], show_alert=True)
+            return
         if pm._paused:
             await cq.answer("⏸ Manager is paused. Use Resume.", show_alert=True)
             return
@@ -620,6 +732,9 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         if pm is None:
             await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
+        if _is_scheduled_off(channel_id):
+            await cq.answer(UI_MESSAGES["playlist_scheduled_off"], show_alert=True)
+            return
         await cq.answer(f"🔄 {UI_TOASTS['restarting']}")
         await pm.restart()
         await refresh_panel(answered=True)
@@ -643,6 +758,9 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         if pm is None:
             await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
             return
+        if _is_scheduled_off(channel_id):
+            await cq.answer(UI_MESSAGES["playlist_scheduled_off"], show_alert=True)
+            return
         if not pm._paused:
             await cq.answer(f"⚠️ {UI_TOASTS['not_paused']}", show_alert=False)
             return
@@ -653,6 +771,9 @@ async def playlist_panel_callback(client: Client, cq: CallbackQuery):
         pm = require_pm()
         if pm is None:
             await cq.answer(f"❌ {UI_TOASTS['manager_not_found']}", show_alert=True)
+            return
+        if _is_scheduled_off(channel_id):
+            await cq.answer(UI_MESSAGES["playlist_scheduled_off"], show_alert=True)
             return
         if not pm.running:
             await cq.answer("⚠️ Manager is stopped. Start it first.", show_alert=True)

@@ -37,6 +37,7 @@ class TestCheckCommand(unittest.TestCase):
         btn_blocks = [b for b in rich.blocks if isinstance(b, types.InputRichBlockButtons)]
         self.assertEqual(len(btn_blocks), 1)
         self.assertEqual(btn_blocks[0].buttons[0].callback_data, f"check_cb:refresh:{cid}")
+        self.assertEqual(btn_blocks[0].buttons[1].copy_text.text, str(cid))
 
     def test_check_cmd_and_callback_accept_channel_id(self):
         cid = -1003367132411
@@ -111,6 +112,13 @@ class TestCheckCommand(unittest.TestCase):
                 mock_reply.assert_awaited_once()
                 mock_edit.assert_awaited_once()
                 self.assertIs(mock_edit.call_args.args[0], sent_msg)
+                copy_texts = [
+                    button.copy_text.text
+                    for row in mock_edit.call_args.kwargs["reply_markup"].inline_keyboard
+                    for button in row
+                    if button.copy_text is not None
+                ]
+                self.assertIn(str(cid), copy_texts)
 
         asyncio.run(run())
 
@@ -176,6 +184,13 @@ class TestCheckCommand(unittest.TestCase):
                     for b in row
                 ]
                 self.assertIn(f"removech_cb:yes:{cid}", ask_cbs)
+                ask_copies = [
+                    b.copy_text.text
+                    for row in mock_edit.call_args.kwargs["reply_markup"].inline_keyboard
+                    for b in row
+                    if b.copy_text is not None
+                ]
+                self.assertIn(str(cid), ask_copies)
 
                 # 4. Owner confirm -> removes channel
                 yes_q = SimpleNamespace(
@@ -217,7 +232,7 @@ class TestCheckCommand(unittest.TestCase):
             status=lambda _cid: {
                 "controller": {"running": True, "paused": False},
                 "stream": {"running": True},
-                "player": {"current_index": 0, "playlist_size": 1},
+                "player": {"current_index": 0, "playlist_size": 1, "current_id": 321},
                 "playlist": {"channel_name": "TestCh"},
                 "playback": None,
             },
@@ -237,6 +252,14 @@ class TestCheckCommand(unittest.TestCase):
             self.assertIn(f"remote_confirm:remove:{cid}", ch_cbs)
             self.assertIn(f"remote_qnext_pick:{cid}", ch_cbs)
             self.assertIn(f"remote_skip:{cid}", ch_cbs)
+            copies = [
+                button.copy_text.text
+                for row in ch_markup.inline_keyboard
+                for button in row
+                if button.copy_text is not None
+            ]
+            self.assertIn(str(cid), copies)
+            self.assertIn("321", copies)
             skip_buttons = [
                 b for row in ch_markup.inline_keyboard for b in row
                 if b.callback_data == f"remote_skip:{cid}"
@@ -253,8 +276,21 @@ class TestCheckCommand(unittest.TestCase):
             self.assertIn("ppl|add|0", ppl_list_cbs)
             self.assertIn("ppl|remove_list|0", ppl_list_cbs)
 
-            ppl_panel_cbs = [b.callback_data for row in ppl_mod._panel_keyboard(cid, fake_pm).inline_keyboard for b in row]
+            ppl_panel_markup = ppl_mod._panel_keyboard(cid, fake_pm)
+            ppl_panel_cbs = [b.callback_data for row in ppl_panel_markup.inline_keyboard for b in row]
             self.assertIn(f"ppl|remove_ask|{cid}", ppl_panel_cbs)
+            ppl_panel_copies = [
+                button.copy_text.text
+                for row in ppl_panel_markup.inline_keyboard
+                for button in row
+                if button.copy_text is not None
+            ]
+            self.assertIn(str(cid), ppl_panel_copies)
+            header_row = ppl_panel_markup.inline_keyboard[0]
+            first_body_row = ppl_panel_markup.inline_keyboard[1]
+            self.assertFalse(any(button.copy_text is not None for button in header_row))
+            self.assertEqual(len(first_body_row), 1)
+            self.assertIsNotNone(first_body_row[0].copy_text)
 
         self.assertEqual(cc_mod._parse_channel_ids("-1001, -1002 -1001"), [-1001, -1002])
         self.assertEqual(
@@ -265,6 +301,71 @@ class TestCheckCommand(unittest.TestCase):
             cc_mod._parse_channel_ids("abc")
         with self.assertRaises(ValueError):
             cc_mod._parse_channel_ids("0")
+
+    def test_playlist_channel_list_keyboard_paginates(self):
+        from tgstream.handlers import playlist as ppl_mod
+
+        channels = {}
+        for index in range(ppl_mod.CHANNEL_LIST_PAGE_SIZE * 2 + 3):
+            cid = -1001000 - index
+            channels[cid] = SimpleNamespace(
+                status=lambda cid=cid: {
+                    "state": "idle",
+                    "channel_name": f"Channel {cid}",
+                    "playlist_size": 1,
+                }
+            )
+        fake_ctrl = SimpleNamespace(playlist_managers=channels)
+
+        def callbacks(markup):
+            return [
+                button.callback_data
+                for row in markup.inline_keyboard
+                for button in row
+                if button.callback_data
+            ]
+
+        with patch("tgstream.controller", fake_ctrl):
+            first = callbacks(ppl_mod._channel_list_keyboard())
+            second = callbacks(ppl_mod._channel_list_keyboard(1))
+            last = callbacks(ppl_mod._channel_list_keyboard(2))
+
+        first_channels = [callback for callback in first if callback.startswith("ppl|open|")]
+        second_channels = [callback for callback in second if callback.startswith("ppl|open|")]
+        last_channels = [callback for callback in last if callback.startswith("ppl|open|")]
+        self.assertEqual(len(first_channels), ppl_mod.CHANNEL_LIST_PAGE_SIZE)
+        self.assertEqual(len(second_channels), ppl_mod.CHANNEL_LIST_PAGE_SIZE)
+        self.assertEqual(len(last_channels), 3)
+        self.assertIn("ppl|list_page|1", first)
+        self.assertNotIn("ppl|list_page|0", first)
+        self.assertIn("ppl|list_page|0", second)
+        self.assertIn("ppl|list_page|2", second)
+        self.assertIn("ppl|list_page|1", last)
+        self.assertNotIn("ppl|list_page|3", last)
+
+        async def run_page_callback():
+            key = (900, 901)
+            query = SimpleNamespace(
+                data="ppl|list_page|1",
+                message=SimpleNamespace(
+                    chat=SimpleNamespace(id=key[0]),
+                    id=key[1],
+                ),
+                answer=AsyncMock(),
+            )
+            safe_edit = AsyncMock()
+            try:
+                with (
+                    patch("tgstream.controller", fake_ctrl),
+                    patch.object(ppl_mod, "_safe_edit", safe_edit),
+                ):
+                    await ppl_mod.playlist_panel_callback.__wrapped__(None, query)
+                self.assertEqual(ppl_mod.panel_view_state[key]["list_page"], 1)
+                safe_edit.assert_awaited_once()
+            finally:
+                ppl_mod.panel_view_state.pop(key, None)
+
+        asyncio.run(run_page_callback())
 
     def test_jump_and_channel_commands_accept_post_links(self):
         cid = -1001611113667

@@ -928,10 +928,11 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
         "loop-one": f"🔂 {UI_BUTTONS['mode_loop_one']}",
         "stop-after-current": f"⏹ {UI_BUTTONS['mode_stop_after']}",
     }
-    _cur_mode = (ctrl or {}).get("playback_mode") or (controller.status(cid) or {}).get("playback_mode") or "loop-all"
+    channel_status = controller.status(cid) or {}
+    _cur_mode = (ctrl or {}).get("playback_mode") or channel_status.get("playback_mode") or "loop-all"
     btn.data_button(_mode_labels.get(_cur_mode, f"🔁 {UI_BUTTONS['mode_loop_all']}"), f"remote_mode:{cid}", style=ButtonStyle.PRIMARY)
 
-    _qnext = (ctrl or {}).get("play_next_queue") or (controller.status(cid) or {}).get("play_next_queue") or []
+    _qnext = (ctrl or {}).get("play_next_queue") or channel_status.get("play_next_queue") or []
     if _qnext:
         btn.new_row()
         btn.data_button(f"🧹 {UI_BUTTONS['clear_queue'].format(count=len(_qnext))}", f"remote_clear_qnext:{cid}", style=ButtonStyle.DANGER)
@@ -948,6 +949,23 @@ def build_channel_buttons(cid: int, auto: bool = False) -> object:
     btn.data_button(f"🔁 {UI_BUTTONS['restart']}", f"remote_confirm:restart:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"💥 {UI_BUTTONS['hard_reset']}", f"remote_confirm:reset:{cid}", style=ButtonStyle.DANGER)
     btn.data_button(f"🗑 {UI_BUTTONS['remove']}", f"remote_confirm:remove:{cid}", style=ButtonStyle.DANGER)
+
+    btn.new_row()
+    btn.copy_button(
+        f"📋 {UI_BUTTONS['copy_channel_id']}",
+        cid,
+        style=ButtonStyle.PRIMARY,
+    )
+    current_msg_id = (
+        (channel_status.get("player") or {}).get("current_id")
+        or (channel_status.get("stream") or {}).get("msg_id")
+    )
+    if current_msg_id not in (None, "", "—", 0, "0"):
+        btn.copy_button(
+            f"📋 {UI_BUTTONS['copy_message_id']}",
+            current_msg_id,
+            style=ButtonStyle.PRIMARY,
+        )
 
     btn.data_button(f"🏠 {UI_BUTTONS['dashboard']}", "remote_dashboard", "footer", style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
@@ -1895,6 +1913,10 @@ async def streams_cmd(_, message: Message):
     btn = ButtonBuilder()
     if network_base:
         btn.url_button("📡 Open Live UI", f"{network_base}/")
+        btn.copy_button(
+            f"📋 {UI_BUTTONS['copy_iptv_m3u']}",
+            f"{network_base}/playlist.m3u",
+        )
         btn.url_button(PRISMPLAY_TEXT["telegram_playlist_button"], f"{network_base}/open/prismplay/playlist")
         for channel_name, cid in prismplay_streams:
             btn.url_button(

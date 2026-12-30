@@ -57,6 +57,7 @@ class StreamController:
         self._last_sched_minute: Dict[int, str] = {}
         self._scheduled_skipped: Set[int] = set()
         self._scheduled_paused: Set[int] = set()
+        self._scheduled_scanners_paused: Set[int] = set()
         self._scheduled_overrides: Set[int] = set()
         self._manual_idle_wake_alerts: Set[int] = set()
 
@@ -188,6 +189,7 @@ class StreamController:
         self._warmed_up_at.pop(cid, None)
         self._scheduled_skipped.discard(cid)
         self._scheduled_paused.discard(cid)
+        self._scheduled_scanners_paused.discard(cid)
         self._scheduled_overrides.discard(cid)
         self._manual_idle_wake_alerts.discard(cid)
         self._buffering_channels.discard(cid)
@@ -308,6 +310,19 @@ class StreamController:
             or cid in self._scheduled_paused
         )
 
+    def _pause_scheduled_scanner(self, cid: int) -> None:
+        pm = self.playlist_managers.get(cid)
+        if pm and getattr(pm, "running", False) and not getattr(pm, "_paused", False):
+            pm.pause()
+            self._scheduled_scanners_paused.add(cid)
+
+    def _resume_scheduled_scanner(self, cid: int) -> None:
+        pm = self.playlist_managers.get(cid)
+        if cid in self._scheduled_scanners_paused:
+            self._scheduled_scanners_paused.discard(cid)
+            if pm and getattr(pm, "running", False) and getattr(pm, "_paused", False):
+                pm.resume()
+
     async def start(self, cid: Optional[int] = None):
         self._ensure_scheduler_running()
         targets = [cid] if cid is not None else list(self.playlist_managers.keys())
@@ -347,6 +362,7 @@ class StreamController:
 
             await self.init_hls(target_cid)
             await self.playlist_managers[target_cid].start()
+            self._resume_scheduled_scanner(target_cid)
 
             if cid is not None:
                 sched = getattr(self.playlist_managers[target_cid], "schedule", None)
@@ -448,6 +464,7 @@ class StreamController:
                             await self.start(cid)
                         elif ctrl.get("paused"):
                             self.resume(cid)
+                        self._resume_scheduled_scanner(cid)
                         LOGGER.info(f"[{format_channel_label(cid)}] ⏰ Scheduled start/resume triggered ({now_hm})")
                         schedule_log_alert(
                             ALERT_TITLES["scheduled_action"],
@@ -458,6 +475,7 @@ class StreamController:
                         )
                     elif pause_match:
                         self._last_sched_minute[cid] = now_hm
+                        self._pause_scheduled_scanner(cid)
                         if ctrl.get("running") and not ctrl.get("paused"):
                             self.pause(cid)
                             self._scheduled_paused.add(cid)
@@ -489,6 +507,7 @@ class StreamController:
         self._persist_playback_position(target_cid)
         self._scheduled_skipped.discard(target_cid)
         self._scheduled_paused.discard(target_cid)
+        self._scheduled_scanners_paused.discard(target_cid)
         self._scheduled_overrides.discard(target_cid)
         self._manual_idle_wake_alerts.discard(target_cid)
         self.pending_seek.pop(target_cid, None)
@@ -578,6 +597,7 @@ class StreamController:
         )
 
     def resume(self, cid: int):
+        self._resume_scheduled_scanner(cid)
         self._scheduled_paused.discard(cid)
         pm = self.playlist_managers.get(cid)
         sched = getattr(pm, "schedule", None) if pm else None
@@ -1006,6 +1026,7 @@ class StreamController:
         ctrl = self.states.get(cid) or {}
         if in_pause:
             self._scheduled_overrides.discard(cid)
+            self._pause_scheduled_scanner(cid)
             if ctrl.get("running") and not ctrl.get("paused"):
                 self.pause(cid)
                 self._scheduled_paused.add(cid)
@@ -1018,6 +1039,7 @@ class StreamController:
         elif ctrl.get("running") and ctrl.get("paused") and cid in self._scheduled_paused:
             self._scheduled_paused.discard(cid)
             self.resume(cid)
+        self._resume_scheduled_scanner(cid)
 
     def set_video_quality(self, cid: int, quality: str) -> str:
         pm = self.playlist_managers.get(cid)

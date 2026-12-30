@@ -451,6 +451,23 @@ class TestRemoteAlerts(unittest.TestCase):
 
         asyncio.run(run_admin())
 
+    def test_admin_playlist_start_rejects_scheduled_off_hours(self):
+        from fastapi import HTTPException
+
+        cid = -100123
+        fake_controller = SimpleNamespace(is_scheduled_off=lambda target: target == cid)
+
+        async def run_admin_action():
+            with (
+                patch.object(admin_web, "_ctrl", lambda: fake_controller),
+                patch.object(admin_web, "_get_pm", return_value=SimpleNamespace()),
+            ):
+                with self.assertRaises(HTTPException) as raised:
+                    await admin_web.admin_channel_playlist(cid, "start")
+            self.assertEqual(raised.exception.status_code, 409)
+
+        asyncio.run(run_admin_action())
+
 
 
 if __name__ == "__main__":

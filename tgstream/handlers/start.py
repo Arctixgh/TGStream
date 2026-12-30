@@ -28,6 +28,7 @@ from tgstream.content import (
     MAIN_COMMANDS,
     HELPER_COMMANDS,
     ADMIN_CONSOLE_TEXT,
+    UI_BUTTONS,
     UI_LABELS,
     PRISMPLAY_TEXT,
 )
@@ -172,6 +173,11 @@ def _build_start_helper_buttons(role: str = "guest"):
         builder.url_button("📡 Live Streams", f"{network_base}/")
     elif role == "authorized" and network_base:
         builder.url_button("📡 Live Streams", f"{network_base}/")
+    if role in ("owner", "authorized") and network_base:
+        builder.copy_button(
+            f"📋 {UI_BUTTONS['copy_iptv_m3u']}",
+            f"{network_base}/playlist.m3u",
+        )
     if role != "owner" and Telegram.OWNER_ID:
         builder.user_button("👤 Contact Admin" if role == "guest" else "👤 Admin", Telegram.OWNER_ID)
     builder.url_button("📦 Source", "https://github.com/Arctixgh/TGStream")
@@ -265,11 +271,19 @@ def _build_start_main_buttons(role: str = "guest"):
             builder.url_button("🔐 Admin Panel", f"{network_base}/admin")
             builder.url_button("📡 Live Streams", f"{network_base}/")
             builder.url_button("📺 IPTV M3U", f"{network_base}/playlist.m3u")
+            builder.copy_button(
+                f"📋 {UI_BUTTONS['copy_iptv_m3u']}",
+                f"{network_base}/playlist.m3u",
+            )
             builder.url_button(PRISMPLAY_TEXT["telegram_playlist_button"], f"{network_base}/open/prismplay/playlist")
     elif role == "authorized":
         if network_base:
             builder.url_button("📡 Live Streams", f"{network_base}/")
             builder.url_button("📺 IPTV M3U", f"{network_base}/playlist.m3u")
+            builder.copy_button(
+                f"📋 {UI_BUTTONS['copy_iptv_m3u']}",
+                f"{network_base}/playlist.m3u",
+            )
             builder.url_button(PRISMPLAY_TEXT["telegram_playlist_button"], f"{network_base}/open/prismplay/playlist")
         builder.url_button("📡 Helper Bot", f"https://t.me/{ClientManager.HNAME}")
         if Telegram.OWNER_ID:
@@ -278,6 +292,10 @@ def _build_start_main_buttons(role: str = "guest"):
         if network_base:
             builder.url_button("📡 Live Player", f"{network_base}/")
             builder.url_button("📺 IPTV M3U", f"{network_base}/playlist.m3u")
+            builder.copy_button(
+                f"📋 {UI_BUTTONS['copy_iptv_m3u']}",
+                f"{network_base}/playlist.m3u",
+            )
             builder.url_button(PRISMPLAY_TEXT["telegram_playlist_button"], f"{network_base}/open/prismplay/playlist")
         if Telegram.OWNER_ID:
             builder.user_button("👤 Contact Admin", Telegram.OWNER_ID)

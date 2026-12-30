@@ -5,10 +5,11 @@ from tgstream.utils.pro import new_task, parse_telegram_post_link
 from tgstream.helpers.alerts import schedule_log_alert
 from tgstream.helpers.client_speed import run_speed_test
 from tgstream.logger import get_logger
-from tgstream.content import ALERT_TITLES
+from tgstream.content import ALERT_TITLES, UI_BUTTONS
 
 LOGGER = get_logger("tgstream.handlers.speed")
 from tgstream.content import UI_TITLES, UI_MESSAGES, UI_LABELS
+from tgstream.utils.button_build import ButtonBuilder
 from tgstream.utils.rich_styles import (
     B,
     CELL,
@@ -202,6 +203,9 @@ async def speed_test_cmd(client, message: Message):
             cooldown=30.0,
         )
 
+    btn = ButtonBuilder()
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_channel_id']}", chat_id)
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_message_id']}", message_id)
     await edit_rich(
         msg,
         MESSAGE(
@@ -210,4 +214,5 @@ async def speed_test_cmd(client, message: Message):
             summary_block,
             FOOTER(f"Channel {chat_id} • Message {message_id}"),
         ),
+        reply_markup=btn.build_menu(2),
     )

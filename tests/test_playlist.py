@@ -133,5 +133,56 @@ class TestPlaylistChannelName(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fetch_called)
 
 
+class TestScheduledPlaylistDisplay(unittest.TestCase):
+    def test_scheduled_off_is_distinct_from_stopped(self):
+        from tgstream.content import UI_STATE_SCHEDULED_OFF
+        from tgstream.handlers import playlist as playlist_handler
+
+        fake_controller = SimpleNamespace(
+            is_scheduled_off=lambda cid: cid == -100123,
+        )
+        with patch("tgstream.controller", fake_controller):
+            self.assertEqual(
+                playlist_handler._display_state(-100123, "stopped"),
+                UI_STATE_SCHEDULED_OFF,
+            )
+            self.assertEqual(
+                playlist_handler._display_state(-100456, "stopped"),
+                "stopped",
+            )
+
+    def test_scanner_actions_are_disabled_during_scheduled_off_hours(self):
+        from pyrogram.types import DisabledButton
+        from tgstream.handlers import playlist as playlist_handler
+
+        fake_controller = SimpleNamespace(is_scheduled_off=lambda _cid: True)
+        stopped_pm = SimpleNamespace(running=False, _paused=False)
+        paused_pm = SimpleNamespace(running=True, _paused=True)
+
+        with patch("tgstream.controller", fake_controller):
+            stopped_markup = playlist_handler._panel_keyboard(-100123, stopped_pm)
+            paused_markup = playlist_handler._panel_keyboard(-100123, paused_pm)
+
+        def all_buttons(markup):
+            return [button for row in markup.inline_keyboard for button in row]
+
+        stopped_buttons = all_buttons(stopped_markup)
+        self.assertEqual(
+            sum(isinstance(button.disabled, DisabledButton) for button in stopped_buttons),
+            3,
+        )
+        self.assertTrue(
+            any(button.callback_data == "ppl|clear_ask|-100123" for button in stopped_buttons)
+        )
+
+        paused_buttons = all_buttons(paused_markup)
+        self.assertEqual(
+            sum(isinstance(button.disabled, DisabledButton) for button in paused_buttons),
+            3,
+        )
+        self.assertTrue(any(button.callback_data == "ppl|stop|-100123" for button in paused_buttons))
+        self.assertFalse(any(button.callback_data == "ppl|resume|-100123" for button in paused_buttons))
+
+
 if __name__ == "__main__":
     unittest.main()

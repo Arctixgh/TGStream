@@ -47,6 +47,7 @@ class Button(PyroButton):
         requires_password=None,
         pay=None,
         copy_text=None,
+        disabled=None,
         icon_custom_emoji_id=None,
         style: ButtonStyle | None = None,
     ):
@@ -64,6 +65,7 @@ class Button(PyroButton):
             requires_password=requires_password,
             pay=pay,
             copy_text=copy_text,
+            disabled=disabled,
             icon_custom_emoji_id=icon_custom_emoji_id,
             style=resolved_style,
         )

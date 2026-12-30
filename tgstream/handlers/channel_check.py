@@ -7,7 +7,7 @@ from time import monotonic
 from pyrogram import filters
 from pyrogram.enums import ButtonStyle
 from pyrogram.handlers import MessageHandler
-from pyrogram.types import CallbackQuery, Message
+from pyrogram.types import CallbackQuery, CopyTextButton, Message
 
 from tgstream.content import (
     ALERT_TITLES,
@@ -211,19 +211,33 @@ def _build_check_rich(target_cids: list[int] | None = None):
         if len(cand.encode("utf-8")) <= 64:
             refresh_cb = cand
 
+    check_buttons = [
+        RICH_BUTTON(
+            "🔄 Re-check Access",
+            style=RichButtonStyle.PRIMARY,
+            callback_data=refresh_cb,
+        ),
+    ]
+    if target_cids is not None and len(channels) == 1:
+        check_buttons.append(
+            RICH_BUTTON(
+                f"📋 {UI_BUTTONS['copy_channel_id']}",
+                style=RichButtonStyle.PRIMARY,
+                copy_text=CopyTextButton(text=str(channels[0])),
+            )
+        )
+    check_buttons.append(
+        RICH_BUTTON(
+            "✖ Close",
+            style=RichButtonStyle.DANGER,
+            callback_data="check_cb:close",
+        )
+    )
+
     blocks.extend([
         DIVIDER(),
         RICH_BUTTONS(
-            RICH_BUTTON(
-                "🔄 Re-check Access",
-                style=RichButtonStyle.PRIMARY,
-                callback_data=refresh_cb,
-            ),
-            RICH_BUTTON(
-                "✖ Close",
-                style=RichButtonStyle.DANGER,
-                callback_data="check_cb:close",
-            ),
+            *check_buttons,
             align=BlockAlignment.CENTER,
         ),
         FOOTER(
@@ -345,6 +359,7 @@ async def addchannel_cmd(_, message: Message):
     btn = ButtonBuilder()
     btn.data_button(f"🎛 {UI_BUTTONS['open_remote']}", f"remote_open:{cid}", style=ButtonStyle.PRIMARY)
     btn.data_button(f"🏠 {UI_BUTTONS['dashboard']}", "remote_dashboard", style=ButtonStyle.PRIMARY)
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_channel_id']}", cid, style=ButtonStyle.PRIMARY)
     btn.data_button(f"✖ {UI_BUTTONS['close']}", "remote_close", "footer", style=ButtonStyle.DANGER)
     markup = btn.build_menu(2, f_cols=1)
 
@@ -711,6 +726,7 @@ def _build_remove_confirm_keyboard(cid: int, prefix: str = "removech_cb"):
     btn = ButtonBuilder()
     btn.data_button(f"✅ {UI_BUTTONS['yes_remove']}", f"{prefix}:yes:{cid}", style=ButtonStyle.DANGER)
     btn.data_button(f"❌ {UI_BUTTONS['cancel']}", f"{prefix}:refresh", style=ButtonStyle.PRIMARY)
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_channel_id']}", cid, style=ButtonStyle.PRIMARY)
     return btn.build_menu(2)
 
 

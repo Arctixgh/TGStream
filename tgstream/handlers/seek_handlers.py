@@ -327,6 +327,9 @@ def _build_seek_preview_card(
             btn.data_button("⬅️ Control", f"remote_seek_preview_cancel:{cid}", "footer", style=ButtonStyle.DANGER)
         else:
             btn.data_button("✖ Dismiss", "remote_close", "footer", style=ButtonStyle.DANGER)
+    btn.new_row()
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_channel_id']}", cid, style=ButtonStyle.PRIMARY)
+    btn.copy_button(f"📋 {UI_BUTTONS['copy_message_id']}", msg_id, style=ButtonStyle.PRIMARY)
     return rich, btn.build_menu(b_cols=2, f_cols=1)
 
 

@@ -193,6 +193,39 @@ class TestWebAndAdmin(unittest.TestCase):
         self.assertEqual(overview["channels_dict"], {"-100123": "News"})
         self.assertEqual(overview["channels"], [])
 
+    def test_admin_overview_marks_playlist_scheduled_off(self):
+        cid = -100123
+        pm = SimpleNamespace(
+            running=True,
+            _paused=True,
+            schedule={"enabled": True, "start_at": "09:00", "pause_at": "22:00"},
+            get_failed_tracks=lambda: [],
+        )
+        fake_controller = SimpleNamespace(
+            playlist_managers={cid: pm},
+            hls_sessions={},
+            last_client={},
+            status=lambda _cid: {
+                "controller": {"running": False, "paused": False, "paused_idle": False},
+                "stream": {},
+                "playback": {},
+                "player": {},
+                "playlist": {"state": "paused", "channel_name": "Scheduled Channel"},
+                "schedule": pm.schedule,
+            },
+        )
+        with (
+            patch.object(admin_web, "_ctrl", return_value=fake_controller),
+            patch.object(web_server, "get_base_urls", return_value=("http://localhost", None)),
+            patch.object(web_server, "_is_channel_scheduled_off", return_value=True),
+            patch.object(web_server, "_classify_stream_state", return_value="scheduled"),
+            patch.object(web_server, "_is_playback_allowed", return_value=False),
+            patch.object(admin_web, "_sample_metrics", return_value=[]),
+        ):
+            overview = admin_web._build_overview()
+
+        self.assertTrue(overview["channels"][0]["playlist"]["scheduled_off"])
+
     def test_admin_pause_on_stopped_channel_returns_explanation_without_mutating_state(self):
         cid = -100123
         fake_controller = SimpleNamespace(

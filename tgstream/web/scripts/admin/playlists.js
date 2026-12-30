@@ -222,11 +222,14 @@
 
       const plist = ch.playlist || {};
       const pState = String(plist.state || "stopped").toLowerCase();
-      const isRunning = pState === "running";
-      const isPaused = pState === "paused";
+      const scheduledOff = Boolean(plist.scheduled_off);
+      const displayState = scheduledOff ? "scheduled off" : pState;
+      const isRunning = Boolean(plist.running);
+      const isPaused = Boolean(plist.paused) || pState === "paused";
+      const scheduledDisabled = scheduledOff ? 'disabled title="Unavailable during scheduled off-hours"' : "";
       if (badge) {
-        badge.className = `badge ${isRunning ? "live" : (isPaused ? "paused" : "idle")}`;
-        badge.textContent = pState.toUpperCase();
+        badge.className = `badge ${scheduledOff || isPaused ? "paused" : (isRunning ? "live" : "idle")}`;
+        badge.textContent = displayState.toUpperCase();
       }
       const statTotal = document.getElementById("pl-stat-total");
       if (statTotal) statTotal.textContent = String((ch.player && ch.player.playlist_size) ?? plist.total ?? "0");
@@ -239,7 +242,9 @@
       const statScan = document.getElementById("pl-stat-scan");
       if (statScan) {
         const scanIn = plist.next_scan_in;
-        statScan.textContent = scanIn != null ? `${pState} (${scanIn}s)` : pState;
+        statScan.textContent = scheduledOff
+          ? "Scheduled off"
+          : (scanIn != null ? `${pState} (${scanIn}s)` : pState);
       }
       const statLatest = document.getElementById("pl-stat-latest");
       if (statLatest) statLatest.textContent = plist.latest_id ? `Msg ${plist.latest_id}` : "—";
@@ -247,14 +252,16 @@
       box.innerHTML = `
         ${isRunning || isPaused
           ? `<button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'stop', true)">${TgUI.icon("stop")} Stop Scanner</button>`
-          : `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'start')">${TgUI.icon("play")} Start Scanner</button>`
+          : `<button type="button" class="btn-success" ${scheduledDisabled} onclick="playlistAction(${ch.cid}, 'start')">${TgUI.icon("play")} Start Scanner</button>`
         }
         ${isPaused
-          ? `<button type="button" class="btn-success" onclick="playlistAction(${ch.cid}, 'resume')">${TgUI.icon("play")} Resume</button>`
-          : `<button type="button" onclick="playlistAction(${ch.cid}, 'pause')">${TgUI.icon("pause")} Pause</button>`
+          ? `<button type="button" class="btn-success" ${scheduledDisabled} onclick="playlistAction(${ch.cid}, 'resume')">${TgUI.icon("play")} Resume</button>`
+          : (isRunning
+            ? `<button type="button" onclick="playlistAction(${ch.cid}, 'pause')">${TgUI.icon("pause")} Pause</button>`
+            : `<button type="button" disabled title="Scanner is stopped">${TgUI.icon("pause")} Pause</button>`)
         }
-        <button type="button" class="btn-primary" onclick="playlistAction(${ch.cid}, 'scan')">${TgUI.icon("magnifying-glass")} Scan Now</button>
-        <button type="button" onclick="playlistAction(${ch.cid}, 'restart', true)">${TgUI.icon("rotate")} Restart</button>
+        <button type="button" class="btn-primary" ${scheduledDisabled} onclick="playlistAction(${ch.cid}, 'scan')">${TgUI.icon("magnifying-glass")} Scan Now</button>
+        <button type="button" ${scheduledDisabled} onclick="playlistAction(${ch.cid}, 'restart', true)">${TgUI.icon("rotate")} Restart</button>
         <button type="button" class="btn-danger" onclick="playlistAction(${ch.cid}, 'clear', true)">${TgUI.icon("broom")} Clear All</button>
         <button type="button" onclick="openJumpBrowser(${ch.cid})">${TgUI.icon("folder-open")} Full Browser</button>
       `;
