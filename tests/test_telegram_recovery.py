@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from pyrogram.errors import (
@@ -228,46 +229,309 @@ class TestTelegramRecovery(unittest.TestCase):
         self.assertTrue(active)
         self.assertFalse(failed)
 
-    def test_media_worker_switch_moves_load_to_healthy_worker(self):
+    def test_media_worker_switch_only_changes_default_worker(self):
         async def run():
-            streamer = object.__new__(ByteStreamer)
-            streamer.client_index = 1
-            streamer.client = object()
+            new_client = object()
+            streamer = ByteStreamer(object(), client_index=921, prewarm=False)
+            streamer._file_id_cache[(-100123, 99)] = object()
             with patch.object(
                 ClientManager,
                 "get_healthy_worker",
-                return_value=(2, object()),
-            ), patch.object(
-                ClientManager,
-                "remove_load",
-            ) as remove_load, patch.object(
+                return_value=(922, new_client),
+            ), patch.object(ClientManager, "remove_load") as remove_load, patch.object(
                 ClientManager,
                 "add_load",
             ) as add_load:
                 switched = await streamer.switch_media_worker()
-                return switched, streamer.client_index, remove_load, add_load
+                result = (
+                    switched,
+                    streamer.client_index,
+                    streamer.client is new_client,
+                    dict(streamer._file_id_cache),
+                    remove_load,
+                    add_load,
+                )
+            await streamer.stop()
+            return result
 
-        switched, current_index, remove_load, add_load = asyncio.run(run())
+        switched, current_index, client_updated, cache, remove_load, add_load = asyncio.run(run())
         self.assertTrue(switched)
-        self.assertEqual(current_index, 2)
-        remove_load.assert_called_once_with(1)
-        add_load.assert_called_once_with(2)
+        self.assertEqual(current_index, 922)
+        self.assertTrue(client_updated)
+        self.assertFalse(cache)
+        remove_load.assert_not_called()
+        add_load.assert_not_called()
 
-    def test_media_reference_refresh_replaces_cached_reference(self):
+    def test_file_property_cache_uses_chat_and_message_and_stamps_source(self):
         async def run():
             streamer = object.__new__(ByteStreamer)
-            streamer._last_ref = (-100123, 99)
+            streamer.client = object()
+            streamer.client_index = -1
+            streamer._worker_switch_lock = asyncio.Lock()
             streamer._file_id_cache = {}
-            new_reference = object()
-            streamer._file_id_cache[99] = object()
-            streamer.get_media_info = AsyncMock(return_value=(new_reference, {"file_size": 123}))
+            first = SimpleNamespace()
+            second = SimpleNamespace()
+            with patch(
+                "tgstream.helpers.byteStreamer.get_file_ids",
+                new=AsyncMock(side_effect=[first, second]),
+            ) as get_file_ids_mock:
+                result_a = await streamer.get_file_properties(-100123, 99)
+                result_b = await streamer.get_file_properties(-100456, 99)
+                cached_a = await streamer.get_file_properties(-100123, 99)
+            return (
+                result_a,
+                result_b,
+                cached_a,
+                streamer._file_id_cache,
+                get_file_ids_mock.await_count,
+            )
 
-            refreshed = await streamer.refresh_media_reference()
-            return refreshed, new_reference, streamer._file_id_cache[99]
+        result_a, result_b, cached_a, cache, get_count = asyncio.run(run())
+        self.assertIs(result_a, cached_a)
+        self.assertEqual((result_a.src_chat_id, result_a.src_msg_id), (-100123, 99))
+        self.assertEqual((result_b.src_chat_id, result_b.src_msg_id), (-100456, 99))
+        self.assertEqual(set(cache), {(-100123, 99), (-100456, 99)})
+        self.assertEqual(get_count, 2)
 
-        refreshed, new_reference, cached = asyncio.run(run())
-        self.assertTrue(refreshed)
-        self.assertIs(cached, new_reference)
+    def test_get_media_info_stamps_source_on_decoded_file_id(self):
+        async def run():
+            file_id = SimpleNamespace()
+            media = SimpleNamespace(
+                file_id="encoded",
+                file_name="clip.mp4",
+                file_size=123,
+                mime_type="video/mp4",
+                duration=4,
+                file_unique_id="unique",
+            )
+            client = SimpleNamespace(
+                get_messages=AsyncMock(return_value=SimpleNamespace(empty=False))
+            )
+            streamer = object.__new__(ByteStreamer)
+            streamer.client = client
+            streamer.client_index = -1
+            streamer._worker_switch_lock = asyncio.Lock()
+            streamer._file_id_cache = {}
+            with patch("tgstream.helpers.byteStreamer.is_media", return_value=media), patch(
+                "tgstream.helpers.byteStreamer.FileId.decode",
+                return_value=file_id,
+            ):
+                result, metadata = await streamer.get_media_info(-100123, 99)
+            return result, metadata, streamer._file_id_cache
+
+        file_id, metadata, cache = asyncio.run(run())
+        self.assertEqual((file_id.src_chat_id, file_id.src_msg_id), (-100123, 99))
+        self.assertIs(cache[(-100123, 99)], file_id)
+        self.assertEqual(metadata["file_size"], 123)
+
+    def test_parallel_streams_refresh_their_own_source_message(self):
+        async def run():
+            streamer = ByteStreamer(object(), client_index=-1, prewarm=False)
+            source_ids = [(-100123, 99), (-100456, 99)]
+            file_ids = {
+                source: SimpleNamespace(
+                    dc_id=4,
+                    src_chat_id=source[0],
+                    src_msg_id=source[1],
+                    marker=f"old-{source[0]}",
+                )
+                for source in source_ids
+            }
+            refreshed_ids = {
+                source: SimpleNamespace(
+                    dc_id=4,
+                    src_chat_id=source[0],
+                    src_msg_id=source[1],
+                    marker=f"new-{source[0]}",
+                )
+                for source in source_ids
+            }
+            expired_calls = 0
+            expired_lock = asyncio.Lock()
+            both_expired = asyncio.Event()
+            refreshed_sources = []
+
+            class _Session:
+                async def send(self, request):
+                    nonlocal expired_calls
+                    current_file_id = request.location.file_id
+                    if current_file_id.marker.startswith("old-"):
+                        async with expired_lock:
+                            expired_calls += 1
+                            if expired_calls == 2:
+                                both_expired.set()
+                        await both_expired.wait()
+                        raise FileReferenceExpired()
+                    return SimpleNamespace(
+                        bytes=str(current_file_id.src_chat_id).encode()
+                    )
+
+            async def get_session(_file_id, client=None, client_index=None):
+                return _Session()
+
+            async def get_location(current_file_id):
+                return SimpleNamespace(file_id=current_file_id)
+
+            async def fetch_media_info(_client, _client_index, chat_id, msg_id):
+                source = (chat_id, msg_id)
+                refreshed_sources.append(source)
+                return refreshed_ids[source], {}
+
+            with patch.object(
+                streamer,
+                "_get_media_session",
+                new=AsyncMock(side_effect=get_session),
+            ), patch.object(
+                streamer,
+                "_get_location",
+                new=AsyncMock(side_effect=get_location),
+            ), patch.object(
+                streamer,
+                "_fetch_media_info",
+                new=AsyncMock(side_effect=fetch_media_info),
+            ):
+                streams = await asyncio.gather(
+                    *(
+                        streamer.yield_stream(
+                            file_id=file_ids[source],
+                            client_index=-1,
+                            first_part_cut=0,
+                            last_part_cut=64,
+                            part_count=1,
+                            chunk_size=64,
+                            parallelism=1,
+                        )
+                        for source in source_ids
+                    )
+                )
+
+                async def collect(stream):
+                    return b"".join([chunk async for chunk in stream])
+
+                payloads = await asyncio.gather(*(collect(stream) for stream in streams))
+                cache = dict(streamer._file_id_cache)
+            await streamer.stop()
+            return payloads, refreshed_sources, cache
+
+        payloads, refreshed_sources, cache = asyncio.run(run())
+        self.assertEqual(payloads, [b"-100123", b"-100456"])
+        self.assertCountEqual(refreshed_sources, [(-100123, 99), (-100456, 99)])
+        self.assertEqual(
+            cache[(-100123, 99)].marker,
+            "new--100123",
+        )
+        self.assertEqual(
+            cache[(-100456, 99)].marker,
+            "new--100456",
+        )
+
+    def test_concurrent_streams_balance_load_across_repeated_worker_switches(self):
+        async def run():
+            clients = {1: object(), 2: object(), 3: object()}
+            client_indices = {id(client): index for index, client in clients.items()}
+            refreshed_ids = []
+            initial_ids = [
+                SimpleNamespace(
+                    dc_id=4,
+                    src_chat_id=-100123,
+                    src_msg_id=99,
+                    worker_index=1,
+                ),
+                SimpleNamespace(
+                    dc_id=4,
+                    src_chat_id=-100456,
+                    src_msg_id=99,
+                    worker_index=1,
+                ),
+            ]
+            streamer = ByteStreamer(clients[1], client_index=1, prewarm=False)
+
+            class _Session:
+                def __init__(self, worker_index):
+                    self.worker_index = worker_index
+
+                async def send(self, request):
+                    if request.location.file_id.worker_index != self.worker_index:
+                        raise AssertionError("file reference belongs to another worker")
+                    if self.worker_index < 3:
+                        raise ConnectionError("simulated worker connection loss")
+                    return SimpleNamespace(bytes=b"ok")
+
+            async def get_session(_file_id, client=None, client_index=None):
+                return _Session(client_indices[id(client)])
+
+            async def get_location(current_file_id):
+                return SimpleNamespace(file_id=current_file_id)
+
+            async def fetch_media_info(_client, worker_index, chat_id, msg_id):
+                refreshed_ids.append((worker_index, chat_id, msg_id))
+                return SimpleNamespace(
+                    dc_id=4,
+                    src_chat_id=chat_id,
+                    src_msg_id=msg_id,
+                    worker_index=worker_index,
+                ), {}
+
+            def choose_worker(exclude_worker_ids=None):
+                current = exclude_worker_ids[0]
+                next_index = current + 1
+                return next_index, clients[next_index]
+
+            with (
+                patch.object(ClientManager, "work_loads", {1: 0, 2: 0, 3: 0}),
+                patch.object(ClientManager, "get_healthy_worker", side_effect=choose_worker),
+                patch.object(
+                    streamer,
+                    "_get_media_session",
+                    new=AsyncMock(side_effect=get_session),
+                ),
+                patch.object(
+                    streamer,
+                    "_get_location",
+                    new=AsyncMock(side_effect=get_location),
+                ),
+                patch.object(
+                    streamer,
+                    "_fetch_media_info",
+                    new=AsyncMock(side_effect=fetch_media_info),
+                ),
+                patch.object(streamer, "_reset_media_session", new=AsyncMock()),
+            ):
+                streams = await asyncio.gather(
+                    *(
+                        streamer.yield_stream(
+                            file_id=file_id,
+                            client_index=1,
+                            first_part_cut=0,
+                            last_part_cut=2,
+                            part_count=1,
+                            chunk_size=2,
+                            parallelism=1,
+                        )
+                        for file_id in initial_ids
+                    )
+                )
+
+                async def collect(stream):
+                    return b"".join([chunk async for chunk in stream])
+
+                payloads = await asyncio.gather(*(collect(stream) for stream in streams))
+                loads = dict(ClientManager.work_loads)
+            await streamer.stop()
+            return payloads, loads, refreshed_ids
+
+        payloads, loads, refreshed_ids = asyncio.run(run())
+        self.assertEqual(payloads, [b"ok", b"ok"])
+        self.assertEqual(loads, {1: 0, 2: 0, 3: 0})
+        self.assertCountEqual(
+            refreshed_ids,
+            [
+                (2, -100123, 99),
+                (3, -100123, 99),
+                (2, -100456, 99),
+                (3, -100456, 99),
+            ],
+        )
 
     def test_idempotent_read_recovery_has_no_duplicate_send_side_effect(self):
         async def run():

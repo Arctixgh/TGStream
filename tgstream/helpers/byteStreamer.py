@@ -31,9 +31,9 @@ class ByteStreamer:
     def __init__(self, client: Client, client_index: int = -1, prewarm: bool = False):
         self.client = client
         self.client_index = client_index
-        self._file_id_cache: Dict[int, FileId] = {}
-        self._last_ref: Optional[Tuple[int, int]] = None
+        self._file_id_cache: Dict[Tuple[int, int], FileId] = {}
         self._session_lock = ByteStreamer._client_locks.setdefault(id(client), asyncio.Lock())
+        self._worker_switch_lock = asyncio.Lock()
 
         if client_index >= 0:
             ByteStreamer._instances[client_index] = self
@@ -69,26 +69,46 @@ class ByteStreamer:
             "progress": round(min(progress, 100.0), 2)
         }
 
-    def _flood_key(self) -> str:
-        if self.client_index >= 0:
-            return f"worker:{self.client_index}"
-        return f"client:{id(self.client)}"
-
     async def get_media_info(self, cid: int, mid: int) -> Tuple[FileId, dict]:
         """Fetch FileId and metadata in a single get_messages RPC."""
-        controller = USER_FLOOD_LOCKS[self._flood_key()]
+        cid, mid = int(cid), int(mid)
+        client = self.client
+        client_index = self.client_index
+        file_id_obj, meta = await self._fetch_media_info(
+            client,
+            client_index,
+            cid,
+            mid,
+        )
+        if self.client is client:
+            self._file_id_cache[(cid, mid)] = file_id_obj
+        return file_id_obj, meta
+
+    async def _fetch_media_info(
+        self,
+        client: Client,
+        client_index: int,
+        cid: int,
+        mid: int,
+    ) -> Tuple[FileId, dict]:
+        flood_key = (
+            f"worker:{client_index}"
+            if client_index >= 0
+            else f"client:{id(client)}"
+        )
+        controller = USER_FLOOD_LOCKS[flood_key]
         await controller.wait_if_locked()
         try:
-            msg = await self.client.get_messages(int(cid), int(mid))
+            msg = await client.get_messages(int(cid), int(mid))
         except FloodWait as e:
             controller.set_lock(e.value + 1)
             await controller.wait_if_locked()
-            msg = await self.client.get_messages(int(cid), int(mid))
+            msg = await client.get_messages(int(cid), int(mid))
         except Exception as exc:
             decision = classify_telegram_exception(exc)
-            if decision.invalidate_session and self.client_index >= 0:
+            if decision.invalidate_session and client_index >= 0:
                 await ClientManager.mark_worker_failed(
-                    self.client_index,
+                    client_index,
                     f"{decision.kind.value}:{type(exc).__name__}",
                 )
             LOGGER.error(
@@ -117,9 +137,8 @@ class ByteStreamer:
         setattr(file_id_obj, "file_size", file_size)
         setattr(file_id_obj, "mime_type", mime_type)
         setattr(file_id_obj, "unique_id", media.file_unique_id)
-
-        self._last_ref = (int(cid), int(mid))
-        self._file_id_cache[int(mid)] = file_id_obj
+        setattr(file_id_obj, "src_chat_id", int(cid))
+        setattr(file_id_obj, "src_msg_id", int(mid))
 
         meta = {
             "file_name": file_name,
@@ -130,45 +149,35 @@ class ByteStreamer:
         return file_id_obj, meta
 
     async def switch_media_worker(self) -> bool:
-        """Switch this stream to another healthy worker without changing the track."""
-        if self.client_index < 0:
-            return False
-        try:
+        """Change the default worker for future streams without moving active loads."""
+        async with self._worker_switch_lock:
+            if self.client_index < 0:
+                return False
             old_index = self.client_index
-            new_index, new_client = ClientManager.get_healthy_worker(
-                exclude_worker_ids=[old_index]
-            )
+            try:
+                new_index, new_client = ClientManager.get_healthy_worker(
+                    exclude_worker_ids=[old_index]
+                )
+            except RuntimeError:
+                return False
             if new_index == old_index:
                 return False
-            ClientManager.remove_load(old_index)
+            if ByteStreamer._instances.get(old_index) is self:
+                del ByteStreamer._instances[old_index]
             self.client_index = new_index
             self.client = new_client
-            ClientManager.add_load(new_index)
+            self._session_lock = ByteStreamer._client_locks.setdefault(
+                id(new_client),
+                asyncio.Lock(),
+            )
+            self._file_id_cache.clear()
+            ByteStreamer._instances.setdefault(new_index, self)
             LOGGER.warning(
                 "ByteStreamer switched worker #%s -> #%s",
                 old_index,
                 new_index,
             )
             return True
-        except RuntimeError:
-            return False
-
-    async def refresh_media_reference(self) -> bool:
-        """Fetch the track again and replace the in-memory file/location reference."""
-        if not self._last_ref:
-            return False
-        try:
-            new_file_id, _ = await self.get_media_info(*self._last_ref)
-            self._file_id_cache[int(self._last_ref[1])] = new_file_id
-            return True
-        except Exception as exc:
-            LOGGER.warning(
-                "File reference refresh failed for channel %s message %s: %s",
-                self._last_ref[0],
-                self._last_ref[1],
-                type(exc).__name__,
-            )
-            return False
 
     async def get_metadata(self, cid, mid):
         msg = await self.client.get_messages(int(cid), int(mid))
@@ -206,8 +215,9 @@ class ByteStreamer:
 
         self._file_id_cache.clear()
 
-        if ByteStreamer._instances.get(self.client_index) is self:
-            del ByteStreamer._instances[self.client_index]
+        for worker_id, streamer in list(ByteStreamer._instances.items()):
+            if streamer is self:
+                del ByteStreamer._instances[worker_id]
 
         self._status.update({
             "running": False,
@@ -301,15 +311,23 @@ class ByteStreamer:
             LOGGER.debug(f"ByteStreamer[{self.client_index}] cleared file_id cache")
 
     async def get_file_properties(self, chat_id: int, message_id: int) -> FileId:
-        if message_id not in self._file_id_cache:
-            file_id = await get_file_ids(self.client, int(chat_id), int(message_id))
-            if not file_id:
-                LOGGER.warning(
-                    f"ByteStreamer[{self.client_index}] message {message_id} not found"
-                )
-                raise FIleNotFound
-            self._file_id_cache[message_id] = file_id
-        return self._file_id_cache[message_id]
+        cache_key = (int(chat_id), int(message_id))
+        client = self.client
+        cached_file_id = self._file_id_cache.get(cache_key)
+        if cached_file_id is not None:
+            return cached_file_id
+
+        file_id = await get_file_ids(client, *cache_key)
+        if not file_id:
+            LOGGER.warning(
+                f"ByteStreamer[{self.client_index}] message {message_id} not found"
+            )
+            raise FIleNotFound
+        setattr(file_id, "src_chat_id", cache_key[0])
+        setattr(file_id, "src_msg_id", cache_key[1])
+        if self.client is client:
+            self._file_id_cache[cache_key] = file_id
+        return file_id
 
     @staticmethod
     def _is_session_alive(session: Optional[Session]) -> bool:
@@ -328,49 +346,70 @@ class ByteStreamer:
             return False
         return True
 
-    async def _reset_media_session(self, dc: int, expected: Optional[Session]) -> None:
-        async with self._session_lock:
-            current = self.client.media_sessions.get(dc)
+    async def _reset_media_session(
+        self,
+        dc: int,
+        expected: Optional[Session],
+        client: Optional[Client] = None,
+    ) -> None:
+        client = self.client if client is None else client
+        session_lock = ByteStreamer._client_locks.setdefault(
+            id(client),
+            asyncio.Lock(),
+        )
+        async with session_lock:
+            current = client.media_sessions.get(dc)
             if current is None:
                 return
             if expected is not None and current is not expected and self._is_session_alive(current):
                 return
-            self.client.media_sessions.pop(dc, None)
+            client.media_sessions.pop(dc, None)
             try:
                 await asyncio.wait_for(current.stop(), timeout=2)
             except Exception:
                 pass
 
-    async def _get_media_session(self, file_id: FileId) -> Session:
+    async def _get_media_session(
+        self,
+        file_id: FileId,
+        client: Optional[Client] = None,
+        client_index: Optional[int] = None,
+    ) -> Session:
+        client = self.client if client is None else client
+        client_index = self.client_index if client_index is None else client_index
         dc = file_id.dc_id
-        media_session = self.client.media_sessions.get(dc)
+        media_session = client.media_sessions.get(dc)
 
         if self._is_session_alive(media_session):
             return media_session
 
-        async with self._session_lock:
-            media_session = self.client.media_sessions.get(dc)
+        session_lock = ByteStreamer._client_locks.setdefault(
+            id(client),
+            asyncio.Lock(),
+        )
+        async with session_lock:
+            media_session = client.media_sessions.get(dc)
             if self._is_session_alive(media_session):
                 return media_session
             if media_session is not None:
-                self.client.media_sessions.pop(dc, None)
+                client.media_sessions.pop(dc, None)
                 try:
                     await asyncio.wait_for(media_session.stop(), timeout=2)
                 except Exception:
                     pass
 
-            test_mode = await self.client.storage.test_mode()
-            current_dc = await self.client.storage.dc_id()
+            test_mode = await client.storage.test_mode()
+            current_dc = await client.storage.dc_id()
 
             if dc != current_dc:
                 auth_key = await asyncio.wait_for(
-                    Auth(self.client, dc, test_mode).create(),
+                    Auth(client, dc, test_mode).create(),
                     timeout=20,
                 )
             else:
-                auth_key = await self.client.storage.auth_key()
+                auth_key = await client.storage.auth_key()
 
-            session = Session(self.client, dc, auth_key, test_mode, is_media=True)
+            session = Session(client, dc, auth_key, test_mode, is_media=True)
             session.no_updates = True
             session.timeout = 30
             session.sleep_threshold = 60
@@ -389,7 +428,7 @@ class ByteStreamer:
                 for _ in range(6):
                     try:
                         exported = await asyncio.wait_for(
-                            self.client.invoke(raw.functions.auth.ExportAuthorization(dc_id=dc)),
+                            client.invoke(raw.functions.auth.ExportAuthorization(dc_id=dc)),
                             timeout=15,
                         )
                         await asyncio.wait_for(
@@ -400,13 +439,13 @@ class ByteStreamer:
                         break
                     except AuthBytesInvalid:
                         LOGGER.debug(
-                            f"ByteStreamer[{self.client_index}] AuthBytesInvalid during "
+                            f"ByteStreamer[{client_index}] AuthBytesInvalid during "
                             "media session import; retrying..."
                         )
                         await asyncio.sleep(0.5)
                     except (OSError, asyncio.TimeoutError, TimeoutError):
                         LOGGER.debug(
-                            f"ByteStreamer[{self.client_index}] transient error during "
+                            f"ByteStreamer[{client_index}] transient error during "
                             "media session import; retrying..."
                         )
                         await asyncio.sleep(1)
@@ -418,9 +457,9 @@ class ByteStreamer:
                         pass
                     raise RuntimeError(f"Failed to import authorization for DC {dc}")
 
-            self.client.media_sessions[dc] = session
+            client.media_sessions[dc] = session
             LOGGER.debug(
-                f"ByteStreamer[{self.client_index}] created media session for DC {dc}"
+                f"ByteStreamer[{client_index}] created media session for DC {dc}"
             )
             return session
 
@@ -462,39 +501,57 @@ class ByteStreamer:
         offset: int = 0,
         parallelism: int = 3,
     ):
-        track_load = client_index >= 0
-        if track_load:
-            ClientManager.add_load(client_index)
-
-        try:
-            media_session = await self._get_media_session(file_id)
-            location = await self._get_location(file_id)
-        except Exception:
-            if track_load:
-                ClientManager.remove_load(self.client_index)
-            raise
+        stream_client = self.client
+        stream_worker_index = int(client_index)
+        track_load = stream_worker_index >= 0
+        media_session = await self._get_media_session(
+            file_id,
+            client=stream_client,
+            client_index=stream_worker_index,
+        )
+        location = await self._get_location(file_id)
 
         part_count = max(part_count, 1)
         queue: asyncio.Queue = asyncio.Queue(maxsize=parallelism * 2)
 
         nonlocal_file = {"file_id": file_id, "location": location}
+        source_chat_id = getattr(file_id, "src_chat_id", None)
+        source_msg_id = getattr(file_id, "src_msg_id", None)
+        try:
+            source_chat_id = int(source_chat_id)
+            source_msg_id = int(source_msg_id)
+        except (TypeError, ValueError):
+            source_chat_id = source_msg_id = None
+        stream_state_lock = asyncio.Lock()
 
         async def fetch(seq_idx: int, off: int):
+            nonlocal stream_client, stream_worker_index
             tries = 0
-            cid, message_id = self._last_ref or (None, None)
             while tries < 8:
-                flood_key = f"worker:{self.client_index}" if self.client_index >= 0 else f"client:{id(self.client)}"
+                request_client = stream_client
+                request_worker_index = stream_worker_index
+                used_file_id = nonlocal_file["file_id"]
+                used_location = nonlocal_file["location"]
+                flood_key = (
+                    f"worker:{request_worker_index}"
+                    if request_worker_index >= 0
+                    else f"client:{id(request_client)}"
+                )
                 current_session: Optional[Session] = None
                 try:
                     await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
                     current_session = await asyncio.wait_for(
-                        self._get_media_session(nonlocal_file["file_id"]),
+                        self._get_media_session(
+                            used_file_id,
+                            client=request_client,
+                            client_index=request_worker_index,
+                        ),
                         timeout=25,
                     )
                     r = await asyncio.wait_for(
                         current_session.send(
                             raw.functions.upload.GetFile(
-                                location=nonlocal_file["location"],
+                                location=used_location,
                                 offset=off,
                                 limit=chunk_size,
                             )
@@ -510,7 +567,7 @@ class ByteStreamer:
                 except FloodWait as e:
                     tries += 1
                     LOGGER.warning(
-                        f"ByteStreamer[{self.client_index}] FloodWait ({e.value}s) "
+                        f"ByteStreamer[{request_worker_index}] FloodWait ({e.value}s) "
                         f"fetching offset={off}"
                     )
                     USER_FLOOD_LOCKS[flood_key].set_lock(e.value + 1)
@@ -518,47 +575,63 @@ class ByteStreamer:
                         schedule_log_alert(
                             ALERT_TITLES["worker_floodwait"],
                             [
-                                ("Client", f"#{self.client_index}"),
-                                ("Channel", cid),
-                                ("Msg ID", message_id),
+                                ("Client", f"#{request_worker_index}"),
+                                ("Channel", source_chat_id),
+                                ("Msg ID", source_msg_id),
                                 ("Wait", f"{e.value}s"),
                             ],
                             level="WARNING",
-                            key=f"bs_flood:{self.client_index}",
+                            key=f"bs_flood:{request_worker_index}",
                             cooldown=120.0,
                         )
                     await USER_FLOOD_LOCKS[flood_key].wait_if_locked()
                 except FileReferenceExpired:
                     tries += 1
                     LOGGER.warning(
-                        f"ByteStreamer[{self.client_index}] FileReferenceExpired "
+                        f"ByteStreamer[{request_worker_index}] FileReferenceExpired "
                         f"at seq={seq_idx} offset={off}; refreshing file_id"
                     )
-                    if self._last_ref:
-                        try:
-                            if await self.refresh_media_reference():
-                                new_fid = self._file_id_cache[int(self._last_ref[1])]
-                                nonlocal_file["file_id"] = new_fid
-                                nonlocal_file["location"] = await self._get_location(new_fid)
-                            else:
-                                raise RuntimeError("Could not refresh Telegram file reference")
-                        except Exception as ref_err:
-                            LOGGER.warning(
-                                f"ByteStreamer[{self.client_index}] failed refreshing "
-                                f"file reference: {ref_err}"
+                    try:
+                        if source_chat_id is None or source_msg_id is None:
+                            raise RuntimeError(
+                                "FileId is missing its source chat/message IDs"
                             )
-                            schedule_log_alert(
-                                ALERT_TITLES["file_reference_refresh_failed"],
-                                [
-                                    ("Client", f"#{self.client_index}"),
-                                    ("Channel", cid),
-                                    ("Msg ID", message_id),
-                                    ("Error", str(ref_err)[:120]),
-                                ],
-                                level="WARNING",
-                                key=f"bs_ref:{self.client_index}:{cid}",
-                                cooldown=120.0,
-                            )
+                        async with stream_state_lock:
+                            if nonlocal_file["file_id"] is used_file_id:
+                                new_file_id, _ = await self._fetch_media_info(
+                                    stream_client,
+                                    stream_worker_index,
+                                    source_chat_id,
+                                    source_msg_id,
+                                )
+                                new_location = await self._get_location(new_file_id)
+                                nonlocal_file["file_id"] = new_file_id
+                                nonlocal_file["location"] = new_location
+                                async with self._worker_switch_lock:
+                                    if (
+                                        stream_client is self.client
+                                        and stream_worker_index == self.client_index
+                                    ):
+                                        self._file_id_cache[
+                                            (source_chat_id, source_msg_id)
+                                        ] = new_file_id
+                    except Exception as ref_err:
+                        LOGGER.warning(
+                            f"ByteStreamer[{request_worker_index}] failed refreshing "
+                            f"file reference: {ref_err}"
+                        )
+                        schedule_log_alert(
+                            ALERT_TITLES["file_reference_refresh_failed"],
+                            [
+                                ("Client", f"#{request_worker_index}"),
+                                ("Channel", source_chat_id),
+                                ("Msg ID", source_msg_id),
+                                ("Error", str(ref_err)[:120]),
+                            ],
+                            level="WARNING",
+                            key=f"bs_ref:{request_worker_index}:{source_chat_id}",
+                            cooldown=120.0,
+                        )
                     await asyncio.sleep(0.5)
                 except asyncio.CancelledError:
                     raise
@@ -570,10 +643,10 @@ class ByteStreamer:
                         RecoveryKind.PERMANENT_ACCESS,
                         RecoveryKind.PERMANENT_INVALID_REQUEST,
                     ):
-                        if self.client_index >= 0:
+                        if request_worker_index >= 0:
                             if decision.kind == RecoveryKind.AUTH_SESSION:
                                 await ClientManager.mark_worker_failed(
-                                    self.client_index,
+                                    request_worker_index,
                                     f"{decision.kind.value}:{type(e).__name__}",
                                 )
                         LOGGER.error(
@@ -585,25 +658,68 @@ class ByteStreamer:
                             exc_info=(type(e), e, e.__traceback__),
                         )
                         return seq_idx, None
-                    if decision.switch_worker and self.client_index >= 0:
-                        await self.switch_media_worker()
                     if current_session is not None:
-                        await self._reset_media_session(nonlocal_file["file_id"].dc_id, current_session)
+                        await self._reset_media_session(
+                            used_file_id.dc_id,
+                            current_session,
+                            client=request_client,
+                        )
+                    if (
+                        decision.switch_worker
+                        and request_worker_index >= 0
+                        and source_chat_id is not None
+                        and source_msg_id is not None
+                    ):
+                        async with stream_state_lock:
+                            if (
+                                stream_client is request_client
+                                and stream_worker_index == request_worker_index
+                            ):
+                                try:
+                                    new_worker_index, new_client = (
+                                        ClientManager.get_healthy_worker(
+                                            exclude_worker_ids=[stream_worker_index]
+                                        )
+                                    )
+                                    new_file_id, _ = await self._fetch_media_info(
+                                        new_client,
+                                        new_worker_index,
+                                        source_chat_id,
+                                        source_msg_id,
+                                    )
+                                    new_location = await self._get_location(
+                                        new_file_id
+                                    )
+                                    ClientManager.add_load(new_worker_index)
+                                    ClientManager.remove_load(stream_worker_index)
+                                    stream_client = new_client
+                                    stream_worker_index = new_worker_index
+                                    nonlocal_file["file_id"] = new_file_id
+                                    nonlocal_file["location"] = new_location
+                                except Exception as switch_err:
+                                    LOGGER.warning(
+                                        "ByteStreamer[%s] could not switch worker "
+                                        "for channel %s message %s: %s",
+                                        request_worker_index,
+                                        source_chat_id,
+                                        source_msg_id,
+                                        switch_err,
+                                    )
                     if _is_tg_conn_error(e):
                         LOGGER.warning(
-                            f"ByteStreamer[{self.client_index}] Telegram connection error "
+                            f"ByteStreamer[{request_worker_index}] Telegram connection error "
                             f"seq={seq_idx} offset={off}: "
                             f"{type(e).__name__}: {e}"
                         )
                     delay = min(0.5 * (2 ** min(tries - 1, 4)), 6.0)
                     if tries >= 3:
                         LOGGER.warning(
-                            f"ByteStreamer[{self.client_index}] chunk retry "
+                            f"ByteStreamer[{request_worker_index}] chunk retry "
                             f"{tries}/8 seq={seq_idx} offset={off}: {type(e).__name__}: {e}"
                         )
                     else:
                         LOGGER.debug(
-                            f"ByteStreamer[{self.client_index}] fetch error "
+                            f"ByteStreamer[{request_worker_index}] fetch error "
                             f"seq={seq_idx} offset={off} try={tries}: {e}"
                         )
                     await asyncio.sleep(delay)
@@ -683,9 +799,13 @@ class ByteStreamer:
                     await asyncio.gather(*tasks.values(), return_exceptions=True)
 
         async def stream():
-            producer_task = asyncio.create_task(producer())
-
+            producer_task: Optional[asyncio.Task] = None
+            load_tracked = False
             try:
+                if track_load:
+                    ClientManager.add_load(stream_worker_index)
+                    load_tracked = True
+                producer_task = asyncio.create_task(producer())
                 while True:
                     seq, payload = await queue.get()
 
@@ -711,15 +831,15 @@ class ByteStreamer:
                 raise
 
             finally:
-                if not producer_task.done():
+                if producer_task is not None and not producer_task.done():
                     producer_task.cancel()
                     try:
                         await producer_task
                     except BaseException:
                         pass
 
-                if track_load:
-                    ClientManager.remove_load(client_index)
+                if load_tracked:
+                    ClientManager.remove_load(stream_worker_index)
 
         return stream()
 

@@ -37,7 +37,7 @@ class SeekPreviewCacheTest(unittest.TestCase):
 
         asyncio.run(run_test())
 
-    def test_worker_preview_streamer_tracks_load_until_transfer_failure(self):
+    def test_worker_preview_streamer_does_not_track_load_when_setup_fails(self):
         async def run_test():
             worker_index = 21
             streamer = seek_preview.ByteStreamer(
@@ -59,8 +59,35 @@ class SeekPreviewCacheTest(unittest.TestCase):
                     )
                     async for _ in stream:
                         pass
-                add_load.assert_called_once_with(worker_index)
-                remove_load.assert_called_once_with(worker_index)
+                add_load.assert_not_called()
+                remove_load.assert_not_called()
+            await streamer.stop()
+
+        asyncio.run(run_test())
+
+    def test_unconsumed_stream_does_not_hold_worker_load(self):
+        async def run_test():
+            worker_index = 22
+            streamer = seek_preview.ByteStreamer(
+                object(), client_index=worker_index, prewarm=False
+            )
+            streamer._get_media_session = AsyncMock(return_value=object())
+            streamer._get_location = AsyncMock(return_value=object())
+            with (
+                patch.object(ClientManager, "add_load") as add_load,
+                patch.object(ClientManager, "remove_load") as remove_load,
+            ):
+                stream = await streamer.yield_stream(
+                    file_id=object(),
+                    client_index=worker_index,
+                    first_part_cut=0,
+                    last_part_cut=0,
+                    part_count=1,
+                    chunk_size=1024,
+                )
+                await stream.aclose()
+                add_load.assert_not_called()
+                remove_load.assert_not_called()
             await streamer.stop()
 
         asyncio.run(run_test())
