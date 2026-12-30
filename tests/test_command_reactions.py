@@ -145,7 +145,11 @@ class CommandReactionTests(unittest.TestCase):
     def test_add_handlers_registers_worker_start_with_reaction_and_menu(self):
         async def run():
             main = SimpleNamespace(add_handler=lambda *a, **kw: None, set_bot_commands=AsyncMock())
-            helper = SimpleNamespace(add_handler=lambda *a, **kw: None, set_bot_commands=AsyncMock())
+            helper_calls = []
+            helper = SimpleNamespace(
+                add_handler=lambda handler, group=0: helper_calls.append((handler, group)),
+                set_bot_commands=AsyncMock(),
+            )
             worker_calls = []
             worker = SimpleNamespace(
                 add_handler=lambda handler, group=0: worker_calls.append((handler, group)),
@@ -171,6 +175,15 @@ class CommandReactionTests(unittest.TestCase):
                 self.assertIs(worker_calls[0][0].callback, command_handlers.global_command_reactor)
                 self.assertEqual(worker_calls[1][1], 0)
                 self.assertIs(worker_calls[1][0].callback, command_handlers.start_handler_worker)
+                edited_callbacks = {
+                    handler.callback
+                    for handler, _ in helper_calls
+                    if isinstance(handler, command_handlers.EditedMessageHandler)
+                }
+                self.assertEqual(
+                    edited_callbacks,
+                    {command_handlers.eval_cmd, command_handlers.aexec_cmd},
+                )
                 worker.set_bot_commands.assert_awaited_once()
                 cmds = worker.set_bot_commands.await_args.args[0]
                 self.assertEqual([c.command for c in cmds], ["start"])

@@ -27,6 +27,7 @@ from tgstream.content import (
     WORKER_START,
     MAIN_COMMANDS,
     HELPER_COMMANDS,
+    ADMIN_CONSOLE_TEXT,
     UI_LABELS,
     PRISMPLAY_TEXT,
 )
@@ -362,6 +363,10 @@ def _build_help_helper_rich(role: str = "guest"):
             KV_ROW("/log", "Inspect & export runtime log.txt (Owner)"),
             KV_ROW("/check", "Verify bots & workers in channels (Owner)"),
             KV_ROW("/restart", "Restart the complete application (Admin)"),
+            KV_ROW("/cmd", HELPER_COMMANDS["cmd"]),
+            KV_ROW("/eval", ADMIN_CONSOLE_TEXT["eval_help_row"]),
+            KV_ROW("/aexec", ADMIN_CONSOLE_TEXT["aexec_help_row"]),
+            KV_ROW("/clear", HELPER_COMMANDS["clear"]),
         ])
     rows.extend([
         KV_ROW("/ask", "Name prompt utility"),

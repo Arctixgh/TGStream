@@ -70,7 +70,7 @@ FOOTER_ACCESS_ISSUES = "⚠️ Access issues detected. Add missing clients and r
 FOOTER_ALL_ACCESS_ISSUES = FOOTER_ACCESS_ISSUES
 FOOTER_SAME_NETWORK = "Same-network users can open {url}/"
 FOOTER_REMOTE_ALERT_TEMPLATE = "{title} {version} • Remote Alert"
-FOOTER_OWNER_COMMANDS = "Owner commands: /load, /speed, /log, /check — or /help."
+FOOTER_OWNER_COMMANDS = "Owner commands: /load, /speed, /log, /check, /cmd, /eval, /aexec, /clear — or /help."
 FOOTER_HELPER_MAIN_BOT = "Use the Main Bot for playback controls, or /help here."
 FOOTER_USE_HELP = "Use /help to view available commands."
 FOOTER_OWNER_PANEL_HELP = "Use /panel, /status, /control, /streams, /addchannel, or /help."
@@ -257,6 +257,56 @@ HELPER_COMMANDS = {
     "speed": "Benchmark worker download speed",
     "log": "Inspect runtime logs",
     "restart": "Restart the entire application (Admin)",
+    "cmd": "Run a shell command",
+    "eval": "Run Python code",
+    "aexec": "Run async Python code",
+    "clear": "Clear saved Python variables",
+}
+
+ADMIN_CONSOLE_TEXT = {
+    "shell_title": "🖥 Shell",
+    "shell_prompt": "Provide a command.",
+    "shell_usage": "/cmd <command>",
+    "shell_output_title": "🖥 Shell Output",
+    "shell_exit_code": "[exit code: {code}]",
+    "shell_timeout": "[timeout: command exceeded {seconds} seconds]",
+    "execution_error": "[error: {error_type}: {error}]",
+    "eval_timeout": "[timeout: execution exceeded {seconds} seconds]",
+    "eval_error": "{error_type}: {error}",
+    "output_truncated": "\n...output truncated...",
+    "no_output": "(execution completed; no console output was captured)",
+    "output_file_name": "eval_output.txt",
+    "output_file_caption": "{title} • {length} characters",
+    "invalid_file_title": "❌ Invalid Code File",
+    "file_extension_error": "Use a .py or .txt code file, either as a reply or with /eval or /aexec in its caption.",
+    "file_size_error": "Code file exceeds the {limit_kb} KB limit.",
+    "file_download_error": "Could not download code file: {error_type}: {error}",
+    "file_missing_error": "Telegram did not provide the code file.",
+    "file_read_error": "Could not read the downloaded code file.",
+    "file_encoding_error": "Code files must use UTF-8 text encoding.",
+    "eval_title": "🐍 Python Eval",
+    "eval_help": "Variables and Telegram context persist in this chat until /clear. Reply to a .py or .txt file with /eval, or send the file with /eval in its caption. Editing an /eval message executes it again.",
+    "eval_examples": (
+        "/eval saved_value = 42\n"
+        "/eval print(saved_value)\n"
+        "/eval print(message.id)\n"
+        "/eval print(chat.id)\n"
+        "/eval from tgstream import controller; "
+        "print(list(controller.playlist_managers))"
+    ),
+    "eval_result_title": "🐍 Python Result",
+    "aexec_title": "⚡ Async Python",
+    "aexec_help": "Run Python code with top-level await, reply to a .py or .txt file with /aexec, or send the file with /aexec in its caption. Editing an /aexec message executes it again:",
+    "aexec_examples": (
+        "/aexec await message.reply_text('Hello')\n"
+        "/aexec result = await client.get_me(); print(result.username)"
+    ),
+    "aexec_result_title": "⚡ Async Python Result",
+    "clear_title": "🧹 Eval Session",
+    "clear_done": "Saved Python variables cleared. Runtime changes are not rolled back.",
+    "clear_empty": "There are no saved Python variables to clear.",
+    "eval_help_row": "Run Python code; e.g. /eval 2 ** 10",
+    "aexec_help_row": "Run Python code with top-level await",
 }
 
 WORKER_COMMANDS = {
