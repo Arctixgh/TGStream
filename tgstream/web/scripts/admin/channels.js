@@ -174,7 +174,7 @@
       if (active && grid.contains(active) && active.tagName === "INPUT") return;
 
       if (!channels.length) {
-        grid.innerHTML = '<div class="card">No channels registered yet. Add a Channel ID above.</div>';
+        grid.innerHTML = '<div class="card empty-state">No channels registered yet. Add a Channel ID above.</div>';
         return;
       }
 

@@ -291,7 +291,12 @@
       showPlayerError("⚠️ HLS playback is not supported in this browser. Copy the stream URL into VLC or MPV.");
     }
     renderGrid();
-    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    requestAnimationFrame(() => {
+      const header = document.querySelector(".hub-header");
+      const offset = (header ? header.getBoundingClientRect().height : 64) + 12;
+      const top = Math.max(0, window.scrollY + panel.getBoundingClientRect().top - offset);
+      window.scrollTo({ top, behavior: "smooth" });
+    });
   }
 
   function closePlayer() {

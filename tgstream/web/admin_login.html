@@ -77,7 +77,7 @@
           <label for="password">Password</label>
           <div class="auth-input-wrap">
             <input id="password" name="password" type="password" class="has-toggle" autocomplete="current-password" placeholder="Enter password" required />
-            <button type="button" class="pw-toggle" id="pw-toggle" title="Show/hide password" aria-label="Toggle password visibility"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+            <button type="button" class="pw-toggle" id="pw-toggle" title="Show/hide password" aria-label="Toggle visibility" aria-pressed="false"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           </div>
         </div>
 
@@ -101,6 +101,7 @@
     pwToggle.addEventListener("click", () => {
       const show = pwInput.type === "password";
       pwInput.type = show ? "text" : "password";
+      pwToggle.setAttribute("aria-pressed", String(show));
       pwToggle.innerHTML = TgUI.icon(show ? "eye-slash" : "eye");
     });
 

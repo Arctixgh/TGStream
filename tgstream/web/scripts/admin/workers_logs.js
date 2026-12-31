@@ -191,7 +191,17 @@
       const q = (document.getElementById("log-search")?.value || "").trim().toLowerCase();
       const visible = q ? lastLogLines.filter(l => l.toLowerCase().includes(q)) : lastLogLines;
       const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-      box.textContent = visible.length ? visible.join("\n") : "No matching log lines.";
+      if (!visible.length) {
+        box.innerHTML = '<div class="log-line log-line--muted">No matching log lines.</div>';
+      } else {
+        box.innerHTML = visible.map(line => {
+          let cls = "log-line";
+          if (/\[(?:ERROR|CRITICAL)\]/i.test(line)) cls += " log-line--err";
+          else if (/\[WARNING\]/i.test(line)) cls += " log-line--warn";
+          else if (/\[DEBUG\]/i.test(line)) cls += " log-line--debug";
+          return `<div class="${cls}">${esc(line)}</div>`;
+        }).join("");
+      }
       if (!logScrollPaused && nearBottom) {
         box.scrollTop = box.scrollHeight;
       }

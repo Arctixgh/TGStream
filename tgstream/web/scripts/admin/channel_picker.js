@@ -7,20 +7,33 @@
       picker.closest(".configured-channel-panel")?.classList.toggle("is-picker-open", open);
       picker.classList.remove("opens-up");
       if (open && window.innerWidth <= 600) {
-        const triggerRect = trigger.getBoundingClientRect();
+        const topbarBottom = (document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0) + 8;
         const navTop = document.querySelector(".nav-strip")?.getBoundingClientRect().top ?? window.innerHeight;
-        const availableBelow = Math.max(0, navTop - triggerRect.bottom - 12);
-        const availableAbove = Math.max(0, triggerRect.top - 12);
-        const desiredHeight = Math.min(window.innerHeight * 0.55, 420);
-        const opensUp = availableBelow < desiredHeight && availableAbove > availableBelow;
-        const availableHeight = opensUp ? availableAbove : availableBelow;
-        picker.classList.toggle("opens-up", opensUp);
-        menu.style.setProperty(
-          "--configured-channel-menu-max-height",
-          `${Math.max(120, Math.min(desiredHeight, availableHeight))}px`
-        );
+        const rect = trigger.getBoundingClientRect();
+        const desiredHeight = Math.min(window.innerHeight * 0.45, 320);
+        const top = Math.max(topbarBottom, Math.min(rect.bottom + 8, navTop - desiredHeight - 12));
+        const maxH = Math.max(140, Math.floor(navTop - top - 12));
+        picker.classList.remove("opens-up");
+        menu.style.position = "fixed";
+        menu.style.left = "12px";
+        menu.style.right = "12px";
+        menu.style.top = `${Math.round(top)}px`;
+        menu.style.bottom = "auto";
+        menu.style.width = "auto";
+        menu.style.setProperty("--configured-channel-menu-max-height", `${maxH}px`);
+        menu.style.maxHeight = `${maxH}px`;
+        trigger.setAttribute("aria-expanded", "true");
+        menu.hidden = false;
+        return;
       } else {
         menu.style.removeProperty("--configured-channel-menu-max-height");
+        menu.style.position = "";
+        menu.style.left = "";
+        menu.style.right = "";
+        menu.style.top = "";
+        menu.style.bottom = "";
+        menu.style.width = "";
+        menu.style.maxHeight = "";
       }
       trigger.setAttribute("aria-expanded", String(open));
       menu.hidden = !open;

@@ -228,15 +228,15 @@ body {
 }
 
 .auth-input-wrap input.has-toggle {
-  padding-right: 44px;
+  padding-right: 48px;
 }
 
 .pw-toggle {
   position: absolute;
-  right: 6px;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+  right: 4px;
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
   padding: 0;
   border-radius: 6px;
   border: none;
