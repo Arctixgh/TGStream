@@ -36,13 +36,6 @@ def _command_input(message: Message) -> str:
     return parts[1].strip() if len(parts) == 2 else ""
 
 
-def _truncate_output(output: str) -> str:
-    output = output or ""
-    if len(output) <= MAX_OUTPUT_CHARS:
-        return output or CONSOLE_TEXT["no_output"]
-    return output[:MAX_OUTPUT_CHARS] + CONSOLE_TEXT["output_truncated"]
-
-
 def _eval_context(client: Client, message: Message) -> dict:
     return {
         "client": client,
@@ -244,11 +237,17 @@ async def _run_async_eval(code: str, namespace: dict | None = None) -> str:
         )
 
 
-async def _reply_eval_output(client: Client, message: Message, title: str, output: str):
+async def _reply_console_output(
+    client: Client,
+    message: Message,
+    title: str,
+    output: str,
+    file_name: str | None = None,
+):
     output = output or CONSOLE_TEXT["no_output"]
     if len(output) > MAX_OUTPUT_CHARS:
         document = io.BytesIO(output.encode("utf-8"))
-        document.name = CONSOLE_TEXT["output_file_name"]
+        document.name = file_name or CONSOLE_TEXT["output_file_name"]
         await client.send_document(
             chat_id=message.chat.id,
             document=document,
@@ -286,12 +285,12 @@ async def shell_cmd(client: Client, message: Message):
         return
 
     output = await asyncio.to_thread(_run_shell, command)
-    await reply_rich(
+    await _reply_console_output(
+        client,
         message,
-        MESSAGE(
-            H(CONSOLE_TEXT["shell_output_title"], size=2),
-            PRE(_truncate_output(output), language="text"),
-        ),
+        CONSOLE_TEXT["shell_output_title"],
+        output,
+        CONSOLE_TEXT["shell_output_file_name"],
     )
 
 
@@ -330,7 +329,7 @@ async def eval_cmd(client: Client, message: Message):
             asyncio.get_running_loop(),
             namespace,
         )
-    await _reply_eval_output(
+    await _reply_console_output(
         client,
         message,
         CONSOLE_TEXT["eval_result_title"],
@@ -368,7 +367,7 @@ async def aexec_cmd(client: Client, message: Message):
     async with _eval_session_lock(key):
         namespace = _eval_namespace(client, message)
         output = await _run_async_eval(code, namespace)
-    await _reply_eval_output(
+    await _reply_console_output(
         client,
         message,
         CONSOLE_TEXT["aexec_result_title"],

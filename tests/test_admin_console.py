@@ -3,8 +3,9 @@ import inspect
 import io
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
+import tgstream.handlers.admin_console as admin_console
 from tgstream.handlers.admin_console import (
     MAX_CODE_FILE_BYTES,
     MAX_OUTPUT_CHARS,
@@ -14,11 +15,10 @@ from tgstream.handlers.admin_console import (
     _clear_eval_namespace,
     _eval_namespace,
     _eval_session_key,
-    _reply_eval_output,
+    _reply_console_output,
     _run_async_eval,
     _run_eval,
     _run_shell,
-    _truncate_output,
     aexec_cmd,
     clear_eval_cmd,
     eval_cmd,
@@ -241,27 +241,42 @@ class AdminConsoleTests(unittest.TestCase):
         result = _run_shell("python -c \"print('tgstream-ok')\"")
         self.assertIn("tgstream-ok", result)
 
-    def test_output_is_truncated(self):
-        result = _truncate_output("x" * 4000)
-        self.assertLessEqual(len(result), 3540)
-        self.assertIn("truncated", result)
-
-    def test_empty_output_explains_that_console_output_was_not_captured(self):
-        result = _truncate_output("")
-        self.assertIn("execution completed", result)
-        self.assertIn("no console output was captured", result)
-
     def test_long_eval_output_is_sent_as_a_document(self):
         async def run():
             client = SimpleNamespace(send_document=AsyncMock())
             message = SimpleNamespace(chat=SimpleNamespace(id=1), id=2)
             output = "x" * (MAX_OUTPUT_CHARS + 1)
 
-            await _reply_eval_output(client, message, "Result", output)
+            await _reply_console_output(client, message, "Result", output)
 
             sent = client.send_document.await_args.kwargs
             self.assertEqual(sent["document"].getvalue(), output.encode("utf-8"))
             self.assertEqual(sent["document"].name, "eval_output.txt")
+            self.assertEqual(sent["reply_to_message_id"], message.id)
+
+        asyncio.run(run())
+
+    def test_long_shell_output_is_sent_as_a_document(self):
+        async def run():
+            client = SimpleNamespace(send_document=AsyncMock())
+            message = SimpleNamespace(
+                from_user=SimpleNamespace(id=1),
+                sender_chat=None,
+                text="/cmd long-command",
+                caption=None,
+                chat=SimpleNamespace(id=2),
+                id=3,
+            )
+            output = "x" * (MAX_OUTPUT_CHARS + 1)
+            with (
+                patch.object(admin_console.CustomFilters, "is_owner", return_value=True),
+                patch.object(admin_console, "_run_shell", return_value=output),
+            ):
+                await admin_console.shell_cmd.__wrapped__(client, message)
+
+            sent = client.send_document.await_args.kwargs
+            self.assertEqual(sent["document"].getvalue(), output.encode("utf-8"))
+            self.assertEqual(sent["document"].name, "shell_output.txt")
             self.assertEqual(sent["reply_to_message_id"], message.id)
 
         asyncio.run(run())
