@@ -286,7 +286,7 @@ ADMIN_CONSOLE_TEXT = {
     "file_read_error": "Could not read the downloaded code file.",
     "file_encoding_error": "Code files must use UTF-8 text encoding.",
     "eval_title": "🐍 Python Eval",
-    "eval_help": "Variables and Telegram context persist in this chat until /clear. Reply to a .py or .txt file with /eval, or send the file with /eval in its caption. Editing an /eval message executes it again.",
+    "eval_help": "Python variables persist in this chat until /clear; Telegram context (client, message, user, and chat) refreshes for every execution. Reply to a .py or .txt file with /eval, or send the file with /eval in its caption. Editing an /eval message executes it again.",
     "eval_examples": (
         "/eval saved_value = 42\n"
         "/eval print(saved_value)\n"

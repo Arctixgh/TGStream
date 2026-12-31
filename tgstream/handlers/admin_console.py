@@ -124,9 +124,9 @@ def _eval_namespace(client: Client, message: Message) -> dict:
         namespace = {
             "__name__": "__main__",
             "__file__": "<exec>",
-            **_eval_context(client, message),
         }
         _EVAL_NAMESPACES[key] = namespace
+    namespace.update(_eval_context(client, message))
     return namespace
 
 

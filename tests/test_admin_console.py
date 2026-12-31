@@ -189,17 +189,75 @@ class AdminConsoleTests(unittest.TestCase):
             refreshed = _eval_namespace("new-client", next_message)
             self.assertIs(refreshed, namespace)
             self.assertEqual(_run_eval("saved_value + 1", namespace=refreshed), "42")
-            self.assertEqual(refreshed["message"].id, 123)
-            self.assertEqual(refreshed["client"], "client")
+            self.assertEqual(refreshed["message"].id, 124)
+            self.assertEqual(refreshed["client"], "new-client")
 
             shared = _eval_namespace("another-client", other_user_message)
             self.assertIs(shared, namespace)
             self.assertEqual(_run_eval("saved_value", namespace=shared), "41")
-            self.assertEqual(shared["user"].id, 456)
+            self.assertEqual(shared["user"].id, 457)
+
+            other_chat_message = SimpleNamespace(
+                id=126,
+                from_user=SimpleNamespace(id=456),
+                sender_chat=None,
+                chat=SimpleNamespace(id=790),
+            )
+            isolated = _eval_namespace("isolated-client", other_chat_message)
+            self.assertIsNot(isolated, namespace)
+            self.assertIn("NameError", _run_eval("saved_value", namespace=isolated))
+            _clear_eval_namespace(_eval_session_key(other_chat_message))
             self.assertTrue(_clear_eval_namespace(key))
             self.assertNotIn(key, _EVAL_NAMESPACES)
         finally:
             _clear_eval_namespace(key)
+
+    def test_async_eval_uses_current_message_on_each_persistent_run(self):
+        async def run():
+            key = 791
+            _clear_eval_namespace(key)
+            first_message = SimpleNamespace(
+                id=1,
+                from_user=SimpleNamespace(id=456),
+                sender_chat=None,
+                chat=SimpleNamespace(id=key),
+                reply_text=AsyncMock(),
+            )
+            second_message = SimpleNamespace(
+                id=2,
+                from_user=SimpleNamespace(id=456),
+                sender_chat=None,
+                chat=SimpleNamespace(id=key),
+                reply_text=AsyncMock(),
+            )
+            first_client = SimpleNamespace(name="first")
+            second_client = SimpleNamespace(name="second")
+
+            try:
+                namespace = _eval_namespace(first_client, first_message)
+                await _run_async_eval(
+                    "saved_value = 41\nawait message.reply_text('Hello')",
+                    namespace,
+                )
+
+                refreshed = _eval_namespace(second_client, second_message)
+                self.assertIs(refreshed, namespace)
+                await _run_async_eval(
+                    "saved_value += 1\nawait message.reply_text('Hello')",
+                    refreshed,
+                )
+
+                first_message.reply_text.assert_awaited_once_with("Hello")
+                second_message.reply_text.assert_awaited_once_with("Hello")
+                self.assertEqual(refreshed["saved_value"], 42)
+                self.assertIs(refreshed["message"], second_message)
+                self.assertIs(refreshed["client"], second_client)
+                self.assertIs(refreshed["user"], second_message.from_user)
+                self.assertIs(refreshed["chat"], second_message.chat)
+            finally:
+                _clear_eval_namespace(key)
+
+        asyncio.run(run())
 
     def test_eval_statement(self):
         self.assertIn("hello", _run_eval("print('hello')"))
