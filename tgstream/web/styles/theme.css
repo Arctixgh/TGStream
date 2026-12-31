@@ -48,9 +48,6 @@
   --rose: #F87171;
   --accent-1: var(--emerald);
   --accent-2: var(--cyan);
-  --accent-grad: linear-gradient(135deg, var(--accent-1), var(--accent-2));
-  --accent-grad-h: linear-gradient(90deg, var(--accent-1), var(--accent-2));
-  --accent-grad-v: linear-gradient(180deg, var(--accent-1), var(--accent-2));
   --on-accent: #1A1002;
   --on-accent-dark: #1A1002;
 
