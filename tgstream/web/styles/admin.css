@@ -2506,7 +2506,7 @@ details.breakdown summary {
 }
 
 /* ── Responsive Breakpoints ── */
-@media (max-width: 1400px) {
+@media (max-width: 1480px) {
   .stats-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

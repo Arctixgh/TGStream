@@ -438,13 +438,11 @@ video {
 
 .filter-tabs {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
   min-width: 0;
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: thin;
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 10px;
