@@ -16,16 +16,14 @@ body {
 /* Top Telemetry Strip */
 .gate-topbar {
   width: 100%;
-  border-bottom: 1px solid var(--border);
-  background: var(--topbar-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-solid);
 }
 
 .gate-topbar-inner {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 12px clamp(14px, 3vw, 28px);
+  padding: 12px clamp(16px, 3vw, 28px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -42,29 +40,25 @@ body {
 }
 
 .gate-brand-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   object-fit: cover;
   flex-shrink: 0;
 }
 
 .gate-brand-title {
-  font-weight: 800;
-  font-size: 0.98rem;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
 .gate-brand-ver {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--emerald);
-  border: 1px solid var(--accent-border);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .gate-top-actions {
@@ -88,29 +82,16 @@ body {
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   background: var(--surface-solid);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 14px;
   overflow: hidden;
-  box-shadow: var(--shadow);
   position: relative;
-}
-
-.gate-console::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: var(--accent-grad-h);
-  z-index: 2;
 }
 
 /* Left Panel: Brand & Capabilities */
 .gate-showcase {
-  padding: clamp(24px, 3.5vw, 38px);
-  background:
-    radial-gradient(460px 280px at 10% 0%, var(--bg-glow-1), transparent 65%),
-    radial-gradient(380px 240px at 90% 100%, var(--bg-glow-2), transparent 65%),
-    var(--bg-2);
-  border-right: 1px solid var(--border);
+  padding: clamp(24px, 3.5vw, 36px);
+  background: var(--bg-2);
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -119,85 +100,79 @@ body {
 
 .gate-wordmark {
   display: block;
-  width: min(100%, 240px);
+  width: min(100%, 220px);
   height: auto;
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 .gate-kicker {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  margin-top: 16px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--cyan-soft);
-  border: 1px solid var(--cyan-border);
-  color: var(--cyan);
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  gap: 8px;
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 .gate-heading {
-  margin-top: 12px;
-  font-size: clamp(1.35rem, 2.4vw, 1.75rem);
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  line-height: 1.18;
+  margin-top: 8px;
+  font-size: clamp(1.375rem, 2.4vw, 1.75rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .gate-lead {
-  margin-top: 10px;
-  font-size: 0.86rem;
+  margin-top: 8px;
+  font-size: 0.875rem;
   color: var(--text-soft);
   line-height: 1.55;
 }
 
 .gate-capabilities {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .cap-item {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 11px 13px;
-  border-radius: 12px;
+  padding: 12px;
+  border-radius: 10px;
   background: var(--surface-solid);
   border: 1px solid var(--border-subtle);
 }
 
 .cap-badge {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  background: var(--accent-soft);
-  color: var(--emerald);
-  border: 1px solid var(--accent-border);
-  font-size: 0.9rem;
+  background: var(--surface-2);
+  color: var(--text-soft);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.875rem;
 }
 
 .cap-title {
-  font-size: 0.82rem;
-  font-weight: 700;
+  font-size: 0.8125rem;
+  font-weight: 500;
   color: var(--text);
 }
 
 .cap-desc {
   font-size: 0.75rem;
   color: var(--muted);
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 /* Right Panel: Auth Form */
 .gate-auth {
-  padding: clamp(24px, 3.5vw, 38px);
+  padding: clamp(24px, 3.5vw, 36px);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -208,19 +183,19 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .auth-title {
-  font-size: 1.24rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-size: 1.25rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
 }
 
 .auth-sub {
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   color: var(--muted);
-  margin-top: 3px;
+  margin-top: 4px;
 }
 
 .auth-field {
@@ -229,12 +204,10 @@ body {
 
 .auth-field label {
   display: block;
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  margin-bottom: 7px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-soft);
+  margin-bottom: 8px;
 }
 
 .auth-input-wrap {
@@ -246,30 +219,29 @@ body {
 .auth-input-wrap input {
   width: 100%;
   min-height: 44px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 0.92rem;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.9375rem;
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: var(--text);
 }
 
 .auth-input-wrap input.has-toggle {
-  padding-right: 46px;
+  padding-right: 44px;
 }
 
 .pw-toggle {
   position: absolute;
   right: 6px;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   border: none;
   background: transparent;
   color: var(--muted);
-  box-shadow: none !important;
 }
 
 .pw-toggle:hover {
@@ -279,14 +251,14 @@ body {
 
 .err {
   display: none;
-  margin-top: 14px;
+  margin-top: 16px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--rose-soft);
   border: 1px solid var(--rose-border);
   color: var(--rose);
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 .err.show {
@@ -295,13 +267,12 @@ body {
 
 .submit-btn {
   width: 100%;
-  margin-top: 22px;
-  min-height: 46px;
-  padding: 12px 16px;
-  border-radius: 11px;
-  border: none;
-  font-weight: 750;
-  font-size: 0.94rem;
+  margin-top: 24px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.9375rem;
 }
 
 .auth-footer {
@@ -313,17 +284,18 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   color: var(--muted);
 }
 
 .auth-footer a {
-  color: var(--cyan);
+  color: var(--text-soft);
   text-decoration: none;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .auth-footer a:hover {
+  color: var(--text);
   text-decoration: underline;
 }
 

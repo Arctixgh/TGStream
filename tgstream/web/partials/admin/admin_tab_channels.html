@@ -14,7 +14,7 @@
     </form>
     <div class="search-field" id="ch-search-wrap" hidden>
       <span class="search-field-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-      <input id="ch-search" type="search" placeholder="Filter channels, ID, msg ID, or file..." aria-label="Filter channels" oninput="filterChannelsGrid()" />
+      <input id="ch-search" type="search" placeholder="Filter channels, ID, or file" aria-label="Filter channels" oninput="filterChannelsGrid()" />
     </div>
     <div class="channel-toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button type="button" onclick="copyText(`${window.location.origin}/playlist.m3u`, 'IPTV M3U URL')" title="Copy IPTV M3U Playlist URL for VLC / TiviMate / Kodi"><i class="fa-solid fa-tv" aria-hidden="true"></i> Copy M3U</button>
@@ -51,7 +51,7 @@
     <div class="configured-channel-intro">
       <div class="eyebrow">PLAYER CONFIGURATION</div>
       <div class="ch-title" id="configured-channel-title">Choose Player Channels</div>
-      <div class="ch-sub">Select from CHANNELSLIST. Your selection is saved for startup.</div>
+      <div class="ch-sub">Select from configured channels. Your selection is saved for startup.</div>
     </div>
     <div class="channel-picker configured-channel-picker" id="configured-channel-picker">
       <button type="button" class="channel-picker-trigger" id="configured-channel-trigger"
@@ -68,7 +68,7 @@
         role="group" aria-label="Available channels" hidden>
         <label class="configured-channel-search">
           <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-          <input id="configured-channel-filter" type="search" aria-label="Filter available channels" placeholder="Search channels by name or ID..." oninput="filterConfiguredChannels()" />
+          <input id="configured-channel-filter" type="search" aria-label="Filter available channels" placeholder="Search channels by name or ID" oninput="filterConfiguredChannels()" />
         </label>
         <div id="configured-channel-list" class="configured-channel-list"></div>
       </div>

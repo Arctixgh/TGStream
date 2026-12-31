@@ -27,7 +27,7 @@
           <div class="channel-picker-menu" id="pl-channel-menu" role="listbox" aria-labelledby="pl-channel-trigger" onkeydown="handlePlaylistPickerMenuKeydown(event)" hidden></div>
           <select id="pl-cid" onchange="plRangesOpen=false;loadPlaylistItems(0)" hidden aria-hidden="true" tabindex="-1"></select>
         </div>
-        <input id="pl-search" type="search" placeholder="Filter Msg ID or #track..." oninput="loadPlaylistItems(0)" style="flex:1 1 160px" />
+        <input id="pl-search" type="search" placeholder="Filter Msg ID or #track" oninput="loadPlaylistItems(0)" style="flex:1 1 160px" />
       </div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
         <button type="button" onclick="jumpToCurrentPlaylistPage()" title="Jump to page with active track"><i class="fa-solid fa-bullseye" aria-hidden="true"></i> Current</button>

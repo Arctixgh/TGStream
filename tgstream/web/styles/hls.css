@@ -12,10 +12,8 @@ body {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--topbar-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--border);
+  background: var(--surface-solid);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .hub-header-inner {
@@ -57,19 +55,15 @@ body {
 }
 
 .hub-title-row h1 {
-  font-size: 1.08rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .hub-ver {
-  font-size: 0.68rem;
-  font-weight: 750;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--emerald);
-  border: 1px solid var(--accent-border);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
   font-family: var(--font-mono);
 }
 
@@ -96,32 +90,27 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
+  padding: 4px 10px;
+  border-radius: 6px;
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: 0.73rem;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.75rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .telemetry-pill b {
   color: var(--text);
-  font-weight: 750;
+  font-weight: 500;
+  font-family: var(--font-mono);
 }
 
 .pulse-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--emerald);
-  box-shadow: 0 0 8px var(--emerald);
-  animation: hubPulse 1.8s infinite;
-}
-
-@keyframes hubPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.82); }
+  flex-shrink: 0;
 }
 
 /* Main Container */
@@ -144,12 +133,10 @@ body {
 }
 
 .hero-intro {
-  background:
-    radial-gradient(420px 200px at 0% 0%, var(--bg-glow-1), transparent 70%),
-    var(--surface-solid);
+  background: var(--surface-solid);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 16px 18px;
+  border-radius: 12px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -157,50 +144,33 @@ body {
 }
 
 .hero-eyebrow {
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--emerald);
 }
 
 .hero-intro h2 {
-  font-size: clamp(1.15rem, 2vw, 1.42rem);
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  font-weight: 500;
+  letter-spacing: -0.015em;
 }
 
 .hero-intro p {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--text-soft);
 }
 
 .lan-banner {
   position: relative;
-  isolation: isolate;
-  overflow: hidden;
   display: none;
   flex-direction: column;
   justify-content: center;
   gap: 12px;
-  background:
-    radial-gradient(380px 180px at 100% 0%, rgba(0, 187, 244, 0.16), transparent 70%),
-    linear-gradient(135deg, rgba(0, 187, 244, 0.08), transparent 58%),
-    var(--surface-solid);
-  border: 1px solid rgba(0, 187, 244, 0.28);
-  border-radius: 18px;
-  padding: 16px 18px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 20px;
   min-width: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 28px rgba(0, 0, 0, 0.12);
-}
-
-.lan-banner::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: linear-gradient(180deg, var(--cyan), transparent);
-  pointer-events: none;
 }
 
 .lan-banner.active {
@@ -235,7 +205,7 @@ body {
 
 .lan-banner[open] .lan-head {
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(0, 187, 244, 0.16);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .lan-content {
@@ -249,11 +219,9 @@ body {
 }
 
 .lan-label {
-  font-size: 0.72rem;
-  font-weight: 800;
-  color: var(--cyan);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-soft);
 }
 
 .lan-row {
@@ -268,10 +236,10 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  padding: 5px;
+  padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 13px;
-  background: rgba(8, 13, 20, 0.36);
+  border-radius: 10px;
+  background: var(--bg-2);
 }
 
 .lan-input {
@@ -483,22 +451,22 @@ video {
 }
 
 .tab {
-  padding: 6px 11px;
+  padding: 6px 12px;
   min-height: 32px;
-  border-radius: 7px;
+  border-radius: 6px;
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 500;
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
   color: var(--muted);
   white-space: nowrap;
   flex: 0 0 auto;
-  box-shadow: none !important;
 }
 
 .tab.active {
-  background: var(--accent-grad);
+  background: var(--emerald);
   color: var(--on-accent);
+  font-weight: 600;
 }
 
 /* Broadcast Channel Grid */
@@ -520,24 +488,22 @@ video {
   height: 100%;
   background: var(--surface-solid);
   border: 1px solid var(--border);
-  border-radius: 15px;
-  padding: 15px;
+  border-radius: 12px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
   overflow: hidden;
-  transition: border-color 0.16s ease, transform 0.16s ease;
+  transition: border-color 150ms var(--ease-out);
 }
 
 .card:hover {
   border-color: var(--border-hi);
-  transform: translateY(-1px);
 }
 
 .card.is-watching {
   border-color: var(--emerald);
-  box-shadow: 0 0 0 1px var(--accent-border);
 }
 
 .card[data-state="live"] {
@@ -589,19 +555,19 @@ video {
 }
 
 .ch-avatar {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
   border-radius: 50%;
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, var(--accent-soft), var(--accent-soft-2));
-  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   display: grid;
   place-items: center;
-  font-weight: 800;
-  font-size: 0.98rem;
-  color: var(--emerald);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--text);
 }
 
 .ch-avatar img {
@@ -619,9 +585,9 @@ video {
 }
 
 .ch-name {
-  font-size: 0.98rem;
-  font-weight: 800;
-  line-height: 1.25;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -654,22 +620,21 @@ video {
 }
 
 .np-label {
-  font-size: 0.66rem;
-  font-weight: 750;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 
 .np-track {
-  font-size: 0.7rem;
-  font-weight: 750;
-  color: var(--cyan);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-soft);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--cyan-soft);
-  border: 1px solid var(--cyan-border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
 }
 
 .np-file {
@@ -897,16 +862,13 @@ video {
   }
   .filter-tabs {
     width: 100%;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .filter-tabs::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
   .tab {
     flex: 0 0 auto;
     text-align: center;
-    padding: 7px 6px;
+    padding: 6px 10px;
   }
   .player-title-wrap {
     flex: 1 1 100%;
@@ -1014,10 +976,8 @@ video {
 }
 .player-epg[hidden] { display: none; }
 .player-epg-label {
-  font-size: 0.7rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--muted);
 }
 .player-epg-list {
