@@ -231,7 +231,7 @@ class HLSStreamSession:
         self._grace_files: Deque[str] = deque()
         self.latest_playlist: str = ""
         self._next_publish_at: Optional[float] = None
-        self._startup_segments_needed = 2
+        self._startup_segments_needed = 1
         self._active_job_id: Optional[str] = None
         self._active_sig: Optional[Tuple[Tuple[int, int, str], ...]] = None
         self._job_pts_delta: int = 0
@@ -255,7 +255,7 @@ class HLSStreamSession:
         self._grace_files.clear()
         self.latest_playlist = ""
         self._next_publish_at = None
-        self._startup_segments_needed = 2
+        self._startup_segments_needed = 1
         self._active_job_id = None
         self._active_sig = None
         self._job_pts_delta = 0

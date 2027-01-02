@@ -260,7 +260,7 @@
 
     if (window.Hls && Hls.isSupported()) {
       let mediaRecoveries = 0;
-      hlsInstance = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 3 });
+      hlsInstance = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 2 });
       hlsInstance.loadSource(url);
       hlsInstance.attachMedia(video);
       hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
