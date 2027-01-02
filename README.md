@@ -461,4 +461,4 @@ TgStream3.0Code/
 
 ## 📄 License
 
-Licensed under the **MIT License** — Copyright 2026, **Arctix Inc.**
+Licensed under the **MIT License** — Copyright 2027, **Arctix Inc.**
