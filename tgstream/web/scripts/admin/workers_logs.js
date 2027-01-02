@@ -260,7 +260,7 @@
           lastLogLines = Array.isArray(data.lines) ? data.lines : [];
           renderLogLines();
         });
-      } catch (e) { showToast("❌ " + e.message); }
+      } catch (e) { showToast(e.message, "error"); }
     }
 
     function toggleLogMode() {

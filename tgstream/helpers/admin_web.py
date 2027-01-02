@@ -79,15 +79,37 @@ _MAX_LOG_READ_BYTES = 1024 * 1024
 _PRESETS_PATH = Path("playlist") / "presets.json"
 
 
+_DEFAULT_PRESETS = {
+    "Auto (24/7)": {
+        "video_quality": "auto",
+        "schedule": {"enabled": False, "start_at": "", "pause_at": "", "slots": []},
+    },
+    "Copy (Zero CPU)": {
+        "video_quality": "copy",
+        "schedule": {"enabled": False, "start_at": "", "pause_at": "", "slots": []},
+    },
+    "720p Daytime (07:00-23:00)": {
+        "video_quality": "720p",
+        "schedule": {
+            "enabled": True,
+            "start_at": "07:00",
+            "pause_at": "23:00",
+            "slots": [{"enabled": True, "start_at": "07:00", "pause_at": "23:00"}],
+        },
+    },
+}
+
+
 def _load_presets() -> dict:
     try:
         if _PRESETS_PATH.is_file():
             data = json.loads(_PRESETS_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
+            if isinstance(data, dict) and data:
                 return data
     except Exception:
         pass
-    return {}
+    _save_presets(_DEFAULT_PRESETS)
+    return dict(_DEFAULT_PRESETS)
 
 
 def _save_presets(presets: dict) -> None:

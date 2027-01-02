@@ -525,6 +525,92 @@ body {
   transform: rotate(180deg);
 }
 
+.preset-select-chevron {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  width: 30px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--surface-2);
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 0.78rem;
+  transition: transform 160ms var(--ease-out);
+}
+
+.preset-select-wrap.is-open .preset-select-chevron,
+#bulk-preset-select:open + .preset-select-chevron {
+  transform: translateY(-50%) rotate(180deg);
+}
+
+#bulk-preset-select {
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  padding: 6px 34px 6px 12px;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-image: none !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preset-creator-form {
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+
+.preset-creator-form input[type="text"],
+.preset-creator-form input[type="time"],
+.preset-creator-form select,
+.preset-creator-form button {
+  height: 38px;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+
+.preset-creator-form input[type="text"] {
+  flex: 1 1 160px;
+}
+
+.preset-sched-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-soft);
+}
+
+.preset-new-times {
+  align-items: center;
+  gap: 6px;
+}
+
+.preset-time-sep {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.preset-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 #tab-channels .channel-bulk-details[open] {
   width: 100%;
   padding: 8px;
@@ -2636,10 +2722,10 @@ details.breakdown summary {
     font-size: 0.76rem;
   }
   .stats-grid #st-workers {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.74rem;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    font-size: 0.72rem;
     line-height: 1.25;
   }
   .stat-card {
@@ -3415,7 +3501,7 @@ details.breakdown summary {
 
 .access-coverage-fill {
   height: 100%;
-  background: var(--accent-grad-h);
+  background: var(--emerald);
 }
 
 .access-details {
@@ -4135,6 +4221,24 @@ details.breakdown summary {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ch-meta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 78px auto;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  align-items: center;
+}
+
+.ch-meta-row input,
+.ch-meta-row button {
+  height: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  line-height: 1.2;
 }
 
 .pl-failed-card {

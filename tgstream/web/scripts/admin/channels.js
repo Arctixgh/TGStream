@@ -258,7 +258,7 @@
 
               <div class="jump-row">
                 <div class="jump-input-group">
-                  <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID..." />
+                  <input id="jump-${ch.cid}" class="jump-input" type="number" placeholder="Jump to Msg ID" />
                   <button type="button" class="btn-primary" onclick="jumpTo(${ch.cid})">${TgUI.icon("bullseye")} Jump</button>
                 </div>
                 <div class="jump-actions-group">
@@ -482,9 +482,9 @@
                     ${noTracksHint}
                   </select>
                 </div>
-                <div class="ch-prefs-row" style="margin-top:6px">
-                  <input type="text" data-meta-cat="${ch.cid}" value="${esc(curCat)}" placeholder="Category (e.g. Anime)" aria-label="Channel category" style="flex:1 1 120px" />
-                  <input type="number" data-meta-order="${ch.cid}" value="${curOrder}" aria-label="Sort order" title="Sort order (lower shows first)" style="width:82px;flex:0 0 82px" />
+                <div class="ch-meta-row">
+                  <input type="text" data-meta-cat="${ch.cid}" value="${esc(curCat)}" placeholder="Category (e.g. Anime)" aria-label="Channel category" />
+                  <input type="number" data-meta-order="${ch.cid}" value="${curOrder}" aria-label="Sort order" title="Sort order (lower shows first)" />
                   <button type="button" class="btn-sm" onclick="saveChannelMeta(${ch.cid}, this)">Save Group</button>
                 </div>
               </div>
@@ -653,9 +653,9 @@
           const res = await api("/api/v1/admin/channel_access/refresh", { method: "POST" });
           overviewData = res.overview;
           renderOverview();
-          showToast("✅ Channel access check updated");
+          showToast("Channel access check updated");
         });
-      } catch (e) { showToast("❌ " + e.message); }
+      } catch (e) { showToast("" + e.message); }
     }
 
     async function allStreams(action, needConfirm = false, btn = null) {
@@ -666,12 +666,12 @@
           overviewData = res.overview;
           renderOverview();
           if (res.skipped_scheduled > 0) {
-            showToast(`✅ ${action} (${res.skipped_scheduled} skipped: scheduled off-hours)`);
+            showToast(`${action} (${res.skipped_scheduled} skipped: scheduled off-hours)`);
           } else {
-            showToast("✅ Action completed: " + action);
+            showToast("Action completed: " + action);
           }
         });
-      } catch (e) { showToast("❌ " + e.message); }
+      } catch (e) { showToast("" + e.message); }
     }
 
     function parseChannelIds(value) {
@@ -696,7 +696,7 @@
       try {
         cids = parseChannelIds(input.value);
       } catch (error) {
-        showToast("❌ " + error.message);
+        showToast("" + error.message);
         input.focus();
         return;
       }
@@ -735,7 +735,7 @@
           const details = failed.map(item => `${item.cid}: ${item.message}`).join("; ");
           showToast(`${added.length} added; ${failed.length} failed: ${details}${duplicateNote}`, 7000);
         } else {
-          showToast(`✅ Added & started ${added.length} channel${added.length === 1 ? "" : "s"}${duplicateNote}`);
+          showToast(`Added & started ${added.length} channel${added.length === 1 ? "" : "s"}${duplicateNote}`);
         }
       } finally {
         submitBtn.disabled = false;
@@ -750,8 +750,8 @@
         const res = await api(`/api/v1/admin/channel/${cid}`, { method: "DELETE" });
         overviewData = res.overview;
         renderOverview();
-        showToast("🗑 Removed channel " + cid);
-      } catch (e) { showToast("❌ " + e.message); }
+        showToast("Removed channel " + cid);
+      } catch (e) { showToast("" + e.message); }
     }
 
     async function streamAction(cid, action, needConfirm = false, btn = null) {
@@ -765,9 +765,9 @@
           }
           overviewData = res.overview;
           renderOverview();
-          showToast(res.message || `✅ ${action} on ${cid}`);
+          showToast(res.message || `${action} on ${cid}`);
         });
-      } catch (e) { showToast("❌ " + e.message); }
+      } catch (e) { showToast("" + e.message); }
     }
 
     const JM_LIMIT = 48;
@@ -867,8 +867,8 @@
           body: JSON.stringify({ mode }),
         });
         if (data.overview) applyOverview(data.overview);
-        showToast(`✅ Playback mode: ${mode}`);
-      } catch (e) { showToast("❌ " + e.message); }
+        showToast(`Playback mode: ${mode}`);
+      } catch (e) { showToast("" + e.message); }
     }
 
     async function setChannelAudioLang(cid, audioLang) {
@@ -878,8 +878,8 @@
           body: JSON.stringify({ audio_lang: audioLang }),
         });
         if (data.overview) applyOverview(data.overview);
-        showToast(`✅ Audio preference updated (applies on next track/restart)`);
-      } catch (e) { showToast("❌ " + e.message); }
+        showToast(`Audio preference updated (applies on next track/restart)`);
+      } catch (e) { showToast("" + e.message); }
     }
 
     async function setChannelVideoQuality(cid, quality) {
@@ -889,8 +889,8 @@
           body: JSON.stringify({ quality }),
         });
         if (data.overview) applyOverview(data.overview);
-        showToast(`✅ Quality preset: ${quality} (applies on next track/restart)`);
-      } catch (e) { showToast("❌ " + e.message); }
+        showToast(`Quality preset: ${quality} (applies on next track/restart)`);
+      } catch (e) { showToast("" + e.message); }
     }
 
     function getNextScheduleStart(sched) {
@@ -991,16 +991,16 @@
         }
         if (data.overview) applyOverview(data.overview);
         const summary = slots.map(s => `${s.start_at || "—"}–${s.pause_at || "—"}`).join(", ");
-        showToast(enabled ? `⏰ Schedule saved (${summary || "no slots"})` : "⏰ Schedule disabled");
-      } catch (e) { showToast("❌ " + e.message); }
+        showToast(enabled ? `Schedule saved (${summary || "no slots"})` : "Schedule disabled");
+      } catch (e) { showToast("" + e.message); }
     }
 
     async function clearPlayNextQueue(cid) {
       try {
         const data = await api(`/api/v1/admin/channel/${cid}/queue-next`, { method: "DELETE" });
         if (data.overview) applyOverview(data.overview);
-        showToast("🧹 Cleared Play Next queue");
-      } catch (e) { showToast("❌ " + e.message); }
+        showToast("Cleared Play Next queue");
+      } catch (e) { showToast("" + e.message); }
     }
 
     async function queueJumpNext() {
@@ -1011,9 +1011,9 @@
           body: JSON.stringify({ msg_id: jmSelectedMsgId }),
         });
         if (data.overview) applyOverview(data.overview);
-        showToast(`⏭ Queued Msg ${jmSelectedMsgId} to play next`);
+        showToast(`Queued Msg ${jmSelectedMsgId} to play next`);
         closeJumpModal();
-      } catch (e) { showToast("❌ " + e.message); }
+      } catch (e) { showToast("" + e.message); }
     }
 
     async function previewQuickTrack(which) {
@@ -1196,7 +1196,7 @@
           `;
         }).join("");
       } catch (e) {
-        grid.innerHTML = `<div class="ch-sub" style="grid-column:1/-1;color:var(--rose)">❌ ${esc(e.message)}</div>`;
+        grid.innerHTML = `<div class="ch-sub" style="grid-column:1/-1;color:var(--rose)">${esc(e.message)}</div>`;
       }
     }
 
@@ -1316,7 +1316,7 @@
         seekPreviewBtn.disabled = false;
         if (res.metadata_pending) loadJumpDocumentMetadata(cid, msgId);
       } catch (e) {
-        coverBox.innerHTML = `<span class="ch-sub" style="color:var(--rose)">❌ ${esc(e.message)}</span>`;
+        coverBox.innerHTML = `<span class="ch-sub" style="color:var(--rose)">${esc(e.message)}</span>`;
         nameBox.textContent = "Failed loading video details";
       }
     }
@@ -1433,7 +1433,7 @@
       } catch (e) {
         if (requestId !== jmSeekPreviewRequest || msgId !== jmSelectedMsgId) return;
         status.textContent = e.message;
-        showToast("❌ " + e.message);
+        showToast("" + e.message);
       } finally {
         if (requestId === jmSeekPreviewRequest && msgId === jmSelectedMsgId) {
           button.disabled = false;
@@ -1466,7 +1466,7 @@
     function checkSeekCooldown(cid) {
       const rem = getSeekCooldownRemSec(cid);
       if (rem > 0) {
-        showToast(`⏳ Seeked recently — try again after ${rem}s`);
+        showToast(`Seeked recently — try again after ${rem}s`);
         return false;
       }
       return true;
@@ -1752,13 +1752,13 @@
         overviewData = res.overview;
         renderOverview();
         if (opts.onSuccess) opts.onSuccess(res);
-        showToast(`⏱ Seeked ${cid} → ${res.seek_label}`);
+        showToast(`Seeked ${cid} → ${res.seek_label}`);
         return true;
       } catch (e) {
         chSeekCooldownUntil.delete(cidKey);
         chSeekOptimistic.delete(cidKey);
         renderOverview();
-        showToast("❌ " + e.message);
+        showToast("" + e.message);
         return false;
       }
     }
@@ -1766,7 +1766,7 @@
     async function seekTo(cid, positionOverride = null, opts = {}) {
       const inp = document.getElementById(`seek-${cid}`);
       const raw = positionOverride !== null ? String(positionOverride).trim() : (inp ? inp.value.trim() : "");
-      if (!raw) return showToast("⚠️ Enter seek position (e.g. 05:30, +30s, or 50%)");
+      if (!raw) return showToast("Enter seek position (e.g. 05:30, +30s, or 50%)");
       return _performSeek(cid, { position: raw }, {
         ...opts,
         onSuccess: () => {
@@ -1788,7 +1788,7 @@
       }
       const msgId = explicitId !== null ? explicitId : Number(inp ? inp.value : 0);
       if (!msgId) {
-        showToast("⚠️ Enter a valid message ID");
+        showToast("Enter a valid message ID");
         return false;
       }
       const payload = { msg_id: msgId };
@@ -1806,10 +1806,10 @@
         overviewData = res.overview;
         renderOverview();
         if (inp) inp.value = "";
-        showToast(res.start_at > 0 ? `🎯 Jumped ${cid} → ${msgId} (${fmtDurSec(res.start_at)})` : `🎯 Jumped ${cid} → ${msgId}`);
+        showToast(res.start_at > 0 ? `Jumped ${cid} → ${msgId} (${fmtDurSec(res.start_at)})` : `Jumped ${cid} → ${msgId}`);
         return true;
       } catch (e) {
-        showToast("❌ " + e.message);
+        showToast("" + e.message);
         return false;
       }
     }
@@ -1852,8 +1852,11 @@
 
     function syncPresetSelector(presets) {
       const sel = document.getElementById("bulk-preset-select");
-      if (!sel) return;
+      if (!sel || document.activeElement === sel) return;
       const names = Object.keys(presets || {}).sort();
+      const nextKey = names.join("|");
+      if (sel.dataset.presetsKey === nextKey) return;
+      sel.dataset.presetsKey = nextKey;
       const prev = sel.value;
       if (!names.length) {
         sel.innerHTML = '<option value="">No presets saved</option>';
@@ -1881,23 +1884,55 @@
       }
     }
 
-    async function saveNewPresetFromPrompt(btn = null) {
-      const chList = (overviewData && overviewData.channels) || [];
-      const firstCh = chList[0];
-      const name = window.prompt("Preset name (saves first channel's quality & schedule):", firstCh ? `${firstCh.video_quality || "auto"} preset` : "Default Preset");
-      if (!name || !name.trim()) return;
-      const qual = firstCh ? (firstCh.video_quality || "auto") : "auto";
-      const sched = firstCh && firstCh.schedule ? firstCh.schedule : { enabled: false, start_at: "", pause_at: "", slots: [] };
+    function togglePresetCreator(forceState) {
+      const form = document.getElementById("preset-creator-form");
+      if (!form) return;
+      const show = typeof forceState === "boolean" ? forceState : form.style.display === "none";
+      form.style.display = show ? "flex" : "none";
+      if (show) {
+        const inp = document.getElementById("preset-new-name");
+        if (inp) inp.focus();
+      }
+    }
+
+    async function createPresetFromForm(btn = null) {
+      const nameEl = document.getElementById("preset-new-name");
+      const qualEl = document.getElementById("preset-new-quality");
+      const enEl = document.getElementById("preset-new-sched-en");
+      const startEl = document.getElementById("preset-new-start");
+      const pauseEl = document.getElementById("preset-new-pause");
+      const name = nameEl ? nameEl.value.trim() : "";
+      if (!name) {
+        showToast("Enter a preset name", "warning");
+        if (nameEl) nameEl.focus();
+        return;
+      }
+      const qual = qualEl ? qualEl.value : "auto";
+      const enabled = Boolean(enEl && enEl.checked);
+      const start_at = startEl ? startEl.value : "";
+      const pause_at = pauseEl ? pauseEl.value : "";
+      const sched = {
+        enabled,
+        start_at: enabled ? start_at : "",
+        pause_at: enabled ? pause_at : "",
+        slots: enabled ? [{ enabled: true, start_at, pause_at }] : [],
+      };
       try {
         await withBtnLoading(btn, async () => {
           const data = await api("/api/v1/admin/presets", {
             method: "POST",
-            body: JSON.stringify({ name: name.trim(), video_quality: qual, schedule: sched }),
+            body: JSON.stringify({ name, video_quality: qual, schedule: sched }),
           });
           applyOverview(data.overview);
           const sel = document.getElementById("bulk-preset-select");
-          if (sel) sel.value = data.name || name.trim();
-          showToast(`Saved preset "${name.trim()}"`, "success");
+          if (sel) {
+            delete sel.dataset.presetsKey;
+            syncPresetSelector(data.presets || {});
+            sel.value = data.name || name;
+          }
+          if (nameEl) nameEl.value = "";
+          togglePresetCreator(false);
+          showToast(`Saved preset "${name}"`, "success");
         });
       } catch (e) {
         showToast(e.message, "error");

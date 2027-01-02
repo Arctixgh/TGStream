@@ -918,6 +918,10 @@ video {
   .search-box {
     flex: 1 1 100%;
   }
+  .category-select {
+    width: 100%;
+    flex: 1 1 100%;
+  }
   .filter-tabs {
     width: 100%;
     flex-wrap: wrap;
@@ -1216,6 +1220,11 @@ button.epg-slot--now:hover:not(:disabled) {
   background: var(--surface-2);
 }
 
+button.epg-slot--now:disabled {
+  opacity: 0.85;
+  cursor: default;
+}
+
 .epg-slot-top {
   width: 100%;
   min-width: 0;
@@ -1256,10 +1265,13 @@ button.epg-slot--now:hover:not(:disabled) {
   min-width: 0;
   font-size: 0.78rem;
   font-weight: 500;
+  line-height: 1.35;
   color: var(--text);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .epg-progress-track {

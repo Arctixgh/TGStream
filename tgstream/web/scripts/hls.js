@@ -443,6 +443,10 @@
         const endInfo = ch.state === "scheduled"
           ? { full: nextSchedStart ? `Starts ${nextSchedStart}` : "Scheduled", short: nextSchedStart || "Scheduled" }
           : fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", isSleeping);
+        const endPos = endInfo.pos || (isScheduled ? (nextSchedStart ? `Starts ${nextSchedStart}` : "Scheduled") : "—");
+        const endEta = endInfo.ends || (isScheduled ? (isSleeping ? "Sleeping" : "Off-hours") : "—");
+        const metaPosHtml = endPos !== "—" ? `<span>${TgUI.icon("stopwatch")} ${esc(endPos)}</span>` : `<span>${TgUI.icon("stopwatch")} —</span>`;
+        const metaEtaHtml = endEta !== "—" ? `<span>${TgUI.icon("flag-checkered")} ${esc(endEta)}</span>` : `<span>${TgUI.icon("flag-checkered")} —</span>`;
         const badgeLabel = isSchedulePaused
           ? "schedule paused"
           : (ch.schedule_active && isSleeping
@@ -491,8 +495,8 @@
                 <span>${TgUI.icon("bolt")} ${esc(speedStr)}</span>
               </div>
               <div class="meta-row">
-                <span>${TgUI.icon("stopwatch")} ${esc(endInfo.pos)}</span>
-                <span>${TgUI.icon("flag-checkered")} ${esc(endInfo.ends)}</span>
+                ${metaPosHtml}
+                ${metaEtaHtml}
               </div>
             </div>
 
