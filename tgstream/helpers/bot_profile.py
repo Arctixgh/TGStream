@@ -127,6 +127,15 @@ ASSETS_DIR = Path(__file__).parent.parent / "assets"
 MAIN_BOT_IMAGE = ASSETS_DIR / "main_bot.jpg"
 HELPER_BOT_IMAGE = ASSETS_DIR / "helper_bot.jpg"
 WORKER_BOT_IMAGE = ASSETS_DIR / "worker_bot.jpg"
+WORKER_ASSETS_DIR = ASSETS_DIR / "workers"
+
+
+def get_worker_image(worker_id: int) -> Path:
+    """Return numbered worker avatar if present, else the default worker avatar."""
+    numbered = WORKER_ASSETS_DIR / f"worker_{worker_id}.jpg"
+    if numbered.is_file():
+        return numbered
+    return WORKER_BOT_IMAGE
 
 # Target profile configurations
 TARGET_PROFILES = {
@@ -436,7 +445,7 @@ class BotProfileConfigurator:
                     target_description,
                     current_description,
                 ),
-                "photo": await self._update_bot_photo(client, WORKER_BOT_IMAGE, has_photo),
+                "photo": await self._update_bot_photo(client, get_worker_image(worker_id), has_photo),
             }
             failed_fields = [field for field, outcome in outcomes.items() if outcome is None]
 

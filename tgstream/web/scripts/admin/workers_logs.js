@@ -55,6 +55,9 @@
       document.getElementById("worker-busy-count").textContent = String(busyCount);
       document.getElementById("worker-load-total").textContent = String(totalLoad);
 
+      const assetVerMatch = (document.querySelector('link[href*="admin.css"]')?.getAttribute("href") || "").match(/[?&]v=([^&]+)/);
+      const assetVer = assetVerMatch ? `?v=${encodeURIComponent(assetVerMatch[1])}` : "";
+
       grid.innerHTML = workers.length
         ? workers.map(worker => {
             const state = worker.status === "busy" ? "busy" : "idle";
@@ -62,7 +65,7 @@
             return `
               <article class="worker-card" data-state="${state}">
                 <div class="worker-card-head">
-                  <img class="worker-card-pfp" src="/assets/worker_bot.jpg?v=__ASSET_VER__" alt="" width="48" height="48" loading="lazy" decoding="async" />
+                  <img class="worker-card-pfp" src="/assets/workers/worker_${encodeURIComponent(worker.id)}.jpg${assetVer}" onerror="this.onerror=null;this.src='/assets/worker_bot.jpg${assetVer}'" alt="" width="48" height="48" decoding="sync" />
                   <div class="worker-card-ident">
                     <span class="worker-card-number">Worker #${esc(worker.id)}</span>
                     <span class="worker-card-username">@${esc(worker.username)}</span>

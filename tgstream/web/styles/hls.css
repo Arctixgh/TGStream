@@ -4,16 +4,20 @@
 
 body {
   min-height: 100vh;
+  padding-top: var(--hub-header-h, 64px);
   padding-bottom: 48px;
 }
 
 /* Top Broadcast Bar */
 .hub-header {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 40;
+  left: 0;
+  right: 0;
+  z-index: 60;
   background: var(--surface-solid);
   border-bottom: 1px solid var(--border-subtle);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
 
 .hub-header-inner {
@@ -79,6 +83,24 @@ body {
   gap: 8px;
 }
 
+.hub-section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hub-sec-link {
+  background: var(--surface-2);
+  border-color: var(--border-subtle);
+  color: var(--text-soft);
+}
+
+.hub-sec-link:hover {
+  color: var(--text);
+  border-color: var(--border-hi);
+}
+
 .hub-telemetry {
   display: flex;
   flex-wrap: wrap;
@@ -130,6 +152,7 @@ body {
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 14px;
   align-items: stretch;
+  scroll-margin-top: calc(var(--hub-header-h, 64px) + 12px);
 }
 
 .hero-intro {
@@ -162,7 +185,7 @@ body {
 
 .lan-banner {
   position: relative;
-  display: none;
+  display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 12px;
@@ -292,8 +315,8 @@ body {
   overflow: hidden;
   box-shadow: var(--shadow);
   position: sticky;
-  top: 74px;
-  scroll-margin-top: 78px;
+  top: calc(var(--hub-header-h, 64px) + 12px);
+  scroll-margin-top: calc(var(--hub-header-h, 64px) + 12px);
 }
 
 .player-panel.active {
@@ -398,6 +421,7 @@ video {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  scroll-margin-top: calc(var(--hub-header-h, 64px) + 12px);
 }
 
 /* Command Toolbar */
@@ -410,7 +434,7 @@ video {
   padding: 10px 12px;
   background: var(--surface-solid);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .search-box {
@@ -450,14 +474,7 @@ video {
 }
 
 .hub-workspace.is-watching .filter-tabs {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.hub-workspace.is-watching .filter-tabs::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
 }
 
 .tab {
@@ -471,6 +488,12 @@ video {
   color: var(--muted);
   white-space: nowrap;
   flex: 0 0 auto;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+
+.tab:hover:not(.active) {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .tab.active {
@@ -843,17 +866,29 @@ video {
     grid-auto-rows: auto;
   }
   .player-panel {
-    scroll-margin-top: 142px;
+    scroll-margin-top: calc(var(--hub-header-h, 132px) + 12px);
   }
   .hub-header-inner {
-    padding: 10px 12px;
-    gap: 8px;
+    padding: 8px 10px;
+    gap: 6px;
   }
   .hub-controls {
     width: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .hub-section-nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: 5px;
+  }
+  .hub-sec-link {
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 0.72rem;
   }
   .hub-telemetry {
     width: 100%;
@@ -876,19 +911,13 @@ video {
   }
   .filter-tabs {
     width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .filter-tabs::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
   }
   .tab {
-    flex: 0 0 auto;
-    min-height: 44px;
+    flex: 1 1 auto;
+    min-height: 38px;
     text-align: center;
-    padding: 8px 12px;
+    padding: 6px 10px;
   }
   .player-title-wrap {
     flex: 1 1 100%;
@@ -933,21 +962,26 @@ video {
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
-    min-height: 44px;
-    padding: 6px 10px;
-    font-size: 0.75rem;
+    min-height: 36px;
+    padding: 5px 8px;
+    font-size: 0.74rem;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .hub-controls > button#theme-btn,
   .hub-controls > button[onclick*="fetchStreams"] {
-    flex: 0 0 44px;
-    width: 44px;
+    flex: 0 0 36px;
+    width: 36px;
+    min-height: 36px;
     padding: 0;
   }
   .hub-header-inner {
-    padding: 8px 10px;
-    gap: 6px;
+    padding: 6px 10px;
+    gap: 5px;
+  }
+  .hub-logo {
+    width: 32px;
+    height: 32px;
   }
   .hub-brand {
     gap: 8px;
@@ -959,14 +993,9 @@ video {
     gap: 4px;
   }
   .telemetry-pill {
-    min-height: 24px;
-    padding: 3px 4px;
+    min-height: 22px;
+    padding: 2px 4px;
     font-size: 0.65rem;
-  }
-  .hub-controls > button,
-  .hub-controls > a.btn {
-    min-height: 44px;
-    padding: 6px 10px;
   }
   .card .btn,
   .card button {

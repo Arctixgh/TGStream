@@ -577,7 +577,7 @@
 
     const succeed = () => {
       flashCopied(btn);
-      showToast("✅ Copied: " + label);
+      showToast("Copied: " + label);
     };
     const fail = () => {
       if (typeof onFallback === "function") {

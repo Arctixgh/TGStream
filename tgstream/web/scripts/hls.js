@@ -8,11 +8,31 @@
   let activePlayerCid = null;
   const cardShareOpen = new Map();
   let lanDisclosureInitialized = false;
-  const compactLanView = window.matchMedia("(max-width: 640px)");
   const prismPlayStreamButtonLabel = document.getElementById("prismplay-stream-button-label").textContent;
   let preferredAudioLang = "";
   let preferredAudioIndex = 0;
   const chLogoCache = new Map();
+
+  function syncHeaderHeight() {
+    const header = document.querySelector(".hub-header");
+    if (!header) return;
+    const h = Math.ceil(header.getBoundingClientRect().height);
+    if (h > 0) {
+      document.documentElement.style.setProperty("--hub-header-h", `${h}px`);
+    }
+  }
+
+  syncHeaderHeight();
+  const hubHeaderEl = document.querySelector(".hub-header");
+  if (hubHeaderEl && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(syncHeaderHeight).observe(hubHeaderEl);
+  }
+  window.addEventListener("resize", syncHeaderHeight, { passive: true });
+
+  const initialLanInput = document.getElementById("lan-home-input");
+  if (initialLanInput && !initialLanInput.value) {
+    initialLanInput.value = location.origin + "/";
+  }
 
   TgUI.initTheme("theme-btn");
 
@@ -230,6 +250,8 @@
     document.getElementById("player-raw-link").href = url;
     panel.classList.add("active");
     if (workspace) workspace.classList.add("is-watching");
+    const navPlayerLink = document.getElementById("nav-player-link");
+    if (navPlayerLink) navPlayerLink.hidden = false;
 
     if (hlsInstance) {
       hlsInstance.destroy();
@@ -274,21 +296,21 @@
       hlsInstance.on(Hls.Events.ERROR, (_, data) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          showPlayerError("⏳ Stream buffering or reconnecting (" + data.details + ")...");
+          showPlayerError("Stream buffering or reconnecting (" + data.details + ")");
           hlsInstance.startLoad();
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
           mediaRecoveries += 1;
           hlsInstance.recoverMediaError();
         } else {
-          showPlayerError("⚠️ Browser cannot decode this stream (" + data.details + "). Try VLC / MPV with the Copy Stream link.");
+          showPlayerError("Browser cannot decode this stream (" + data.details + "). Try VLC / MPV with the Copy Stream link.");
         }
       });
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = url;
-      video.onerror = () => showPlayerError("⚠️ Native HLS playback failed. Try copying the stream URL into VLC / MPV.");
+      video.onerror = () => showPlayerError("Native HLS playback failed. Try copying the stream URL into VLC / MPV.");
       video.play().catch(() => {});
     } else {
-      showPlayerError("⚠️ HLS playback is not supported in this browser. Copy the stream URL into VLC or MPV.");
+      showPlayerError("HLS playback is not supported in this browser. Copy the stream URL into VLC or MPV.");
     }
     renderGrid();
     requestAnimationFrame(() => {
@@ -328,6 +350,8 @@
     if (epgBox) epgBox.hidden = true;
     panel.classList.remove("active");
     if (workspace) workspace.classList.remove("is-watching");
+    const navPlayerLink = document.getElementById("nav-player-link");
+    if (navPlayerLink) navPlayerLink.hidden = true;
     renderGrid();
   }
 
@@ -379,12 +403,13 @@
         const { lanUrl } = getChannelUrls(ch);
         const cidKey = String(ch.cid);
         const cidAttr = esc(ch.cid);
-        const isShareOpen = cardShareOpen.get(cidKey) === true;
+        const isShareOpen = cardShareOpen.get(cidKey) !== false;
         const logoUrl = ch.logo_url || "";
+        const fallbackLogo = "/assets/channel_fallback.png";
         const logoImg =
           logoUrl && chLogoCache.get(cidKey) !== "missing"
-            ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.remove()" />`
-            : "";
+            ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.onerror=function(){this.remove()};this.src='${fallbackLogo}'" />`
+            : `<img src="${fallbackLogo}" alt="" onerror="this.onerror=null;this.remove()" />`;
         const isScheduled = ch.state === "scheduled" || Boolean(ch.schedule_active);
         const isSchedulePaused = Boolean(ch.schedule_paused);
         const isSleeping = Boolean(ch.paused_idle) || ch.state === "sleeping";
@@ -477,10 +502,7 @@
     const lanInput = document.getElementById("lan-home-input");
     const shareBase = networkBase || location.origin;
     if (!lanDisclosureInitialized) {
-      banner.open = !compactLanView.matches;
-      compactLanView.addEventListener("change", (event) => {
-        banner.open = !event.matches;
-      });
+      banner.open = true;
       lanDisclosureInitialized = true;
     }
     if (shareBase) {

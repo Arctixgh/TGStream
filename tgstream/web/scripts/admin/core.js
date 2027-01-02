@@ -31,13 +31,28 @@
       try { localStorage.setItem("tgstream.seekConfirm", seekConfirmEnabled ? "1" : "0"); } catch (_) {}
       syncSeekConfirmBtn();
       showToast(seekConfirmEnabled
-        ? "🛡 Seek confirmation enabled (asks before seeking)"
-        : "🔓 Seek confirmation disabled (seeks immediately)");
+        ? "Seek confirmation enabled (asks before seeking)"
+        : "Seek confirmation disabled (seeks immediately)");
     }
 
     syncSeekConfirmBtn();
 
     TgUI.initTheme("theme-btn");
+
+    function syncTopbarHeight() {
+      const tb = document.querySelector(".topbar");
+      if (!tb) return;
+      const h = Math.ceil(tb.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty("--topbar-h", `${h}px`);
+      }
+    }
+    syncTopbarHeight();
+    const topbarEl = document.querySelector(".topbar");
+    if (topbarEl && typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(syncTopbarHeight).observe(topbarEl);
+    }
+    window.addEventListener("resize", syncTopbarHeight, { passive: true });
 
     let restartChallengeId = "";
     let restartExpiresAt = 0;
@@ -98,13 +113,13 @@
         restartCountdownTimer = setInterval(_updateRestartCountdown, 1000);
         const inp = document.getElementById("restart-code-input");
         if (inp) { inp.value = ""; inp.focus(); }
-        showToast("📨 4+4 verification codes sent to Owner on Telegram", "info");
+        showToast("4+4 verification codes sent to Owner on Telegram", "info");
       };
       try {
         if (btn && typeof withBtnLoading === "function") await withBtnLoading(btn, run);
         else await run();
       } catch (e) {
-        showToast("❌ " + e.message, "error");
+        showToast(e.message, "error");
       }
     }
 
@@ -130,7 +145,7 @@
         document.getElementById("restart-step-1").style.display = "none";
         document.getElementById("restart-step-2").style.display = "none";
         document.getElementById("restart-step-3").style.display = "flex";
-        showToast("🔁 Application restarting…", "warning");
+        showToast("Application restarting", "warning");
         setTimeout(pollRestartReconnect, 2500);
       };
       try {
@@ -142,7 +157,7 @@
           statusEl.textContent = e.message;
           statusEl.style.color = "var(--danger)";
         }
-        showToast("❌ " + e.message, "error");
+        showToast(e.message, "error");
       }
     }
 
@@ -156,7 +171,7 @@
         const res = await fetch("/api/v1/admin/overview", { credentials: "same-origin" });
         if (res.ok) {
           closeRestartModal();
-          showToast("✅ Application restarted successfully!", "success");
+          showToast("Application restarted", "success");
           await refreshAll(false);
           return;
         }
@@ -229,7 +244,7 @@
         overviewData = await api("/api/v1/admin/overview");
         renderOverview();
       } catch (e) {
-        if (showErr) showToast("❌ " + e.message);
+        if (showErr) showToast(e.message, "error");
       }
     }
 

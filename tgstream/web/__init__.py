@@ -5,6 +5,7 @@ WEB_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = WEB_DIR.parent / "assets"
 WEB_IMAGE_ASSETS = frozenset(
     (
+        "channel_fallback.png",
         "helper_bot.jpg",
         "main_bot.jpg",
         "tgstream-icon.png",

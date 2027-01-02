@@ -1,7 +1,7 @@
 // TG Stream Service Worker - PWA Offline Support
-const CACHE_NAME = 'tgstream-v2';
-const ASSET_CACHE = 'tgstream-assets-v2';
-const API_CACHE = 'tgstream-api-v2';
+const CACHE_NAME = 'tgstream-v3';
+const ASSET_CACHE = 'tgstream-assets-v3';
+const API_CACHE = 'tgstream-api-v3';
 
 // Assets to cache on install (app shell)
 const PRECACHE_ASSETS = [
@@ -16,6 +16,7 @@ const PRECACHE_ASSETS = [
   '/assets/scripts/hls.js',
   '/assets/tgstream-icon.png',
   '/assets/tgstream-wordmark.png',
+  '/assets/channel_fallback.png',
   '/assets/main_bot.jpg',
   '/assets/helper_bot.jpg',
   '/assets/worker_bot.jpg',

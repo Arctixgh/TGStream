@@ -174,7 +174,8 @@ async def web_asset(file_path: str):
     if not media_type:
         raise HTTPException(status_code=404, detail=ERROR_MESSAGES["asset_not_found"])
     is_root_image = len(parts) == 1 and parts[0] in WEB_IMAGE_ASSETS
-    asset_root = (ASSETS_DIR if is_root_image else WEB_DIR).resolve()
+    is_worker_image = len(parts) == 2 and parts[0] == "workers" and ext == ".jpg"
+    asset_root = (ASSETS_DIR if (is_root_image or is_worker_image) else WEB_DIR).resolve()
     asset_path = (asset_root / Path(*parts)).resolve()
     try:
         asset_path.relative_to(asset_root)

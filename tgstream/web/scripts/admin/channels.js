@@ -62,19 +62,24 @@
       const span = document.createElement("span");
       span.textContent = initial;
       avatarEl.appendChild(span);
+      const fallbackSrc = "/assets/channel_fallback.png";
+      const img = document.createElement("img");
+      img.alt = "";
       if (logoUrl && known !== "missing") {
-        const img = document.createElement("img");
-        img.alt = "";
         img.src = logoUrl;
         img.onload = () => {
           if (cidKey) chLogoCache.set(cidKey, "ok");
         };
         img.onerror = () => {
           if (cidKey) chLogoCache.set(cidKey, "missing");
-          img.remove();
+          img.onerror = () => img.remove();
+          img.src = fallbackSrc;
         };
-        avatarEl.appendChild(img);
+      } else {
+        img.src = fallbackSrc;
+        img.onerror = () => img.remove();
       }
+      avatarEl.appendChild(img);
     }
 
     function setBreakdownState(cid, isOpen) {

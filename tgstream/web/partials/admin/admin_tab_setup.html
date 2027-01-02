@@ -83,14 +83,14 @@
           <div style="width:100%;font-size:0.8rem;color:var(--text-soft)" id="setup-qr-2fa-hint">
             <i class="fa-solid fa-lock" aria-hidden="true"></i> Two-Step Verification password required
           </div>
-          <input id="setup-qr-2fa-input" type="password" placeholder="Enter Telegram 2FA cloud password..." style="flex:1 1 220px" autocomplete="current-password" />
+          <input id="setup-qr-2fa-input" type="password" placeholder="Telegram 2FA cloud password" style="flex:1 1 220px" autocomplete="current-password" />
           <button type="submit" class="btn-primary" id="setup-qr-2fa-btn"><i class="fa-solid fa-unlock" aria-hidden="true"></i> Verify Password</button>
           <button type="button" class="btn-danger" onclick="cancelQrLogin()"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel</button>
         </form>
       </div>
 
       <form id="setup-alt-form" class="inline-form" style="display:none" onsubmit="connectUserSession(event, false)">
-        <input id="setup-session-input" type="password" placeholder="Paste a Pyrogram USER_SESSION string..." style="flex:1 1 240px" autocomplete="off" />
+        <input id="setup-session-input" type="password" placeholder="Pyrogram USER_SESSION string" style="flex:1 1 240px" autocomplete="off" />
         <button type="submit" class="btn-primary" id="setup-connect-btn"><i class="fa-solid fa-link" aria-hidden="true"></i> Connect Session</button>
       </form>
     </article>
@@ -115,7 +115,7 @@
       </div>
 
       <div id="setup-ch-select-pane" style="display:none;flex-direction:column;gap:9px">
-        <input id="setup-ch-filter" type="search" placeholder="Search admin channels by title, @username, or ID..." oninput="renderSetupChannels()" />
+        <input id="setup-ch-filter" type="search" placeholder="Search channels by title, @username, or ID" oninput="renderSetupChannels()" />
         <div id="setup-channels-list" class="ch-pick-list"></div>
       </div>
 
@@ -174,7 +174,7 @@
               <span>Description</span>
               <span class="field-opt">Optional</span>
             </span>
-            <textarea id="new-ch-desc" rows="2" maxlength="255" placeholder="Optional channel bio or stream notes..."></textarea>
+            <textarea id="new-ch-desc" rows="2" maxlength="255" placeholder="Optional channel bio or stream notes"></textarea>
           </label>
         </div>
         <div class="create-ch-footer">
