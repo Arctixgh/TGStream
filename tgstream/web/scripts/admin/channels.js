@@ -451,9 +451,11 @@
             }
           }
 
+          const curCat = String(ch.category || "");
+          const curOrder = Number(ch.sort_order || 0);
           const activeEl = document.activeElement;
           const prefsFocused = Boolean(activeEl && kvPrefs.contains(activeEl));
-          const prefsState = `${curMode}|${curQual}|${curAudio}|${trackOpts}|${customAudioOpt}|${noTracksHint}`;
+          const prefsState = `${curMode}|${curQual}|${curAudio}|${curCat}|${curOrder}|${trackOpts}|${customAudioOpt}|${noTracksHint}`;
           if (!prefsFocused && kvPrefs.dataset.state !== prefsState) {
             kvPrefs.dataset.state = prefsState;
             kvPrefs.innerHTML = `
@@ -479,6 +481,11 @@
                     ${customAudioOpt}
                     ${noTracksHint}
                   </select>
+                </div>
+                <div class="ch-prefs-row" style="margin-top:6px">
+                  <input type="text" data-meta-cat="${ch.cid}" value="${esc(curCat)}" placeholder="Category (e.g. Anime)" aria-label="Channel category" style="flex:1 1 120px" />
+                  <input type="number" data-meta-order="${ch.cid}" value="${curOrder}" aria-label="Sort order" title="Sort order (lower shows first)" style="width:82px;flex:0 0 82px" />
+                  <button type="button" class="btn-sm" onclick="saveChannelMeta(${ch.cid}, this)">Save Group</button>
                 </div>
               </div>
             `;
@@ -1841,5 +1848,95 @@
         }
       }
       return `${activeSlotCount} slot${activeSlotCount === 1 ? "" : "s"} • ${inPause ? "Off-hours" : "Active"}${schedCountdown}`;
+    }
+
+    function syncPresetSelector(presets) {
+      const sel = document.getElementById("bulk-preset-select");
+      if (!sel) return;
+      const names = Object.keys(presets || {}).sort();
+      const prev = sel.value;
+      if (!names.length) {
+        sel.innerHTML = '<option value="">No presets saved</option>';
+        return;
+      }
+      sel.innerHTML = names.map(n => `<option value="${esc(n)}" ${n === prev ? "selected" : ""}>${esc(n)}</option>`).join("");
+    }
+
+    async function saveChannelMeta(cid, btn = null) {
+      const catEl = document.querySelector(`[data-meta-cat="${cid}"]`);
+      const ordEl = document.querySelector(`[data-meta-order="${cid}"]`);
+      const category = catEl ? catEl.value.trim() : "";
+      const sort_order = ordEl ? Number(ordEl.value || 0) : 0;
+      try {
+        await withBtnLoading(btn, async () => {
+          const data = await api(`/api/v1/admin/channel/${cid}/meta`, {
+            method: "POST",
+            body: JSON.stringify({ category, sort_order }),
+          });
+          applyOverview(data.overview);
+          showToast("Channel category and order saved", "success");
+        });
+      } catch (e) {
+        showToast(e.message, "error");
+      }
+    }
+
+    async function saveNewPresetFromPrompt(btn = null) {
+      const chList = (overviewData && overviewData.channels) || [];
+      const firstCh = chList[0];
+      const name = window.prompt("Preset name (saves first channel's quality & schedule):", firstCh ? `${firstCh.video_quality || "auto"} preset` : "Default Preset");
+      if (!name || !name.trim()) return;
+      const qual = firstCh ? (firstCh.video_quality || "auto") : "auto";
+      const sched = firstCh && firstCh.schedule ? firstCh.schedule : { enabled: false, start_at: "", pause_at: "", slots: [] };
+      try {
+        await withBtnLoading(btn, async () => {
+          const data = await api("/api/v1/admin/presets", {
+            method: "POST",
+            body: JSON.stringify({ name: name.trim(), video_quality: qual, schedule: sched }),
+          });
+          applyOverview(data.overview);
+          const sel = document.getElementById("bulk-preset-select");
+          if (sel) sel.value = data.name || name.trim();
+          showToast(`Saved preset "${name.trim()}"`, "success");
+        });
+      } catch (e) {
+        showToast(e.message, "error");
+      }
+    }
+
+    async function applyBulkPreset(btn = null) {
+      const sel = document.getElementById("bulk-preset-select");
+      const name = sel ? sel.value : "";
+      if (!name) {
+        showToast("Select or save a preset first", "warning");
+        return;
+      }
+      try {
+        await withBtnLoading(btn, async () => {
+          const data = await api("/api/v1/admin/presets/apply", {
+            method: "POST",
+            body: JSON.stringify({ name }),
+          });
+          applyOverview(data.overview);
+          showToast(`Applied "${name}" to ${data.applied} channel(s)`, "success");
+        });
+      } catch (e) {
+        showToast(e.message, "error");
+      }
+    }
+
+    async function deleteBulkPreset(btn = null) {
+      const sel = document.getElementById("bulk-preset-select");
+      const name = sel ? sel.value : "";
+      if (!name) return;
+      try {
+        await withBtnLoading(btn, async () => {
+          const data = await api(`/api/v1/admin/presets/${encodeURIComponent(name)}`, { method: "DELETE" });
+          applyOverview(data.overview);
+          showToast(`Deleted preset "${name}"`, "info");
+        });
+      } catch (e) {
+        showToast(e.message, "error");
+      }
     }
 

@@ -409,8 +409,12 @@ def _collect_streams_payload() -> dict:
             "client_index": controller.last_client.get(cid),
             "playback_mode": st.get("playback_mode", "loop-all"),
             "audio_lang": st.get("audio_lang", ""),
+            "category": getattr(pm, "category", "") if pm else "",
+            "sort_order": int(getattr(pm, "sort_order", 0) or 0) if pm else 0,
             "upcoming": st.get("upcoming", []),
         })
+
+    channels.sort(key=lambda item: int(item.get("sort_order", 0) or 0))
 
     # Include any external HLS folders on disk not registered in controller
     base = Path(HLS_PATH)
@@ -478,8 +482,9 @@ async def m3u_playlist(request: Request):
         hls_path = ch.get("hls_url") or f"/hls/{cid}/index.m3u8"
         stream_url = f"{base}{hls_path}"
         logo_attr = f' tvg-logo="{logo}"' if logo else ""
+        group_name = str(ch.get("category") or "TGStream").replace('"', "'").strip() or "TGStream"
         lines.append(
-            f'#EXTINF:-1 tvg-id="{cid}" tvg-chno="{chno}" tvg-name="{safe_attr_name}"{logo_attr} group-title="TGStream",{raw_name}'
+            f'#EXTINF:-1 tvg-id="{cid}" tvg-chno="{chno}" tvg-name="{safe_attr_name}"{logo_attr} group-title="{group_name}",{raw_name}'
         )
         lines.append(stream_url)
     body = "\n".join(lines) + "\n"

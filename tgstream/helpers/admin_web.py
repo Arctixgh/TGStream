@@ -2,7 +2,9 @@ import asyncio
 from collections import deque
 import hmac
 import html as html_lib
+import json
 import os
+from pathlib import Path
 from time import monotonic, time
 from typing import Dict, List, Optional
 
@@ -74,6 +76,25 @@ _LOGIN_MAX_ATTEMPTS = 5
 _LOGIN_WINDOW_SEC = 300.0
 _LOGIN_LOCK_SEC = 300.0
 _MAX_LOG_READ_BYTES = 1024 * 1024
+_PRESETS_PATH = Path("playlist") / "presets.json"
+
+
+def _load_presets() -> dict:
+    try:
+        if _PRESETS_PATH.is_file():
+            data = json.loads(_PRESETS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_presets(presets: dict) -> None:
+    _PRESETS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _PRESETS_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(presets, indent=2), encoding="utf-8")
+    tmp.replace(_PRESETS_PATH)
 
 _login_failures: Dict[str, List[float]] = {}
 _login_locked_until: Dict[str, float] = {}
@@ -363,6 +384,8 @@ def _build_overview() -> dict:
             "playback_mode": st.get("playback_mode", "loop-all"),
             "audio_lang": st.get("audio_lang", ""),
             "video_quality": st.get("video_quality", "auto"),
+            "category": getattr(pm, "category", ""),
+            "sort_order": int(getattr(pm, "sort_order", 0) or 0),
             "play_next_queue": st.get("play_next_queue", []),
             "schedule": st.get("schedule") or {"enabled": False, "start_at": "", "pause_at": ""},
             "failed_count": st.get("failed_count", 0),
@@ -373,6 +396,8 @@ def _build_overview() -> dict:
             "peak_viewers": controller.get_viewer_stats(cid)["peak_viewers"] if hasattr(controller, "get_viewer_stats") else 0,
             "egress_bytes": controller.get_viewer_stats(cid)["egress_bytes"] if hasattr(controller, "get_viewer_stats") else 0,
         })
+
+    channels.sort(key=lambda item: int(item.get("sort_order", 0) or 0))
 
     workers = []
     for cid in sorted(ClientManager.multi_clients.keys()):
@@ -417,6 +442,7 @@ def _build_overview() -> dict:
             "owner_id": Telegram.OWNER_ID,
         },
         "channels": channels,
+        "presets": _load_presets(),
         "configured_channels": list(dict.fromkeys(int(cid) for cid in Telegram.CHANNELSLIST)),
         "channels_dict": Telegram.CHANNELS_DICT,
         "workers": workers,
@@ -1299,6 +1325,99 @@ async def admin_channel_schedule(cid: int, payload: SchedulePayload, _: str = De
     sched = controller.set_schedule(cid, payload.enabled, payload.start_at, payload.pause_at, slots=raw_slots)
     await controller.apply_schedule_update(cid)
     return JSONResponse({"ok": True, "cid": cid, "schedule": sched, "overview": _build_overview()})
+
+
+class ChannelMetaPayload(BaseModel):
+    category: str = ""
+    sort_order: int = 0
+
+
+class PresetPayload(BaseModel):
+    name: str
+    video_quality: str = "auto"
+    schedule: Optional[SchedulePayload] = None
+
+
+class ApplyPresetPayload(BaseModel):
+    name: str
+    cids: Optional[list[int]] = None
+
+
+@admin_router.post("/channel/{cid}/meta")
+async def admin_channel_meta(cid: int, payload: ChannelMetaPayload, _: str = Depends(require_admin)):
+    pm = _get_pm(cid)
+    cat = pm.set_category(payload.category) if hasattr(pm, "set_category") else ""
+    order = pm.set_sort_order(payload.sort_order) if hasattr(pm, "set_sort_order") else 0
+    return JSONResponse({"ok": True, "cid": cid, "category": cat, "sort_order": order, "overview": _build_overview()})
+
+
+@admin_router.post("/presets")
+async def admin_save_preset(payload: PresetPayload, _: str = Depends(require_admin)):
+    name = " ".join(str(payload.name or "").split())[:40]
+    if not name:
+        raise HTTPException(status_code=400, detail="Preset name is required")
+    presets = _load_presets()
+    sched = payload.schedule
+    raw_slots = (
+        [{"enabled": s.enabled, "start_at": s.start_at, "pause_at": s.pause_at} for s in sched.slots]
+        if sched and sched.slots is not None
+        else []
+    )
+    presets[name] = {
+        "video_quality": str(payload.video_quality or "auto").strip().lower(),
+        "schedule": {
+            "enabled": bool(sched.enabled) if sched else False,
+            "start_at": str(sched.start_at or "") if sched else "",
+            "pause_at": str(sched.pause_at or "") if sched else "",
+            "slots": raw_slots,
+        },
+    }
+    _save_presets(presets)
+    return JSONResponse({"ok": True, "name": name, "presets": presets, "overview": _build_overview()})
+
+
+@admin_router.delete("/presets/{name}")
+async def admin_delete_preset(name: str, _: str = Depends(require_admin)):
+    presets = _load_presets()
+    presets.pop(name, None)
+    _save_presets(presets)
+    return JSONResponse({"ok": True, "presets": presets, "overview": _build_overview()})
+
+
+@admin_router.post("/presets/apply")
+async def admin_apply_preset(payload: ApplyPresetPayload, _: str = Depends(require_admin)):
+    presets = _load_presets()
+    preset = presets.get(payload.name)
+    if not isinstance(preset, dict):
+        raise HTTPException(status_code=404, detail="Preset not found")
+    controller = _ctrl()
+    targets = [int(c) for c in payload.cids] if payload.cids else list(controller.playlist_managers.keys())
+    qual = str(preset.get("video_quality") or "auto")
+    sched = preset.get("schedule") or {}
+    applied = 0
+    for target_cid in targets:
+        if target_cid not in controller.playlist_managers:
+            continue
+        controller.set_video_quality(target_cid, qual)
+        controller.set_schedule(
+            target_cid,
+            bool(sched.get("enabled")),
+            str(sched.get("start_at") or ""),
+            str(sched.get("pause_at") or ""),
+            slots=sched.get("slots") if isinstance(sched.get("slots"), list) else None,
+        )
+        await controller.apply_schedule_update(target_cid)
+        applied += 1
+    return JSONResponse({"ok": True, "applied": applied, "overview": _build_overview()})
+
+
+@admin_router.post("/analytics/digest")
+async def admin_send_digest(_: str = Depends(require_admin)):
+    controller = _ctrl()
+    if not hasattr(controller, "send_analytics_digest"):
+        raise HTTPException(status_code=501, detail="Digest not available")
+    res = await controller.send_analytics_digest(manual=True)
+    return JSONResponse({"ok": True, **res})
 
 
 @admin_router.get("/channel/{cid}/failed")

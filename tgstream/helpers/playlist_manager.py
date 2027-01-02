@@ -45,6 +45,8 @@ class PlaylistManager:
         self.playback_mode: str = "loop-all"
         self.audio_lang: str = ""
         self.video_quality: str = "auto"
+        self.category: str = ""
+        self.sort_order: int = 0
         self.play_next_queue: List[int] = []
         self.schedule: Dict = {"enabled": False, "start_at": "", "pause_at": "", "slots": []}
         self.track_meta: Dict[int, Dict] = {}
@@ -193,6 +195,23 @@ class PlaylistManager:
         if save_now:
             self.save()
         return self.video_quality
+
+    def set_category(self, category: str, save_now: bool = True) -> str:
+        norm = " ".join(str(category or "").replace('"', "'").split())[:48]
+        self.category = norm
+        if save_now:
+            self.save()
+        return self.category
+
+    def set_sort_order(self, sort_order: int, save_now: bool = True) -> int:
+        try:
+            norm = int(sort_order)
+        except (TypeError, ValueError):
+            norm = 0
+        self.sort_order = max(-9999, min(9999, norm))
+        if save_now:
+            self.save()
+        return self.sort_order
 
     def set_schedule(
         self,
@@ -918,6 +937,8 @@ class PlaylistManager:
                 "playback_mode": self.playback_mode,
                 "audio_lang": self.audio_lang,
                 "video_quality": self.video_quality,
+                "category": self.category,
+                "sort_order": self.sort_order,
                 "play_next_queue": list(self.play_next_queue),
                 "schedule": dict(self.schedule),
                 "track_meta": {str(k): v for k, v in self.track_meta.items()},
@@ -953,6 +974,11 @@ class PlaylistManager:
             self.audio_lang = str(data.get("audio_lang") or "").strip().lower()
             raw_qual = str(data.get("video_quality") or "auto").strip().lower()
             self.video_quality = raw_qual if raw_qual in self.VALID_VIDEO_QUALITIES else "auto"
+            self.category = " ".join(str(data.get("category") or "").replace('"', "'").split())[:48]
+            try:
+                self.sort_order = max(-9999, min(9999, int(data.get("sort_order") or 0)))
+            except (TypeError, ValueError):
+                self.sort_order = 0
             pl_set = set(self.playlist)
             raw_q = data.get("play_next_queue") or []
             self.play_next_queue = [int(m) for m in raw_q if isinstance(m, (int, str)) and str(m).lstrip("-").isdigit() and int(m) in pl_set]

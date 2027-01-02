@@ -11,7 +11,10 @@
       <div class="eyebrow">Live worker pool</div>
       <div class="ch-sub">Connected workers update automatically with the dashboard.</div>
     </div>
-    <button type="button" class="btn-primary" onclick="refreshChannelAccess()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Re-check Channel Access</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" onclick="sendAnalyticsDigest(this)" title="Send live viewer & worker digest to LOG_CHANNEL"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send Digest</button>
+      <button type="button" class="btn-primary" onclick="refreshChannelAccess()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Re-check Channel Access</button>
+    </div>
   </div>
   <div class="worker-summary-grid" aria-label="Worker pool summary">
     <article class="worker-summary-card">

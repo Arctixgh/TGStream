@@ -76,6 +76,7 @@ class StreamController:
         # worker FloodWait / error cooldowns & failover counter
         self.worker_cooldown_until: Dict[int, float] = {}
         self.worker_failovers: int = 0
+        self._digest_task: Optional[asyncio.Task] = None
 
     def load_channels(self, env_channels: Iterable[int]) -> List[int]:
         """Merge legacy .env CHANNELS with persisted player channel selection."""
@@ -491,13 +492,59 @@ class StreamController:
             await asyncio.gather(*(_start_one(c) for c in targets))
 
     def _ensure_scheduler_running(self) -> None:
-        if self._scheduler_task and not self._scheduler_task.done():
-            return
         try:
             running_loop = asyncio.get_running_loop()
-            self._scheduler_task = running_loop.create_task(self._scheduler_loop())
         except RuntimeError:
-            pass
+            return
+        if not self._scheduler_task or self._scheduler_task.done():
+            self._scheduler_task = running_loop.create_task(self._scheduler_loop())
+        if not self._digest_task or self._digest_task.done():
+            self._digest_task = running_loop.create_task(self._digest_loop())
+
+    async def send_analytics_digest(self, manual: bool = False) -> dict:
+        """Send a live viewer, egress, and worker stability digest to LOG_CHANNEL."""
+        from tgstream.helpers.flood_controller import FloodController
+        from tgstream.helpers.hls_cleaner import VideoSegmentJob
+        from tgstream.helpers.alerts import send_log_alert
+
+        stats = self.get_viewer_stats()
+        egress = stats["egress_bytes"]
+        egress_str = f"{int(egress)} B"
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if egress < 1024 or unit == "TB":
+                egress_str = f"{egress:.1f} {unit}" if unit != "B" else f"{int(egress)} B"
+                break
+            egress /= 1024.0
+
+        rows = [
+            ("Trigger", "Manual (/admin)" if manual else "Hourly Digest"),
+            ("Active Viewers", stats["active_viewers"]),
+            ("Peak Viewers", stats["peak_viewers"]),
+            ("Total Egress", egress_str),
+            ("Workers Ready", len(ClientManager.multi_clients)),
+            ("FloodWaits", FloodController.total_flood_waits),
+            ("Worker Failovers", self.worker_failovers),
+            ("FFmpeg Restarts", VideoSegmentJob.total_ffmpeg_restarts),
+        ]
+        sent = await send_log_alert(
+            "Analytics & Health Digest",
+            rows,
+            level="INFO",
+            key="analytics_digest" if not manual else None,
+            cooldown=0.0 if manual else 3300.0,
+        )
+        return {"sent": bool(sent), **stats, "worker_failovers": self.worker_failovers}
+
+    async def _digest_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.sleep(3600.0)
+                if Telegram.LOG_CHANNEL:
+                    await self.send_analytics_digest(manual=False)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                LOGGER.warning(f"Analytics digest loop error: {e}")
 
     async def _scheduler_loop(self) -> None:
         from datetime import datetime

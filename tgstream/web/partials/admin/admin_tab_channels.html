@@ -46,6 +46,14 @@
       <button type="button" onclick="allStreams('restart_all', true, this)" title="Restart running channels only"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Restart Running</button>
       <button type="button" class="btn-danger" onclick="allStreams('stop_all', true, this)"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop All</button>
     </div>
+    <div id="channel-preset-bar" class="channel-preset-bar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle)">
+      <select id="bulk-preset-select" aria-label="Schedule and quality preset" style="flex:1 1 180px;min-height:38px">
+        <option value="">No presets saved</option>
+      </select>
+      <button type="button" class="btn-primary" onclick="applyBulkPreset(this)"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Apply Preset</button>
+      <button type="button" onclick="saveNewPresetFromPrompt(this)"><i class="fa-solid fa-bookmark" aria-hidden="true"></i> Save Preset</button>
+      <button type="button" class="btn-danger" onclick="deleteBulkPreset(this)"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+    </div>
   </details>
   <section class="configured-channel-panel" aria-labelledby="configured-channel-title">
     <div class="configured-channel-intro">

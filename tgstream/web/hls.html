@@ -49,6 +49,7 @@
             <span class="search-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
             <input id="search-input" type="search" placeholder="Search channels, ID, or episode (/)" oninput="applyFilter()" />
           </div>
+          <select id="category-filter" class="category-select" onchange="setCategoryFilter(this.value)" aria-label="Filter by category" hidden></select>
           <div class="filter-tabs" id="filter-tabs">
             <button type="button" class="tab active" data-state="all" onclick="setFilter('all', this)">All</button>
             <button type="button" class="tab" data-state="live" onclick="setFilter('live', this)"><i class="fa-solid fa-circle" aria-hidden="true"></i> Live</button>

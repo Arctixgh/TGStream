@@ -4,6 +4,7 @@
   let lastChannels = [];
   let networkBase = "";
   let activeFilter = "all";
+  let activeCategory = "all";
   let activePlayerUrl = "";
   let activePlayerCid = null;
   const cardShareOpen = new Map();
@@ -367,6 +368,25 @@
     renderGrid();
   }
 
+  function setCategoryFilter(cat) {
+    activeCategory = cat || "all";
+    renderGrid();
+  }
+
+  function syncCategoryFilter() {
+    const sel = document.getElementById("category-filter");
+    if (!sel) return;
+    const cats = Array.from(new Set(lastChannels.map((c) => String(c.category || "").trim()).filter(Boolean))).sort();
+    if (!cats.length) {
+      sel.hidden = true;
+      activeCategory = "all";
+      return;
+    }
+    if (activeCategory !== "all" && !cats.includes(activeCategory)) activeCategory = "all";
+    sel.innerHTML = `<option value="all">All Categories</option>` + cats.map((c) => `<option value="${esc(c)}" ${c === activeCategory ? "selected" : ""}>${esc(c)}</option>`).join("");
+    sel.hidden = false;
+  }
+
   function setCardShareOpen(cid, isOpen) {
     cardShareOpen.set(String(cid), Boolean(isOpen));
   }
@@ -381,6 +401,7 @@
     const filtered = lastChannels.filter((ch) => {
       if (activeFilter !== "all" && ch.state !== activeFilter
           && !(activeFilter === "scheduled" && ch.schedule_active)) return false;
+      if (activeCategory !== "all" && String(ch.category || "").trim() !== activeCategory) return false;
       if (q) {
         const hay = (String(ch.channel_name || "") + " " + String(ch.cid || "") + " " + String(ch.file_name || "")).toLowerCase();
         if (!hay.includes(q)) return false;
@@ -599,6 +620,7 @@
     document.getElementById("stat-channels").textContent = lastChannels.length;
     document.getElementById("stat-workers").textContent = data.workers;
     document.getElementById("stat-load").textContent = data.total_load;
+    syncCategoryFilter();
     updateActivePlayerEnds();
 
     const grid = document.getElementById("grid");
@@ -694,6 +716,7 @@
     playStream,
     closePlayer,
     setFilter,
+    setCategoryFilter,
     setCardShareOpen,
     applyFilter,
     fetchStreams,

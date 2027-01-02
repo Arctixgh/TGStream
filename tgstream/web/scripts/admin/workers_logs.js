@@ -284,3 +284,14 @@
       loadLogs();
     }
 
+    async function sendAnalyticsDigest(btn = null) {
+      try {
+        await withBtnLoading(btn, async () => {
+          const res = await api("/api/v1/admin/analytics/digest", { method: "POST" });
+          showToast(res.sent ? "Analytics digest sent to LOG_CHANNEL" : "LOG_CHANNEL not configured", res.sent ? "success" : "warning");
+        });
+      } catch (e) {
+        showToast(e.message, "error");
+      }
+    }
+

@@ -461,6 +461,15 @@ video {
   pointer-events: none;
 }
 
+.category-select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  flex: 0 1 auto;
+}
+
 .filter-tabs {
   display: flex;
   flex-wrap: wrap;
