@@ -460,7 +460,7 @@
             kvPrefs.dataset.state = prefsState;
             kvPrefs.innerHTML = `
               <div class="kv kv-stack">
-                <span class="kv-key">Playback Mode, Quality &amp; Audio</span>
+                <span class="kv-key">Playback Mode, Quality, Audio &amp; Category</span>
                 <div class="ch-prefs-row">
                   <select aria-label="Playback mode" onchange="setChannelPlaybackMode(${ch.cid}, this.value)">
                     <option value="loop-all" ${curMode === "loop-all" ? "selected" : ""}>Loop All</option>
