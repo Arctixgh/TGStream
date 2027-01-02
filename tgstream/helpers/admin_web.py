@@ -369,6 +369,9 @@ def _build_overview() -> dict:
             "failed_tracks": pm.get_failed_tracks() if hasattr(pm, "get_failed_tracks") else [],
             "media_streams": st.get("media_streams") or {"video": {}, "audio": []},
             "upcoming": st.get("upcoming") or [],
+            "viewers": controller.get_viewer_stats(cid)["active_viewers"] if hasattr(controller, "get_viewer_stats") else 0,
+            "peak_viewers": controller.get_viewer_stats(cid)["peak_viewers"] if hasattr(controller, "get_viewer_stats") else 0,
+            "egress_bytes": controller.get_viewer_stats(cid)["egress_bytes"] if hasattr(controller, "get_viewer_stats") else 0,
         })
 
     workers = []
@@ -376,12 +379,18 @@ def _build_overview() -> dict:
         client = ClientManager.multi_clients[cid]
         me = getattr(client, "me", None)
         load = ClientManager.work_loads.get(cid, 0)
+        cooldown_rem = (
+            round(controller.get_worker_cooldown_remaining(cid), 1)
+            if hasattr(controller, "get_worker_cooldown_remaining")
+            else 0.0
+        )
         workers.append({
             "id": cid,
             "username": getattr(me, "username", None) or "NoUsername",
             "dc_id": ClientManager.client_dc_map.get(cid, "?"),
             "load": load,
-            "status": "busy" if load > 0 else "idle",
+            "cooldown_sec": cooldown_rem,
+            "status": "cooldown" if cooldown_rem > 0 else ("busy" if load > 0 else "idle"),
         })
 
     from tgstream.helpers.hls_cleaner import VideoSegmentJob
@@ -399,6 +408,10 @@ def _build_overview() -> dict:
             "total_load": sum(ClientManager.work_loads.values()),
             "flood_waits": FloodController.total_flood_waits,
             "ffmpeg_restarts": VideoSegmentJob.total_ffmpeg_restarts,
+            "worker_failovers": getattr(controller, "worker_failovers", 0),
+            "active_viewers": controller.get_viewer_stats()["active_viewers"] if hasattr(controller, "get_viewer_stats") else 0,
+            "peak_viewers": controller.get_viewer_stats()["peak_viewers"] if hasattr(controller, "get_viewer_stats") else 0,
+            "total_egress_bytes": controller.get_viewer_stats()["egress_bytes"] if hasattr(controller, "get_viewer_stats") else 0,
             "local_base": local_base,
             "network_base": network_base,
             "owner_id": Telegram.OWNER_ID,

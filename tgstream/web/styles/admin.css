@@ -1248,7 +1248,8 @@ details.breakdown summary {
 .kv-val {
   color: var(--text);
   font-family: var(--font-mono);
-  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
   text-align: right;
   word-break: break-all;
 }

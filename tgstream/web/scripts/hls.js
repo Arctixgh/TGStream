@@ -157,6 +157,11 @@
     copyText(url, btn);
   }
 
+  function copyXmltvEpg(btn) {
+    const url = `${networkBase || window.location.origin}/epg.xml`;
+    copyText(url, btn);
+  }
+
   function prismPlayUrl(action, mediaUrl) {
     const params = new URLSearchParams({ url: mediaUrl });
     return `prismplay://${action}?${params.toString()}`;
@@ -492,6 +497,82 @@
         `;
       })
       .join("");
+    renderEpgGuide(filtered);
+  }
+
+  function renderEpgGuide(channelsToShow = lastChannels) {
+    const section = document.getElementById("hub-epg");
+    const navLink = document.getElementById("nav-epg-link");
+    const guide = document.getElementById("epg-guide");
+    const hasAnyChannels = lastChannels.length > 0;
+    if (section) section.hidden = !hasAnyChannels;
+    if (navLink) navLink.hidden = !hasAnyChannels;
+    if (!guide || !hasAnyChannels) return;
+    if (!channelsToShow.length) {
+      guide.innerHTML = '<div class="empty">No channels match your current filter.</div>';
+      return;
+    }
+
+    const fallbackLogo = "/assets/channel_fallback.png";
+    guide.innerHTML = channelsToShow.map((ch) => {
+      const cidKey = String(ch.cid);
+      const cidAttr = esc(ch.cid);
+      const initial = String(ch.channel_name || "C").trim().charAt(0).toUpperCase() || "C";
+      const logoUrl = ch.logo_url || "";
+      const logoImg =
+        logoUrl && chLogoCache.get(cidKey) !== "missing"
+          ? `<img src="${esc(logoUrl)}" alt="" onload="chLogoCache.set('${cidAttr}','ok')" onerror="chLogoCache.set('${cidAttr}','missing');this.onerror=function(){this.remove()};this.src='${fallbackLogo}'" />`
+          : `<img src="${fallbackLogo}" alt="" onerror="this.onerror=null;this.remove()" />`;
+
+      const pct = Math.max(0, Math.min(100, Number(ch.progress || 0)));
+      const endInfo = fmtEndsText(ch, ch.state === "paused", ch.state !== "idle", Boolean(ch.paused_idle) || ch.state === "sleeping");
+      const isWatching = activePlayerCid != null && String(activePlayerCid) === cidKey;
+      const upcoming = Array.isArray(ch.upcoming) ? ch.upcoming.slice(0, 4) : [];
+
+      const upSlots = upcoming.length
+        ? upcoming.map((u, idx) => {
+            const eta = u.est_start_ts
+              ? new Date(Number(u.est_start_ts) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+              : (idx === 0 ? "Next" : `+${idx + 1}`);
+            const dur = u.duration_sec ? fmtDuration(u.duration_sec) : "";
+            const title = u.file_name || `Msg ${u.msg_id}`;
+            return `
+              <div class="epg-slot epg-slot--upcoming">
+                <div class="epg-slot-top">
+                  <span class="epg-slot-eta">${esc(eta)}</span>
+                  ${dur ? `<span class="epg-slot-dur">${esc(dur)}</span>` : ""}
+                </div>
+                <div class="epg-slot-title" title="${esc(title)}">${esc(title)}</div>
+              </div>
+            `;
+          }).join("")
+        : '<div class="epg-slot epg-slot--empty"><span>No upcoming tracks queued</span></div>';
+
+      return `
+        <article class="epg-row${isWatching ? " is-watching" : ""}">
+          <div class="epg-channel-col">
+            <div class="ch-avatar">${esc(initial)}${logoImg}</div>
+            <div class="epg-channel-meta">
+              <div class="epg-channel-name" title="${esc(ch.channel_name)}">${esc(ch.channel_name)}</div>
+              <button type="button" class="btn-sm btn-primary epg-watch-btn" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')">
+                ${TgUI.icon(isWatching ? "tv" : "play")} ${isWatching ? "Watching" : "Watch"}
+              </button>
+            </div>
+          </div>
+          <div class="epg-slots">
+            <button type="button" class="epg-slot epg-slot--now" ${ch.hls_ready ? "" : "disabled"} onclick="playStream('${cidAttr}')" title="Click to watch live">
+              <div class="epg-slot-top">
+                <span class="epg-now-pill">${esc(ch.state || "live")}</span>
+                <span class="epg-slot-dur">${esc(endInfo.ends)}</span>
+              </div>
+              <div class="epg-slot-title" title="${esc(ch.file_name || "")}">${esc(ch.file_name || "Idle")}</div>
+              <div class="epg-progress-track"><div class="epg-progress-fill" style="width:${pct}%"></div></div>
+            </button>
+            ${upSlots}
+          </div>
+        </article>
+      `;
+    }).join("");
   }
 
   function render(data, force = false) {
@@ -605,6 +686,7 @@
     copyUrl,
     copyActivePlayerUrl,
     copyM3uPlaylist,
+    copyXmltvEpg,
     openPrismPlaylist,
     changeAudioTrack,
     snapToLive,

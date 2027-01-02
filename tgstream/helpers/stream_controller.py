@@ -67,6 +67,16 @@ class StreamController:
         self._viewer_events: Dict[int, asyncio.Event] = {}
         self._warmed_up_at: Dict[int, Optional[float]] = {}
 
+        # live viewer & egress analytics (30s active window)
+        self._channel_viewers: Dict[int, Dict[str, float]] = {}
+        self.channel_peak_viewers: Dict[int, int] = {}
+        self.channel_egress_bytes: Dict[int, int] = {}
+        self.total_egress_bytes: int = 0
+
+        # worker FloodWait / error cooldowns & failover counter
+        self.worker_cooldown_until: Dict[int, float] = {}
+        self.worker_failovers: int = 0
+
     def load_channels(self, env_channels: Iterable[int]) -> List[int]:
         """Merge legacy .env CHANNELS with persisted player channel selection."""
         ordered_env = [int(c) for c in env_channels]
@@ -220,7 +230,56 @@ class StreamController:
                     loads[w_idx] += 1
         return loads
 
-    def _get_next_client(self, cid: int):
+    def mark_worker_cooldown(self, worker_id: int, seconds: float, reason: str = "") -> None:
+        """Place a worker on cooldown for `seconds` so _get_next_client avoids it."""
+        if seconds <= 0:
+            return
+        until = monotonic() + float(seconds)
+        prev = self.worker_cooldown_until.get(worker_id, 0.0)
+        if until > prev:
+            self.worker_cooldown_until[worker_id] = until
+        LOGGER.warning(f"Worker #{worker_id} cooled down for {seconds:.1f}s ({reason or 'rate limit'})")
+
+    def get_worker_cooldown_remaining(self, worker_id: int) -> float:
+        """Return remaining cooldown seconds for a worker (0.0 if healthy)."""
+        until = self.worker_cooldown_until.get(worker_id, 0.0)
+        rem = until - monotonic()
+        if rem <= 0:
+            self.worker_cooldown_until.pop(worker_id, None)
+            return 0.0
+        return rem
+
+    def trigger_worker_failover(
+        self,
+        cid: int,
+        bad_worker_id: int,
+        cooldown_sec: float = 15.0,
+        reason: str = "FloodWait",
+    ) -> bool:
+        """Cooldown `bad_worker_id` and interrupt active job on `cid` so it resumes on a healthy worker."""
+        self.mark_worker_cooldown(bad_worker_id, cooldown_sec, reason=reason)
+        job = self.active_jobs.get(cid)
+        if not job or getattr(job, "client_index", None) != bad_worker_id:
+            return False
+        if len(ClientManager.multi_clients) <= 1:
+            return False
+
+        self.worker_failovers += 1
+        status = self.channel_status.get(cid, {})
+        elapsed = float(status.get("elapsed_sec") or 0.0)
+        if elapsed > 0:
+            self.pending_seek[cid] = elapsed
+
+        try:
+            job.stopped = True
+            if getattr(job, "proc", None) and job.proc.returncode is None:
+                job.proc.kill()
+        except Exception:
+            pass
+        LOGGER.warning(f"[{format_channel_label(cid)}] Worker #{bad_worker_id} failover triggered ({reason})")
+        return True
+
+    def _get_next_client(self, cid: int, exclude_worker: Optional[int] = None):
         all_workers = list(ClientManager.multi_clients.keys())
         membership = ClientManager.channel_membership.get(cid)
         if membership and membership.get("ready_workers"):
@@ -232,14 +291,33 @@ class StreamController:
         if not worker_ids:
             raise RuntimeError("No worker clients available")
 
+        if exclude_worker is not None and len(worker_ids) > 1:
+            filtered = [w for w in worker_ids if w != exclude_worker]
+            if filtered:
+                worker_ids = filtered
+
         all_loads = self._effective_worker_loads(all_workers)
 
-        # If ready workers are all busy but other workers have lower load, expand pool
+        healthy = [w for w in worker_ids if self.get_worker_cooldown_remaining(w) <= 0]
+        if not healthy and worker_ids != all_workers:
+            healthy = [
+                w for w in all_workers
+                if w != exclude_worker and self.get_worker_cooldown_remaining(w) <= 0
+            ]
+            if healthy:
+                worker_ids = healthy
+        elif healthy:
+            worker_ids = healthy
+        else:
+            soonest_w = min(worker_ids, key=lambda w: self.worker_cooldown_until.get(w, 0.0))
+            return soonest_w, ClientManager.multi_clients[soonest_w]
+
         if worker_ids != all_workers:
             ready_min_load = min(all_loads[w] for w in worker_ids)
-            global_min_load = min(all_loads[w] for w in all_workers)
+            healthy_all = [w for w in all_workers if self.get_worker_cooldown_remaining(w) <= 0] or all_workers
+            global_min_load = min(all_loads[w] for w in healthy_all)
             if ready_min_load > global_min_load:
-                worker_ids = all_workers
+                worker_ids = healthy_all
 
         min_load = min(all_loads[w] for w in worker_ids)
         least_loaded_ids = [w for w in worker_ids if all_loads[w] == min_load]
@@ -658,8 +736,22 @@ class StreamController:
             cooldown=30.0,
         )
 
-    def touch_viewer(self, cid: int) -> bool:
-        """Record viewer activity on an HLS endpoint and wake an idle-paused channel."""
+    def touch_viewer(self, cid: int, viewer_key: str = "", bytes_sent: int = 0) -> bool:
+        """Record viewer activity, egress bytes, and wake an idle-paused channel."""
+        now = monotonic()
+        if bytes_sent > 0:
+            self.channel_egress_bytes[cid] = self.channel_egress_bytes.get(cid, 0) + int(bytes_sent)
+            self.total_egress_bytes += int(bytes_sent)
+        if viewer_key:
+            vmap = self._channel_viewers.setdefault(cid, {})
+            vmap[viewer_key] = now
+            cutoff = now - 30.0
+            for k in [key for key, ts in vmap.items() if ts < cutoff]:
+                vmap.pop(k, None)
+            active_cnt = len(vmap)
+            if active_cnt > self.channel_peak_viewers.get(cid, 0):
+                self.channel_peak_viewers[cid] = active_cnt
+
         pm = self.playlist_managers.get(cid)
         sched = getattr(pm, "schedule", None) if pm else None
         if sched and (cid in self._scheduled_paused or cid in self._scheduled_skipped):
@@ -669,11 +761,34 @@ class StreamController:
             now_hm = datetime.now(tz).strftime("%H:%M")
             if self._is_in_scheduled_pause(sched, now_hm):
                 return False
-        self.last_viewer_at[cid] = monotonic()
+        self.last_viewer_at[cid] = now
         ev = self._viewer_events.get(cid)
         if ev is not None:
             ev.set()
         return ev is not None
+
+    def get_viewer_stats(self, cid: Optional[int] = None) -> dict:
+        """Return active viewers (30s window), peak viewers, and egress bytes."""
+        cutoff = monotonic() - 30.0
+        if cid is not None:
+            vmap = self._channel_viewers.get(cid, {})
+            for k in [key for key, ts in vmap.items() if ts < cutoff]:
+                vmap.pop(k, None)
+            return {
+                "active_viewers": len(vmap),
+                "peak_viewers": self.channel_peak_viewers.get(cid, 0),
+                "egress_bytes": self.channel_egress_bytes.get(cid, 0),
+            }
+        total_active = 0
+        for ch_id, vmap in list(self._channel_viewers.items()):
+            for k in [key for key, ts in vmap.items() if ts < cutoff]:
+                vmap.pop(k, None)
+            total_active += len(vmap)
+        return {
+            "active_viewers": total_active,
+            "peak_viewers": sum(self.channel_peak_viewers.values()),
+            "egress_bytes": self.total_egress_bytes,
+        }
 
     def _is_idle(self, cid: int, hls: HLSStreamSession) -> bool:
         idle_sec = float(self.idle_pause_sec or 0.0)

@@ -1,4 +1,7 @@
     function renderWorkerMetrics(history, sys) {
+      const viewersEl = document.getElementById("metric-viewers");
+      const egressEl = document.getElementById("metric-egress");
+      const failoversEl = document.getElementById("metric-failovers");
       const speedEl = document.getElementById("metric-speed");
       const floodEl = document.getElementById("metric-flood");
       const ffEl = document.getElementById("metric-ffmpeg");
@@ -6,6 +9,13 @@
       const pts = Array.isArray(history) ? history : [];
       const latest = pts.length ? pts[pts.length - 1] : null;
 
+      if (viewersEl) {
+        const av = Number((sys && sys.active_viewers) ?? 0);
+        const pv = Number((sys && sys.peak_viewers) ?? 0);
+        viewersEl.textContent = pv > av ? `${av} (peak ${pv})` : String(av);
+      }
+      if (egressEl) egressEl.textContent = fmtBytes(Number((sys && sys.total_egress_bytes) ?? 0));
+      if (failoversEl) failoversEl.textContent = String((sys && sys.worker_failovers) ?? 0);
       if (speedEl) speedEl.textContent = latest && latest.speed_bps ? `${fmtBytes(latest.speed_bps)}/s` : "0 B/s";
       if (floodEl) floodEl.textContent = String((sys && sys.flood_waits) ?? (latest && latest.flood_waits) ?? 0);
       if (ffEl) ffEl.textContent = String((sys && sys.ffmpeg_restarts) ?? (latest && latest.ffmpeg_restarts) ?? 0);
@@ -60,7 +70,9 @@
 
       grid.innerHTML = workers.length
         ? workers.map(worker => {
-            const state = worker.status === "busy" ? "busy" : "idle";
+            const cd = Number(worker.cooldown_sec || 0);
+            const state = cd > 0 ? "busy" : (worker.status === "busy" ? "busy" : "idle");
+            const badgeText = cd > 0 ? `cooldown ${cd.toFixed(0)}s` : (worker.status === "busy" ? "busy" : "idle");
             const load = Math.max(0, Number(worker.load) || 0);
             return `
               <article class="worker-card" data-state="${state}">
@@ -70,7 +82,7 @@
                     <span class="worker-card-number">Worker #${esc(worker.id)}</span>
                     <span class="worker-card-username">@${esc(worker.username)}</span>
                   </div>
-                  <span class="worker-status" data-state="${state}">${state}</span>
+                  <span class="worker-status" data-state="${state}">${esc(badgeText)}</span>
                 </div>
                 <div class="worker-card-details">
                   <div class="worker-detail">
@@ -105,6 +117,8 @@
     function renderAccessMatrix(channels) {
       const box = document.getElementById("access-grid");
       if (!box) return;
+      const assetVerMatch = (document.querySelector('link[href*="admin.css"]')?.getAttribute("href") || "").match(/[?&]v=([^&]+)/);
+      const assetVer = assetVerMatch ? `?v=${encodeURIComponent(assetVerMatch[1])}` : "";
       box.innerHTML = channels.length
         ? channels.map(ch => {
             const mem = ch.membership;
@@ -128,7 +142,7 @@
             const rows = [
               { name: "Main Bot", avatar: "main_bot.jpg", ...mem.main },
               { name: "Helper Bot", avatar: "helper_bot.jpg", ...mem.helper },
-              ...Object.keys(mem.workers || {}).sort((a, b) => Number(a) - Number(b)).map(wid => ({ name: `Worker #${wid}`, avatar: "worker_bot.jpg", ...mem.workers[wid] }))
+              ...Object.keys(mem.workers || {}).sort((a, b) => Number(a) - Number(b)).map(wid => ({ name: `Worker #${wid}`, avatar: `workers/worker_${encodeURIComponent(wid)}.jpg`, fallbackAvatar: "worker_bot.jpg", ...mem.workers[wid] }))
             ];
             return `
               <article class="access-card" data-state="${state}">
@@ -155,7 +169,7 @@
                   <div class="access-members">
                     ${rows.map(r => `
                       <div class="access-member" data-state="${r.present ? "ready" : "missing"}">
-                        <img class="access-member-pfp" src="/assets/${r.avatar}?v=__ASSET_VER__" alt="" width="36" height="36" loading="lazy" decoding="async" />
+                        <img class="access-member-pfp" src="/assets/${r.avatar}${assetVer}" ${r.fallbackAvatar ? `onerror="this.onerror=null;this.src='/assets/${r.fallbackAvatar}${assetVer}'"` : ""} alt="" width="36" height="36" decoding="sync" />
                         <span class="access-member-copy">
                           <span class="access-member-name">${esc(r.name)}</span>
                           <span class="access-member-username">${r.username ? `@${esc(r.username)}` : "Bot account"}</span>

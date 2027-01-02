@@ -431,6 +431,7 @@
             <div class="kv kv-ends"><span class="kv-key">Ends</span><span class="kv-val" title="${esc(endInfo.full)}">${esc(endInfo.full)}</span></div>
             <div class="kv"><span class="kv-key">Size</span><span class="kv-val">${esc(sizeStr)}</span></div>
             <div class="kv"><span class="kv-key">Speed</span><span class="kv-val">${esc(speedStr)}</span></div>
+            <div class="kv"><span class="kv-key">Viewers</span><span class="kv-val">${Number(ch.viewers || 0)} live (peak ${Number(ch.peak_viewers || 0)}) • ${esc(fmtBytes(Number(ch.egress_bytes || 0)))}</span></div>
             <div class="kv"><span class="kv-key">Playlist</span><span class="kv-val">${esc(ch.playlist.state)} (scan ${ch.playlist.next_scan_in ?? "—"}s)</span></div>
             <div class="kv"><span class="kv-key">Streams</span><span class="kv-val">${esc(probeSummary)}</span></div>
             <div class="kv kv-access"><span class="kv-key">Bot Access</span><span class="kv-val">${memMarkup}</span></div>

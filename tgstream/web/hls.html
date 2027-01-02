@@ -62,6 +62,20 @@
         <section id="grid" class="grid" aria-live="polite"></section>
       </div>
     </div>
+
+    <section class="epg-section" id="hub-epg" aria-labelledby="epg-title" hidden>
+      <div class="epg-head">
+        <div class="epg-head-copy">
+          <div class="hero-eyebrow">Live &amp; Upcoming Schedule</div>
+          <h3 id="epg-title">TV Guide</h3>
+        </div>
+        <div class="epg-head-actions">
+          <button type="button" class="btn-sm" onclick="copyXmltvEpg(this)" title="Copy XMLTV EPG URL"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy XMLTV</button>
+          <a class="btn btn-sm" href="/epg.xml" target="_blank" title="Open XMLTV EPG"><i class="fa-solid fa-file-code" aria-hidden="true"></i> .xml</a>
+        </div>
+      </div>
+      <div id="epg-guide" class="epg-guide" aria-live="polite"></div>
+    </section>
   </main>
 
   <!-- @include partials/hls/hls_copy_modal.html -->

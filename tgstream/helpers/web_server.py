@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import gzip
+import hashlib
 import html as html_lib
 import os
 import re
@@ -734,7 +735,7 @@ async def hls_root():
 
 
 @app.get("/hls/{cid}/{file_name}")
-async def hls_files(cid: str, file_name: str):
+async def hls_files(cid: str, file_name: str, request: Request):
     if not _SAFE_SEGMENT_RE.match(cid) or not _SAFE_SEGMENT_RE.match(file_name):
         raise HTTPException(status_code=400, detail=ERROR_MESSAGES["invalid_path"])
 
@@ -762,7 +763,12 @@ async def hls_files(cid: str, file_name: str):
             )
             if not _is_playback_allowed(ctrl, state, paused_idle, schedule_paused):
                 raise HTTPException(status_code=409, detail="Channel is currently paused")
-        controller.touch_viewer(cid_int)
+        host = request.client.host if request.client else "unknown"
+        ua = request.headers.get("user-agent", "")
+        viewer_key = hashlib.sha256(f"{host}|{ua}".encode("utf-8")).hexdigest()[:12]
+        controller.touch_viewer(cid_int, viewer_key=viewer_key)
+    else:
+        viewer_key = ""
 
     if file_name == "index.m3u8":
         session = controller.hls_sessions.get(cid_int) if cid_int is not None else None
@@ -786,6 +792,9 @@ async def hls_files(cid: str, file_name: str):
         data = await asyncio.to_thread(path.read_bytes)
     except OSError:
         raise HTTPException(status_code=404, detail=ERROR_MESSAGES["segment_unavailable"])
+
+    if cid_int is not None and data:
+        controller.touch_viewer(cid_int, viewer_key=viewer_key, bytes_sent=len(data))
 
     if file_name.endswith(".m3u8"):
         return Response(

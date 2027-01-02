@@ -571,6 +571,24 @@ class ByteStreamer:
                         f"fetching offset={off}"
                     )
                     USER_FLOOD_LOCKS[flood_key].set_lock(e.value + 1)
+                    try:
+                        from tgstream import controller as _ctrl
+                        _ctrl.mark_worker_cooldown(
+                            request_worker_index,
+                            float(e.value + 1),
+                            reason=f"FloodWait {e.value}s",
+                        )
+                        if e.value > 5:
+                            for _cid, _job in list(_ctrl.active_jobs.items()):
+                                if getattr(_job, "client_index", None) == request_worker_index:
+                                    _ctrl.trigger_worker_failover(
+                                        _cid,
+                                        request_worker_index,
+                                        cooldown_sec=float(e.value + 2),
+                                        reason=f"FloodWait {e.value}s",
+                                    )
+                    except Exception:
+                        pass
                     if e.value >= 10:
                         schedule_log_alert(
                             ALERT_TITLES["worker_floodwait"],
